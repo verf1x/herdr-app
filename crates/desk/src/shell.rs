@@ -892,7 +892,11 @@ impl Shell {
             .flex()
             .flex_none()
             .w_full()
-            .h(px(side::BAR))
+            .h(px(if window.viewport_size().height < px(180.) {
+                44.
+            } else {
+                side::BAR
+            }))
             .child(tabs)
             .when(draw_controls(window), |d| {
                 d.child(window_controls(window, look, compact))

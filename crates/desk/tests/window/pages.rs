@@ -1178,10 +1178,10 @@ fn the_conversation_tracks_both_edges_but_never_lags_a_drag(cx: &mut TestAppCont
         scene.press("hide-list");
         near(
             centre(&mut scene),
-            if still { pulled - 136. } else { pulled },
+            if still { pulled - 134. } else { pulled },
         );
         scene.frame(190);
-        near(centre(&mut scene), pulled - 136.);
+        near(centre(&mut scene), pulled - 134.);
         scene.press("show-list");
         scene.frame(190);
         near(centre(&mut scene), pulled);
