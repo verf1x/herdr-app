@@ -1,5 +1,6 @@
 //! Herdr with the native desk. Only installed panel mods run in the script host.
 mod appearance;
+mod control;
 mod fonts;
 mod panel;
 mod terminals;
@@ -321,6 +322,7 @@ impl desk::Host for Panels {
     }
 
     fn mount(&self, shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+        control::listen(window, cx);
         shell.model.update(cx, |m, _| {
             m.set_classic_interface(settings::load_interface() == settings::Interface::Classic);
         });

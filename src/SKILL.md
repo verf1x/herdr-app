@@ -11,7 +11,7 @@ Use `herdr-app --native` or `herdr-app --classic` for one launch after closing
 the current window. The Kit window runs with its sibling
 `herdr-native-engine`. It keeps chat history under `HERDR_NATIVE_HOME`
 or the `desktop` subdirectory of an explicit `HERDR_APP_HOME`. Use a fresh
-profile for tests. The classic window commands below target `herdr-app`.
+profile for tests. Kit accepts `status` and `shot`. Use the classic window for `ls` and `do`.
 
 ## Inspect before acting
 

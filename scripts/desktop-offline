@@ -23,7 +23,7 @@ cat > probe <<'SH'
 set -eu
 hc --version
 start=$(date +%s%3N)
-bin/window --native >window.log 2>&1 &
+bin/window >window.log 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 for i in {1..600}; do
@@ -37,6 +37,8 @@ done
 tail -10 window.log
 grep -q 'native engine connected' window.log
 sleep 3
+bin/window status | tee status.json
+grep -Eq '"layout"[[:space:]]*:[[:space:]]*"kit"' status.json
 kill -0 "$pid"
 ps -eo pid,rss,comm
 import -display "$DISPLAY" -window root screen.png
@@ -45,4 +47,4 @@ SH
 bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --bind "$root" "$root" \
     --chdir "$root" --unshare-net --unshare-pid --die-with-parent \
     xvfb-run -a -s "-screen 0 1400x900x24 -nolisten tcp" bash ./probe | tee "$out/run.log"
-cp screen.png window.log "$out/"
+cp screen.png status.json window.log "$out/"
