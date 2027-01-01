@@ -194,17 +194,26 @@ fn base(repo: Query<'_>) -> Option<(String, String)> {
         let name = format!("branch.{b}.{BASE}");
         word(repo, &["config", "--get", &name])
     });
+    // Short revision names resolve tags before branches. A stale tag must
+    // never bring shared commits back into the branch diff.
+    let configured = own
+        .iter()
+        .flat_map(|name| ["heads", "remotes"].map(|kind| format!("refs/{kind}/{name}")));
     let usual = [
-        "origin/HEAD",
-        "origin/main",
-        "origin/master",
-        "main",
-        "master",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/main",
+        "refs/remotes/origin/master",
+        "refs/heads/main",
+        "refs/heads/master",
     ];
-    for from in own.iter().map(String::as_str).chain(usual) {
-        if let Some(at) = word(repo, &["merge-base", "HEAD", from]) {
-            let name = word(repo, &["rev-parse", "--abbrev-ref", from]);
-            return (at != head).then(|| (at, name.unwrap_or(from.into())));
+    for from in configured.chain(usual.map(String::from)) {
+        if let Some(at) = word(repo, &["merge-base", "HEAD", &from]) {
+            let name = word(repo, &["symbolic-ref", "-q", &from]).unwrap_or(from);
+            let name = name
+                .strip_prefix("refs/heads/")
+                .or_else(|| name.strip_prefix("refs/remotes/"))
+                .unwrap_or(&name);
+            return (at != head).then(|| (at, name.into()));
         }
     }
     None
@@ -740,6 +749,30 @@ mod tests {
         assert_eq!(listed[1].path, path);
         std::fs::remove_dir_all(&tree).unwrap();
         assert_eq!(branches(root).unwrap().0.len(), 1);
+    }
+
+    #[test]
+    fn branch_diff_uses_the_common_ancestor_even_when_a_tag_shadows_main() {
+        let folder = Folder::new("shadow");
+        let root = &folder.shop();
+        put(root, "a", "initial\n");
+        save(root, "initial");
+        git(root, &["tag", "main"]).unwrap();
+        put(root, "a", "shared\n");
+        save(root, "shared");
+        git(root, &["branch", "topic"]).unwrap();
+        put(root, "a", "upstream\n");
+        save(root, "upstream");
+        git(root, &["checkout", "-q", "topic"]).unwrap();
+        put(root, "a", "topic\n");
+        save(root, "topic");
+        let told = changes(root).unwrap();
+        assert_eq!(told.commits.len(), 1);
+        assert_eq!(told.base.as_deref(), Some("main"));
+        assert_eq!(
+            lines(&one(root, Scope::Branch, "a", false)),
+            [(Mark::Removed, "shared"), (Mark::Added, "topic")]
+        );
     }
 
     #[test]
