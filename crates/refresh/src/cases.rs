@@ -673,3 +673,36 @@ fn desktop_can_install_a_bundled_core_then_restore_the_previous_format() {
     );
     rig.same(&first);
 }
+
+#[test]
+fn disabling_checks_stops_requests_even_with_prefetch_and_a_manual_offer() {
+    let rig = Rig::new();
+    rig.boot(1);
+    let next = rig.publish(2, "good");
+    let stable: serde_json::Value =
+        serde_json::from_slice(&fs::read(rig.file("releases")).unwrap()).unwrap();
+    let mut preview = stable.clone();
+    preview["tag_name"] = json!("v1.3.0");
+    preview["prerelease"] = json!(true);
+    fs::write(rig.file("releases"), json!([preview, stable]).to_string()).unwrap();
+
+    let log = rig.file("fetches");
+    fs::write(&log, "").unwrap();
+    let endpoint = "https://api.github.com/repos/verf1x/herdr-app/releases/latest\n";
+    let automatic = rig.run(Action::Tick, 86_400).unwrap();
+    assert_eq!(automatic.state.offer(), Some(&next));
+    assert_eq!(fs::read_to_string(&log).unwrap(), endpoint);
+
+    let off = Settings {
+        channel: Channel::Off,
+        prefetch: true,
+        ..Default::default()
+    };
+    rig.run(Action::Preferences(off), 86_401).unwrap();
+    rig.run(Action::Tick, 172_800).unwrap();
+    assert_eq!(fs::read_to_string(&log).unwrap(), endpoint);
+    let manual = rig.run(Action::Check, 172_801).unwrap();
+    assert_eq!(manual.state.offer(), Some(&next));
+    rig.run(Action::Tick, 259_200).unwrap();
+    assert_eq!(fs::read_to_string(&log).unwrap(), endpoint.repeat(2));
+}
