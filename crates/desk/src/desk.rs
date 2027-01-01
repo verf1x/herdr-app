@@ -170,6 +170,8 @@ impl Draft {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Kept {
+    #[serde(skip_serializing_if = "crate::launch::WindowTheme::system")]
+    pub(crate) window_theme: crate::launch::WindowTheme,
     pub open: Option<String>,
     #[serde(skip_serializing_if = "crate::shell::thread_tabs::Tabs::empty")]
     pub(crate) thread_tabs: crate::shell::thread_tabs::Tabs,

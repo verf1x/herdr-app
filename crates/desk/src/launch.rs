@@ -13,7 +13,7 @@ use gpui::{
 };
 
 /// Its own, so that no system mixes it up with Herdr.
-const ID: &str = "dev.herdr-native.desk";
+const ID: &str = "dev.herdr-desktop.desk";
 
 /// Herdr supplies its assets, themes and optional panel runtime. The standalone
 /// window uses the same native widgets without starting the runtime.
@@ -51,8 +51,15 @@ impl Shell {
         window: &mut gpui::Window,
         cx: &mut gpui::Context<Self>,
     ) {
-        cx.observe_window_appearance(window, move |_, window, cx| {
-            host.theme(window.appearance()).install(cx);
+        cx.observe_window_appearance(window, move |shell, window, cx| {
+            shell
+                .model
+                .read(cx)
+                .desk
+                .kept
+                .window_theme
+                .resolve(host.theme(window.appearance()))
+                .install(cx);
             cx.refresh_windows();
         })
         .detach();
@@ -64,7 +71,7 @@ pub(crate) fn window_options(bounds: Bounds<gpui::Pixels>) -> WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size(px(560.), px(420.))),
         titlebar: Some(TitlebarOptions {
-            title: Some("herdr-native".into()),
+            title: Some("Herdr Desktop".into()),
             appears_transparent: true,
             traffic_light_position: cfg!(target_os = "macos").then(|| point(px(16.), px(15.))),
         }),
@@ -153,6 +160,10 @@ pub fn launch(assets: impl gpui::AssetSource, host: impl Host) -> anyhow::Result
             crate::updates::watch(&mut model, cx);
             model
         });
+        let theme = model.read(cx).desk.kept.window_theme;
+        if !theme.system() {
+            theme.resolve(Look::of(cx)).install(cx);
+        }
         speak(model.read(cx).desk.kept.language.as_deref());
         locale::watch_host(&model, cx);
         let hears = model.clone();
@@ -230,7 +241,63 @@ pub fn launch(assets: impl gpui::AssetSource, host: impl Host) -> anyhow::Result
     Ok(())
 }
 
-fn look(appearance: WindowAppearance) -> Look {
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum WindowTheme {
+    Light,
+    Dark,
+    Stillglass,
+    #[default]
+    #[serde(other)]
+    System,
+}
+
+impl WindowTheme {
+    pub(crate) fn system(&self) -> bool {
+        *self == Self::System
+    }
+
+    pub(crate) fn resolve(self, desktop: Look) -> Look {
+        match self {
+            Self::System => desktop,
+            Self::Light => Look::light(),
+            Self::Dark => Look::dark(),
+            Self::Stillglass => {
+                let theme: serde_json::Value =
+                    serde_json::from_str(include_str!("../../../defaults/themes/stillglass.json"))
+                        .expect("shipped Stillglass theme");
+                let color = |key: &str| {
+                    let hex = theme["colors"][key]
+                        .as_str()
+                        .or_else(|| theme[key].as_str())
+                        .expect("theme color");
+                    gpui::Hsla::from(gpui::rgb(
+                        u32::from_str_radix(hex.trim_start_matches('#'), 16).expect("hex color"),
+                    ))
+                };
+                Look {
+                    back: color("canvas"),
+                    side: color("chrome"),
+                    raised: color("raised"),
+                    over: color("popover"),
+                    hover: color("hover"),
+                    selected: color("selected"),
+                    border: color("border"),
+                    focus: color("accent"),
+                    text: color("foreground"),
+                    muted: color("muted"),
+                    dim: color("dim"),
+                    works: color("working"),
+                    bad: color("blocked"),
+                    good: color("done"),
+                    ..Look::dark()
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn look(appearance: WindowAppearance) -> Look {
     let own = std::env::var("HERDR_NATIVE_THEME").ok();
     let dark = match own.as_deref() {
         Some("dark") => true,
@@ -241,4 +308,22 @@ fn look(appearance: WindowAppearance) -> Look {
         ),
     };
     if dark { Look::dark() } else { Look::light() }
+}
+
+#[test]
+fn standalone_theme_survives_restart_and_desktop_changes() {
+    let old: crate::Kept = serde_json::from_str("{}").unwrap();
+    assert_eq!(old.window_theme, WindowTheme::System);
+    let saved = crate::Kept {
+        window_theme: WindowTheme::Stillglass,
+        ..old
+    };
+    let restored: crate::Kept =
+        serde_json::from_slice(&serde_json::to_vec(&saved).unwrap()).unwrap();
+    let glass = restored.window_theme.resolve(Look::light());
+    assert_eq!(glass.back, gpui::Hsla::from(gpui::rgb(0)));
+    assert_eq!(glass.text, gpui::Hsla::from(gpui::rgb(0xebebef)));
+    assert_eq!(WindowTheme::Light.resolve(glass), Look::light());
+    assert_eq!(WindowTheme::Dark.resolve(Look::light()), Look::dark());
+    assert_eq!(WindowTheme::System.resolve(Look::light()), Look::light());
 }

@@ -631,6 +631,57 @@ impl Tune {
             .into_any_element()
     }
 
+    fn themes(&self, look: Look, cx: &mut Context<Self>) -> AnyElement {
+        use crate::launch::WindowTheme::*;
+        let now = self.model.read(cx).desk.kept.window_theme;
+        let choices = [
+            ("theme-auto", tr::SYSTEM.get(), System),
+            ("theme-light", tr::LIGHT_THEME.get(), Light),
+            ("theme-dark", tr::DARK_THEME.get(), Dark),
+            ("theme-glass", "Stillglass", Stillglass),
+        ];
+        div()
+            .flex()
+            .flex_none()
+            .flex_col()
+            .gap(px(4.))
+            .py(px(6.))
+            .child(div().text_color(look.muted).child(tr::WINDOW_THEME.get()))
+            .child(
+                crate::pill::track(
+                    div().flex().items_center().gap(px(2.)),
+                    "themes-track",
+                    choices.iter().position(|(_, _, theme)| *theme == now),
+                    look.selected,
+                )
+                .children(choices.into_iter().map(|(id, label, theme)| {
+                    self.controls
+                        .item(id, look, cx)
+                        .debug_selector(move || id.into())
+                        .role(gpui::Role::RadioButton)
+                        .aria_label(label)
+                        .aria_toggled((theme == now).into())
+                        .cursor_pointer()
+                        .rounded(px(6.))
+                        .px(px(4.))
+                        .py(px(5.))
+                        .hover(|s| s.text_color(look.text))
+                        .child(label)
+                        .on_click(cx.listener(move |tune, _, window, cx| {
+                            tune.model.update(cx, |m, cx| {
+                                m.desk.kept.window_theme = theme;
+                                m.save(cx);
+                            });
+                            theme
+                                .resolve(crate::launch::look(window.appearance()))
+                                .install(cx);
+                            cx.refresh_windows();
+                        }))
+                })),
+            )
+            .into_any_element()
+    }
+
     fn language(&self, look: Look, cx: &mut Context<Self>) -> AnyElement {
         let now = self.model.read(cx).desk.kept.language.as_deref();
         let choices = [
@@ -820,6 +871,20 @@ impl Render for Tune {
                     .flex_col()
                     .overflow_y_scroll()
                     .track_scroll(&self.controls.scroll)
+                    .when(
+                        self.section == Section::List
+                            && !self.model.read(cx).terminal
+                            && filter.matches(
+                                &[
+                                    tr::WINDOW_THEME,
+                                    tr::LIGHT_THEME,
+                                    tr::DARK_THEME,
+                                    tr::SYSTEM,
+                                ],
+                                &["Stillglass"],
+                            ),
+                        |d| d.child(self.themes(look, cx)),
+                    )
                     .when(
                         self.section == Section::List
                             && self.model.read(cx).terminal
