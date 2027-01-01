@@ -13,6 +13,13 @@ Write agent instructions and skills in English.
 
 ## Agent skills
 
+Use DevPipeline in this repository. Read `.agents/skills/pipeline/SKILL.md`
+and `docs/agents/project-settings.md` for implementation, fixes, resuming
+work, verification, PRs and release requests. Stop at the owner's gate.
+Keep discussions and planning in chat. When asked to record a task or
+spec, use `define-task` and update the existing GitHub issue when possible.
+Keep `wayfinder` for existing maps.
+
 ### Issue tracker
 
 Track issues and specs in GitHub Issues for verf1x/herdr-app.

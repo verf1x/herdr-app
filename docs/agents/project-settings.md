@@ -5,7 +5,19 @@
 - Workplace: use a task branch in the current checkout. For concurrent work,
   check `git worktree list` and use `git worktree add` for a separate worktree per task.
 
-## Read by `deliver`
+## DevPipeline
+
+Use `pipeline` as the entry point for delivery. For a direct assignment,
+work here. After discussion, follow the pipeline's handoff rules and
+include the agreed issue revision. Resume corrections on the same task.
+Use `plan` for planning and `implement-plan` for agreed stages.
+For tracking see [issue-tracker.md](issue-tracker.md).
+
+Show the checked PR and evidence to the owner. Agents stop before merge,
+even on green CI. Do not run the optional merge helper. Only the owner
+merges and publishes releases. See [releasing.md](releasing.md).
+
+## Delivery checks
 
 - Delivery route: open a focused PR to `verf1x/herdr-app` (base `master`) for squash merge.
   Agents may implement, test, review, open PRs, address feedback and fix CI failures.
@@ -23,7 +35,8 @@
 ## Read at the verify step
 
 - Verification: verify user-visible changes and key task scenarios on the checked commit.
-- Verifier: a fresh agent that did not implement the change.
+- Verifier: a fresh agent that did not implement the change uses `verify-app`
+  and follows [testing.md](testing.md).
 - Verification report: keep `.evidence/report.md` and supporting files in `.evidence/`.
 
 ## Read by `pr`
