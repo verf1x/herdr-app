@@ -596,6 +596,11 @@ fn returning_to_the_original_agent_then_visiting_a_child_keeps_one_report() {
     view.answer(Answer::Allow);
     view.answered("ask");
     view.turn_to(CHAT);
+    // The stand-in also reacts to the word "ask" inside the child's report.
+    view.till("parent asks about report", |s| {
+        !replies(s).is_empty() && s.head.asks.len() == 1
+    });
+    view.answer(Answer::Allow);
     let done = view.till("parent handled report", |s| {
         !replies(s).is_empty() && s.head.status == Status::Idle
     });
