@@ -1,0 +1,30 @@
+[package]
+name = "refresh"
+description = "Channels, signed packages and reversible updates for Herdr Native."
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1"
+client = { path = "../client" }
+libc = "0.2"
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+talk = { path = "../talk" }
+tempfile = "3"
+thiserror = "2"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+
+[lints.clippy]
+all = "deny"
+
+[[bin]]
+name = "herdr-native-launcher"
+path = "src/main.rs"

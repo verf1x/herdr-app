@@ -62,5 +62,5 @@ for (const component of inventory.components) {
     text += `--- ${path} ---\n${(await Bun.file(path).text()).replaceAll("\r\n", "\n").trim()}\n\n`;
   }
 }
-await Bun.write("THIRD-PARTY-NOTICES", text);
+await Bun.write("THIRD-PARTY-NOTICES", text.replace(/^ +$/gm, ""));
 console.log("Wrote THIRD-PARTY-NOTICES");

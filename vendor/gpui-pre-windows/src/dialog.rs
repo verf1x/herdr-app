@@ -153,10 +153,11 @@ pub(crate) fn show_dialog<T: Send + 'static>(
     receiver
 }
 
-struct Apartment;
+// HERDR: the Explorer worker also needs a thread-local COM apartment.
+pub(crate) struct Apartment;
 
 impl Apartment {
-    fn new() -> Result<Self> {
+    pub(crate) fn new() -> Result<Self> {
         unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
         Ok(Self)
     }

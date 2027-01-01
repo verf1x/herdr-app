@@ -2,6 +2,11 @@
 
 <!-- Written by the Herdr app on every start. Edits here are overwritten. -->
 
+The optional desktop preview runs as `herdr-native` with its sibling
+`herdr-native-engine`. It keeps chat history under `HERDR_NATIVE_HOME`
+or the `desktop` subdirectory of an explicit `HERDR_APP_HOME`. Use a fresh
+profile for tests. The classic window commands below target `herdr-app`.
+
 If `AGENTS.local.md` is in this folder, read it too: the person's own notes
 on their setup (what they changed and how they like it). Herdr never writes
 or replaces it; put lasting notes about this machine's setup there.

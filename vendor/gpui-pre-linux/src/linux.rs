@@ -1,5 +1,8 @@
 mod dispatcher;
 mod display_connection;
+// HERDR L9: the typed list shared by both clipboards.
+#[cfg(any(feature = "wayland", feature = "x11"))]
+mod file_list;
 mod headless;
 mod keyboard;
 mod platform;

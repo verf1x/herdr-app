@@ -824,6 +824,49 @@ pub enum PlatformInput {
 }
 
 impl PlatformInput {
+    // HERDR: G14. Only real platform input crosses the zoom boundary.
+    // Synthetic events and gestures recognized inside GPUI are already logical.
+    pub(crate) fn at_zoom(mut self, zoom: f32) -> Self {
+        if zoom == 1.0 {
+            return self;
+        }
+        let scale = |p: &mut Point<Pixels>| *p *= zoom.recip();
+        match &mut self {
+            Self::MouseDown(e) => scale(&mut e.position),
+            Self::MouseUp(e) => scale(&mut e.position),
+            Self::MouseMove(e) => scale(&mut e.position),
+            Self::MouseExited(e) => scale(&mut e.position),
+            Self::MousePressure(e) => scale(&mut e.position),
+            Self::Pinch(e) => scale(&mut e.position),
+            Self::Scroll(e) => {
+                scale(&mut e.position);
+                if let ScrollDelta::Pixels(delta) = &mut e.delta {
+                    scale(delta);
+                }
+            }
+            Self::LongPress(e) => {
+                scale(&mut e.start_position);
+                scale(&mut e.position);
+            }
+            Self::TouchDrag(e) => {
+                scale(&mut e.start_position);
+                scale(&mut e.position);
+            }
+            Self::BackGesture(e) => scale(&mut e.start_position),
+            Self::Touch(e) => {
+                scale(&mut e.position);
+                if let Some(position) = &mut e.predicted_position {
+                    scale(position);
+                }
+            }
+            Self::FileDrop(FileDropEvent::Entered { position, .. }
+                | FileDropEvent::Pending { position }
+                | FileDropEvent::Submit { position, .. }) => scale(position),
+            _ => {}
+        }
+        self
+    }
+
     pub(crate) fn mouse_event(&self) -> Option<&dyn Any> {
         match self {
             PlatformInput::KeyDown { .. } => None,

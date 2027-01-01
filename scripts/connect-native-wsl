@@ -1,0 +1,26 @@
+#!/bin/sh
+# From the Linux chosen for agents, confirm the installed Windows window.
+# No other layout or Linux installation is created.
+set -eu
+if [ -z "${WSL_DISTRO_NAME:-}" ]; then
+    echo 'Open this script from the WSL distribution you selected in Windows.' >&2
+    exit 1
+fi
+ps=$(command -v powershell.exe || wslpath -a -u 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe')
+# A caller may be piping this installer to sh. Interop processes must
+# never share the caller's remaining input.
+profile=$("$ps" -NoProfile -NonInteractive -Command \
+    '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); [Console]::Write($env:USERPROFILE)' </dev/null) || {
+    echo 'Could not query the Windows user profile using PowerShell.' >&2
+    exit 1
+}
+case "$profile" in
+    [a-zA-Z]:'\'*) ;;
+    *) echo 'Cannot find the Windows user profile.' >&2; exit 1 ;;
+esac
+app="$profile"'\.local\bin\herdr-native.ps1'
+if [ ! -f "$(wslpath -a -u "$app")" ]; then
+    echo 'Install Herdr Native in Windows for the same user first.' >&2
+    exit 1
+fi
+exec "$ps" -NoProfile -NonInteractive -File "$app" wsl --check "$WSL_DISTRO_NAME" </dev/null

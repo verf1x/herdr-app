@@ -818,13 +818,16 @@ impl Platform for WindowsPlatform {
             return;
         }
         let path = path.to_path_buf();
-        self.background_executor()
-            .spawn(async move {
+        // HERDR: keep the Shell's STA off the shared thread pool.
+        // https://learn.microsoft.com/windows/win32/procthread/thread-pools
+        std::thread::Builder::new()
+            .name("windows-select-item".into())
+            .spawn(move || {
                 open_target_in_explorer(&path)
                     .with_context(|| format!("Revealing path {} in explorer", path.display()))
                     .log_err();
             })
-            .detach();
+            .log_err();
     }
 
     fn open_with_system(&self, path: &Path) {
@@ -1546,43 +1549,46 @@ fn open_target(target: impl AsRef<OsStr>) -> Result<()> {
 
 fn open_target_in_explorer(target: &Path) -> Result<()> {
     let dir = target.parent().context("No parent folder found")?;
-    let desktop = unsafe { SHGetDesktopFolder()? };
-
-    let mut dir_item = std::ptr::null_mut();
-    unsafe {
-        desktop.ParseDisplayName(
-            HWND::default(),
-            None,
-            &HSTRING::from(dir),
-            None,
-            &mut dir_item,
-            std::ptr::null_mut(),
-        )?;
-    }
-
-    let mut file_item = std::ptr::null_mut();
-    unsafe {
-        desktop.ParseDisplayName(
-            HWND::default(),
-            None,
-            &HSTRING::from(target),
-            None,
-            &mut file_item,
-            std::ptr::null_mut(),
-        )?;
-    }
-
-    let highlight = [file_item as *const _];
-    unsafe { SHOpenFolderAndSelectItems(dir_item as _, Some(&highlight), 0) }.or_else(|err| {
-        if err.code().0 == ERROR_FILE_NOT_FOUND.0 as i32 {
-            // On some systems, the above call mysteriously fails with "file not
-            // found" even though the file is there.  In these cases, ShellExecute()
-            // seems to work as a fallback (although it won't select the file).
-            open_target(dir).context("Opening target parent folder")
-        } else {
-            Err(anyhow::anyhow!("Can not open target path: {}", err))
+    explorer_item(target, |item, children, flags| {
+        // SAFETY: the absolute item stays valid until the callback returns.
+        match unsafe { SHOpenFolderAndSelectItems(item, children, flags) } {
+            Ok(()) => Ok(()),
+            Err(err) if err.code() == HRESULT::from_win32(ERROR_FILE_NOT_FOUND.0) => {
+                // Some systems cannot select the file. Still show its parent.
+                open_target(dir).context("Opening target parent folder")
+            }
+            Err(err) => Err(err).context("Cannot open target path"),
         }
     })
+}
+
+// HERDR: cidl == 0 selects a single absolute PIDL. An array would
+// instead have to contain child IDs relative to the selected directory.
+// https://learn.microsoft.com/windows/win32/api/shlobj_core/nf-shlobj_core-shopenfolderandselectitems
+fn explorer_item(
+    target: &Path,
+    select: impl FnOnce(
+        *const Common::ITEMIDLIST,
+        Option<&[*const Common::ITEMIDLIST]>,
+        u32,
+    ) -> Result<()>,
+) -> Result<()> {
+    let _apartment = crate::dialog::Apartment::new()?;
+    // Native project and WSL paths use forward slashes on the wire.
+    let mut name: Vec<_> = dunce::simplified(target)
+        .as_os_str()
+        .encode_wide()
+        .map(|c| if c == b'/' as u16 { b'\\' as u16 } else { c })
+        .collect();
+    anyhow::ensure!(!name.contains(&0), "Invalid target path");
+    name.push(0);
+    let mut item = std::ptr::null_mut();
+    // SAFETY: the name remains live through parsing. The shell allocates
+    // one absolute ID list, used synchronously and freed on either result.
+    unsafe { SHParseDisplayName(PCWSTR(name.as_ptr()), None, &mut item, 0, None)? };
+    let result = select(item, None, 0);
+    unsafe { CoTaskMemFree(Some(item.cast())) };
+    result
 }
 
 fn file_open_dialog(
@@ -1933,6 +1939,70 @@ mod tests {
     use windows::core::{PCWSTR, PWSTR};
 
     use super::{encode_restart_arguments, username_and_password};
+
+    // HERDR: parse a real file and inspect the call in place of
+    // opening Explorer. Selection must point to the file, not its parent.
+    #[test]
+    fn explorer_item_selects_the_file_without_opening_a_window() -> anyhow::Result<()> {
+        use std::{os::windows::ffi::OsStringExt as _, path::PathBuf};
+        use windows::Win32::{
+            System::Com::CoTaskMemFree,
+            UI::Shell::{SHGetNameFromIDList, SIGDN_FILESYSPATH},
+        };
+        let target = std::env::current_exe()?;
+        let wire = dunce::simplified(&target)
+            .to_string_lossy()
+            .replace('\\', "/");
+        for path in [&target, &PathBuf::from(wire)] {
+            let mut selected = None;
+            super::explorer_item(path, |item, children, flags| {
+                assert!(children.is_none());
+                assert_eq!(flags, 0);
+                // SAFETY: copy the absolute name while the item is borrowed.
+                unsafe {
+                    let name = SHGetNameFromIDList(item, SIGDN_FILESYSPATH)?;
+                    selected = Some(PathBuf::from(OsString::from_wide(name.as_wide())));
+                    CoTaskMemFree(Some(name.0.cast()));
+                }
+                Ok(())
+            })?;
+            assert_eq!(selected.unwrap().canonicalize()?, target.canonicalize()?);
+        }
+        Ok(())
+    }
+
+    // HERDR: scripts/test-native-windows.ps1 checks the resulting Shell
+    // selection, then closes the one Explorer window it owns.
+    #[test]
+    #[ignore = "scripts/test-native-windows.ps1 -HostedExplorer on a disposable runner"]
+    fn explorer_selects_the_private_hosted_fixture() -> anyhow::Result<()> {
+        use std::{env, fs, os::windows::fs::MetadataExt as _, path::PathBuf};
+        use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+
+        for (key, value) in [
+            ("GITHUB_ACTIONS", "true"),
+            ("RUNNER_ENVIRONMENT", "github-hosted"),
+            ("RUNNER_OS", "Windows"),
+            ("RUNNER_ARCH", "X64"),
+        ] {
+            anyhow::ensure!(env::var(key).as_deref() == Ok(value));
+        }
+        let token = env::var("HERDR_NATIVE_EXPLORER_TEST")?;
+        anyhow::ensure!(token.len() == 32 && token.bytes().all(|c| c.is_ascii_hexdigit()));
+        let temp = PathBuf::from(env::var("RUNNER_TEMP")?);
+        anyhow::ensure!(temp.is_absolute());
+        let root = temp.join(format!("hn-desktop-{token}"));
+        let folder = root.join("Shop Чай");
+        let target = folder.join("item, two.txt");
+        for path in [&root, &folder, &target] {
+            let attrs = path.symlink_metadata()?.file_attributes();
+            anyhow::ensure!(attrs & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0);
+        }
+        anyhow::ensure!(target.is_file() && target.metadata()?.len() == 32);
+        anyhow::ensure!(fs::read_to_string(&target)? == token);
+        let wire = target.to_string_lossy().replace('\\', "/");
+        super::open_target_in_explorer(&PathBuf::from(wire))
+    }
 
     #[test]
     fn test_read_credential_with_username() {

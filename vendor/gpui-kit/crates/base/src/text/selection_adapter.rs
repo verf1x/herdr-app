@@ -303,6 +303,7 @@ impl TextViewSelectionAdapter {
         bounds: Bounds<Pixels>,
         scroll_offset: Point<Pixels>,
         self_scroll: bool,
+        selection_order: Option<u64>,
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -310,10 +311,14 @@ impl TextViewSelectionAdapter {
         self.selection.set_hit_test_runs(&frame.text_runs, cx);
         let registration = TextSelectionRegistration::new(hitbox, bounds)
             .with_scroll_offset(scroll_offset)
-            .in_paint_order()
             .with_text_bounds(frame.text_bounds.clone())
             .with_self_scroll(self_scroll)
             .with_rendered_element(&self.selection, window, cx);
+        // HERDR: fixed document order survives partial paint.
+        let registration = match selection_order {
+            Some(order) => registration.with_document_order(order),
+            None => registration.in_paint_order(),
+        };
         let registration = match frame.selection_edges {
             Some((start, end)) => registration.with_selection_edges(start, end),
             None => registration,
@@ -426,6 +431,15 @@ impl TextViewSelectionAdapter {
 
     pub(super) fn set_local_selection(&self, active: bool, cx: &mut App) {
         self.selection.set_local_selection(active, cx);
+    }
+
+    pub(super) fn set_copy_source(
+        &self,
+        message: Option<gpui::SharedString>,
+        literal: Option<Rc<crate::text_selection::LiteralPart>>,
+        cx: &App,
+    ) {
+        self.selection.set_copy_source(message, literal, cx);
     }
 
     /// See [`TextSelectionHandle::hold_multi_click`].

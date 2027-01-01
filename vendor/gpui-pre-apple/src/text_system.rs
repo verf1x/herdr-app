@@ -69,10 +69,22 @@ struct FontKey {
     font_fallbacks: Option<FontFallbacks>,
 }
 
+/// The same fixed cells as CoreText for printable ASCII in explicitly
+/// unkerned, non-ligating code. All other lines go through CoreText.
+struct Cells {
+    glyphs: [GlyphId; 95],
+    step: f64,
+    ascent: Pixels,
+    descent: Pixels,
+}
+
 struct AppleTextSystemState {
+    plain: HashSet<usize>,
+    cells: HashMap<(usize, u32), Option<Cells>>,
     memory_source: MemSource,
     system_source: SystemSource,
     fonts: Vec<FontKitFont>,
+    sized_fonts: HashMap<(usize, u32, bool), (CTFont, f32, f32)>,
     font_selections: HashMap<Font, FontId>,
     font_ids_by_postscript_name: HashMap<String, FontId>,
     font_ids_by_font_key: HashMap<FontKey, SmallVec<[FontId; 4]>>,
@@ -86,6 +98,9 @@ impl AppleTextSystem {
             memory_source: MemSource::empty(),
             system_source: SystemSource::new(),
             fonts: Vec::new(),
+            plain: HashSet::default(),
+            cells: HashMap::default(),
+            sized_fonts: HashMap::default(),
             font_selections: HashMap::default(),
             font_ids_by_postscript_name: HashMap::default(),
             font_ids_by_font_key: HashMap::default(),
@@ -387,6 +402,15 @@ impl AppleTextSystemState {
                 continue;
             }
             let font_id = FontId(self.fonts.len());
+            let tags = features.tag_value_list();
+            if matches!(name, "JetBrains Mono" | "IBM Plex Mono" | "Geist Mono")
+                && tags.len() == 4
+                && ["liga", "calt", "kern", "dlig"].iter().all(|tag| {
+                    tags.iter().any(|(key, value)| key == tag && *value == 0)
+                })
+            {
+                self.plain.insert(font_id.0);
+            }
             font_ids.push(font_id);
             self.font_ids_by_postscript_name
                 .insert(postscript_name.clone(), font_id);
@@ -544,13 +568,78 @@ impl AppleTextSystemState {
         }
     }
 
+    fn measure_cells(&mut self, font_id: FontId, size: Pixels) -> Option<Cells> {
+        let sample: String = (' '..='~').collect();
+        let layout = self.shape(&sample, size, &[FontRun { font_id, len: sample.len() }]);
+        let [run] = layout.runs.as_slice() else { return None };
+        let step = f32::from(layout.width) as f64 / 95.;
+        if run.font_id != font_id || run.glyphs.len() != 95 || step <= 0. {
+            return None;
+        }
+        let mut glyphs = [GlyphId(0); 95];
+        for (i, glyph) in run.glyphs.iter().enumerate() {
+            if glyph.index != i || glyph.position.y != px(0.) || glyph.is_emoji
+                || (f32::from(glyph.position.x) as f64 - step * i as f64).abs() > 0.001
+            {
+                return None;
+            }
+            glyphs[i] = glyph.id;
+        }
+        Some(Cells { glyphs, step, ascent: layout.ascent, descent: layout.descent })
+    }
+
     fn layout_line(&mut self, text: &str, font_size: Pixels, font_runs: &[FontRun]) -> LineLayout {
+        if let Some(first) = font_runs.first()
+            && self.plain.contains(&first.font_id.0)
+            && !text.is_empty()
+            && text.bytes().all(|b| (32..=126).contains(&b))
+            && font_runs.iter().all(|r| r.font_id == first.font_id)
+            && font_runs.iter().map(|r| r.len).sum::<usize>() == text.len()
+        {
+            let font_id = first.font_id;
+            let key = (font_id.0, f32::from(font_size).to_bits());
+            if !self.cells.contains_key(&key) {
+                if self.cells.len() >= 64 {
+                    self.cells.clear();
+                }
+                let cells = self.measure_cells(font_id, font_size);
+                self.cells.insert(key, cells);
+            }
+            if let Some(cells) = &self.cells[&key] {
+                let glyphs = text.bytes().enumerate().map(|(index, b)| ShapedGlyph {
+                    id: cells.glyphs[(b - 32) as usize],
+                    position: point(px((index as f64 * cells.step) as f32), px(0.)),
+                    index,
+                    is_emoji: false,
+                }).collect();
+                return LineLayout {
+                    runs: vec![ShapedRun { font_id, glyphs }],
+                    font_size,
+                    width: px((text.len() as f64 * cells.step) as f32),
+                    ascent: cells.ascent,
+                    descent: cells.descent,
+                    len: text.len(),
+                };
+            }
+        }
+        self.shape(text, font_size, font_runs)
+    }
+
+    fn shape(&mut self, text: &str, font_size: Pixels, font_runs: &[FontRun]) -> LineLayout {
         // Construct the attributed string, converting UTF8 ranges to UTF16 ranges.
         let mut string = CFMutableAttributedString::new();
         let mut max_ascent = 0.0f32;
         let mut max_descent = 0.0f32;
 
         {
+            // Syntax colours split a line into many tiny runs. ASCII needs
+            // neither BOM handling nor conversion of the offsets to UTF-16.
+            let ascii = text.is_ascii() && font_runs.len() > 1
+                && font_runs.iter().map(|r| r.len).sum::<usize>() == text.len();
+            if ascii {
+                string.replace_str(&CFString::new(text), CFRange::init(0, 0));
+            }
+            let mut offset = 0;
             let mut text = text;
             // CoreText merges adjacent runs that end up in equal fonts, including runs of
             // different fonts that fall back to the same one, so every other run that inserts
@@ -562,31 +651,41 @@ impl AppleTextSystemState {
                 let text_run;
                 (text_run, text) = text.split_at(run.len);
 
-                let utf16_start = string.char_len(); // insert at end of string
-                // note: replace_str may silently ignore codepoints it dislikes (e.g., BOM at start of string)
-                string.replace_str(&CFString::new(text_run), CFRange::init(utf16_start, 0));
-                let utf16_end = string.char_len();
-
-                let length = utf16_end - utf16_start;
-                let cf_range = CFRange::init(utf16_start, length);
+                let cf_range = if ascii {
+                    let range = CFRange::init(offset, run.len as _);
+                    offset += run.len as isize;
+                    range
+                } else {
+                    // replace_str may drop a BOM at the start of a run.
+                    let start = string.char_len();
+                    string.replace_str(&CFString::new(text_run), CFRange::init(start, 0));
+                    CFRange::init(start, string.char_len() - start)
+                };
+                let length = cf_range.length;
                 let font = &self.fonts[run.font_id.0];
 
-                let font_metrics = font.metrics();
-                let font_scale = f32::from(font_size) / font_metrics.units_per_em as f32;
-                max_ascent = max_ascent.max(font_metrics.ascent * font_scale);
-                max_descent = max_descent.max(-font_metrics.descent * font_scale);
-
-                let font_size = if break_ligature {
-                    px(f32::from(font_size).next_up())
-                } else {
-                    font_size
-                };
+                // A code block often has hundreds of runs at two sizes. Keep
+                // the exact and nudged native fonts separate, including features
+                // and fallbacks in the font id. Font ids are append-only.
+                let size = f32::from(font_size);
+                let key = (run.font_id.0, size.to_bits(), break_ligature);
+                if self.sized_fonts.len() >= 256 && !self.sized_fonts.contains_key(&key) {
+                    self.sized_fonts.clear();
+                }
+                let (sized, ascent, descent) = self.sized_fonts.entry(key).or_insert_with(|| {
+                    let metrics = font.metrics();
+                    let scale = size / metrics.units_per_em as f32;
+                    let actual = if break_ligature { size.next_up() } else { size };
+                    (
+                        font.native_font().clone_with_font_size(actual.into()),
+                        metrics.ascent * scale,
+                        -metrics.descent * scale,
+                    )
+                });
+                max_ascent = max_ascent.max(*ascent);
+                max_descent = max_descent.max(*descent);
                 unsafe {
-                    string.set_attribute(
-                        cf_range,
-                        kCTFontAttributeName,
-                        &font.native_font().clone_with_font_size(font_size.into()),
-                    );
+                    string.set_attribute(cf_range, kCTFontAttributeName, &*sized);
                 }
                 if length > 0 {
                     break_ligature = !break_ligature;
@@ -795,6 +894,45 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    fn plain_code_matches_core_text_and_falls_back_for_mixed_scripts() {
+        let fonts = AppleTextSystem::new();
+        let data = [
+            include_bytes!("../../../assets/fonts/JetBrainsMono-Variable.ttf").as_slice(),
+            include_bytes!("../../../assets/native-fonts/GeistMono-Regular.ttf").as_slice(),
+            include_bytes!("../../../assets/native-fonts/IBMPlexMono-Regular.ttf").as_slice(),
+        ];
+        fonts.add_fonts(data.into_iter().map(Into::into).collect()).unwrap();
+        for name in ["JetBrains Mono", "Geist Mono", "IBM Plex Mono"] {
+            let mut plain = font(name);
+            plain.features = FontFeatures(Arc::new(
+                ["liga", "calt", "kern", "dlig"].into_iter().map(|k| (k.into(), 0)).collect(),
+            ));
+            let font_id = fonts.font_id(&plain).unwrap();
+            let mut state = fonts.0.write();
+            for text in ["let answer = foo(42) != 0 && a >= b; // ffi => -> ++ === ...", "a\tb", "шаг 👁"] {
+                let runs = [
+                    FontRun { font_id, len: 2 },
+                    FontRun { font_id, len: text.len() - 2 },
+                ];
+                let fast = state.layout_line(text, px(12.), &runs);
+                let reference = state.shape(text, px(12.), &runs);
+                assert!((f32::from(fast.width - reference.width)).abs() < 0.001, "{name}");
+                assert_eq!(fast.runs.len(), reference.runs.len());
+                for (a, b) in fast.runs.iter().zip(&reference.runs) {
+                    assert_eq!(a.font_id, b.font_id);
+                    assert_eq!(a.glyphs.len(), b.glyphs.len(), "{name}");
+                    for (left, right) in a.glyphs.iter().zip(&b.glyphs) {
+                        assert_eq!(left.index, right.index);
+                        assert_eq!(left.id, right.id);
+                        assert!((f32::from(left.position.x - right.position.x)).abs() < 0.001);
+                    }
+                }
+            }
+            assert!(state.cells[&(font_id.0, 12f32.to_bits())].is_some(), "{name}");
+        }
+    }
+
+    #[test]
     fn test_reload_family_with_features_and_fallbacks() {
         let fonts = AppleTextSystem::new();
         let mut font = font("Helvetica");
@@ -875,7 +1013,7 @@ mod tests {
         let fonts = AppleTextSystem::new();
         fonts
             .add_fonts(vec![
-                include_bytes!("../../../assets/fonts/lilex/Lilex-Regular.ttf")
+                include_bytes!("../../../assets/fonts/JetBrainsMono-Variable.ttf")
                     .as_slice()
                     .into(),
             ])
@@ -893,29 +1031,31 @@ mod tests {
                 .collect()
         };
 
-        let lilex = fonts.font_id(&font("Lilex")).unwrap();
-        let gt = glyphs(">", &[(lilex, 1)])[0];
-        assert_ne!(glyphs(">>>", &[(lilex, 3)]), vec![gt; 3], ">>> as one run");
+        let mono = fonts.font_id(&font("JetBrains Mono")).unwrap();
+        let gt = glyphs(">", &[(mono, 1)])[0];
+        assert_ne!(glyphs(">>>", &[(mono, 3)]), vec![gt; 3], ">>> as one run");
         assert_eq!(
-            glyphs(">>>", &[(lilex, 1), (lilex, 1), (lilex, 1)]),
+            glyphs(">>>", &[(mono, 1), (mono, 1), (mono, 1)]),
             vec![gt; 3]
         );
-        let mut split = glyphs(">>", &[(lilex, 2)]);
+        let mut split = glyphs(">>", &[(mono, 2)]);
         split.push(gt);
-        assert_eq!(glyphs(">>>", &[(lilex, 2), (lilex, 1)]), split);
+        assert_eq!(glyphs(">>>", &[(mono, 2), (mono, 1)]), split);
         let mut split = vec![gt];
-        split.extend(glyphs(">>", &[(lilex, 2)]));
-        assert_eq!(glyphs(">>>", &[(lilex, 1), (lilex, 2)]), split);
+        split.extend(glyphs(">>", &[(mono, 2)]));
+        assert_eq!(glyphs(">>>", &[(mono, 1), (mono, 2)]), split);
 
         // Distinct font ids that resolve to the same font.
-        let zed_mono = fonts.font_id(&font(".ZedMono")).unwrap();
-        let mut no_fallbacks = font("Lilex");
+        let mut other_features = font("JetBrains Mono");
+        other_features.features = FontFeatures(Arc::new(vec![("dlig".into(), 0)]));
+        let other_features = fonts.font_id(&other_features).unwrap();
+        let mut no_fallbacks = font("JetBrains Mono");
         no_fallbacks.fallbacks = Some(FontFallbacks(Arc::new(Vec::new())));
         let no_fallbacks = fonts.font_id(&no_fallbacks).unwrap();
-        for other in [zed_mono, no_fallbacks] {
-            assert_ne!(lilex, other);
+        for other in [other_features, no_fallbacks] {
+            assert_ne!(mono, other);
             assert_eq!(
-                glyphs(">>>", &[(lilex, 1), (other, 1), (lilex, 1)]),
+                glyphs(">>>", &[(mono, 1), (other, 1), (mono, 1)]),
                 vec![gt; 3]
             );
         }

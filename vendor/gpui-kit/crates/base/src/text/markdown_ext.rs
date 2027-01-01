@@ -250,6 +250,8 @@ pub struct MarkdownExtensions {
     enable_mdx: bool,
     enable_frontmatter: bool,
     disable_raw_html: bool,
+    // HERDR: opt into a literal paragraph with the same source spans.
+    pub(super) literal: bool,
     block_parsers: Vec<Arc<MarkdownBlockParserFn>>,
     block_renderers: HashMap<SharedString, Arc<MarkdownBlockRenderFn>>,
     inline_parsers: Vec<Arc<MarkdownInlineParserFn>>,
@@ -304,6 +306,11 @@ impl MarkdownExtensions {
     // HERDR: keep HTML in the AST so its contents never become Markdown.
     pub(super) fn renders_raw_html(&self) -> bool {
         !self.disable_raw_html
+    }
+
+    pub(super) fn use_literal_text(&mut self) {
+        self.literal = true;
+        self.bump_revision();
     }
 
     /// Register a parser for block-level Markdown AST nodes.
@@ -430,6 +437,7 @@ impl MarkdownExtensions {
             && self.enable_mdx == other.enable_mdx
             && self.enable_frontmatter == other.enable_frontmatter
             && self.disable_raw_html == other.disable_raw_html
+            && self.literal == other.literal
             && self.block_parsers.len() == other.block_parsers.len()
             && self.block_renderers.len() == other.block_renderers.len()
             && self.inline_parsers.len() == other.inline_parsers.len()

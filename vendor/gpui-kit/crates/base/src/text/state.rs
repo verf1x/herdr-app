@@ -179,6 +179,8 @@ pub struct TextViewState {
     revision: usize,
     /// The revision of the update `parsed_content` was committed from.
     committed_revision: usize,
+    /// HERDR-NATIVE: the element hands its text over, see [`Self::increment_update`].
+    append_at_once: bool,
     /// The revision of the last update that replaced the text rather than
     /// appending to it.
     full_update_revision: usize,
@@ -286,6 +288,7 @@ impl TextViewState {
             element_text: None,
             revision: 0,
             committed_revision: 0,
+            append_at_once: false,
             full_update_revision: 0,
             rendered_index: Arc::default(),
             range_highlights: None,
@@ -349,6 +352,19 @@ impl TextViewState {
         cx.notify();
     }
 
+    /// HERDR-NATIVE: a first layout for this many bytes requires a
+    /// background parse. Small replacements are ready immediately.
+    pub fn parses_in_background(bytes: usize) -> bool {
+        bytes > MAX_SYNC_FULL_REPLACE_BYTES
+    }
+
+    /// HERDR-NATIVE: true until the latest full replacement has been
+    /// parsed, including a failed parse. Appends can already be measured
+    /// against their existing document.
+    pub fn awaiting_document(&self) -> bool {
+        self.committed_revision < self.full_update_revision
+    }
+
     /// Whether the last painted frame clipped content because of
     /// [`TextView::max_lines`](crate::text::TextView::max_lines).
     pub fn is_clamped(&self) -> bool {
@@ -396,7 +412,9 @@ impl TextViewState {
             return;
         }
         self.element_text = Some(text.clone());
+        self.append_at_once = true;
         self.set_text(text, cx);
+        self.append_at_once = false;
     }
 
     /// Append partial text content to the existing text.
@@ -564,7 +582,7 @@ impl TextViewState {
             self.selection_adapter.clear_copy_projections(cx);
             self.parsed_content.document.clear_selection();
         }
-        let parse_synchronously = !append && text.len() <= MAX_SYNC_FULL_REPLACE_BYTES;
+        let parse_synchronously = !append && !Self::parses_in_background(text.len());
         let update_options = UpdateOptions {
             revision: self.revision,
             append,
@@ -611,6 +629,27 @@ impl TextViewState {
             return;
         }
 
+        // HERDR-NATIVE: a small text that grows in an element is parsed here,
+        // too. In the background it cost a second frame for every piece of a
+        // streamed answer. The background parser extends its own document meanwhile, and
+        // its result, no newer than this one, is not committed.
+        let up_to_date = self.revision == self.committed_revision + 1;
+        if append && self.append_at_once && up_to_date && self.text.len() <= MAX_SYNC_FULL_REPLACE_BYTES {
+            let result = parse_content(self.format, self.parsed_content.clone(), &update_options);
+            _ = self.tx.try_send(update_options);
+            self.commit_parsed_update(
+                ParsedUpdate {
+                    revision: self.revision,
+                    full_parse: false,
+                    selection_compatible: true,
+                    baseline_ack: false,
+                    result,
+                },
+                cx,
+            );
+            return;
+        }
+
         _ = self.tx.try_send(update_options);
     }
 
@@ -644,6 +683,7 @@ impl TextViewState {
             Ok(content) => {
                 let append = parsed_update.selection_compatible && !parsed_update.full_parse;
                 if append && self.full_update_revision <= self.committed_revision {
+                    self.keep_released_selection(&content.document, cx);
                     self.splice_appended_blocks(&content.document);
                 }
                 self.reconcile_range_highlights(&content.document, parsed_update.revision, append);
@@ -863,6 +903,52 @@ impl TextViewState {
                 .pending_reveal
                 .take()
                 .and_then(|reveal| reveal.remap(&remap));
+        }
+    }
+
+    // HERDR: an append reparses the last paragraph. Projecting the old
+    // mouse-up point into its new layout could select words that arrived
+    // after release. Carry the logical bytes to the new run instead.
+    fn keep_released_selection(&mut self, new: &ParsedDocument, cx: &App) {
+        if self.is_selecting || !self.selection_adapter.is_part_of_window_selection(cx) {
+            return;
+        }
+        let old = &self.parsed_content.document.blocks;
+        let Some(node::BlockNode::Paragraph(before)) = old.last() else {
+            return;
+        };
+        let Some(node::BlockNode::Paragraph(after)) = new.blocks.get(old.len() - 1) else {
+            return;
+        };
+        // Embedded nodes split a paragraph into independently selected runs.
+        if before
+            .children
+            .iter()
+            .chain(&after.children)
+            .any(|child| child.image.is_some() || child.custom.is_some())
+        {
+            return;
+        }
+        let Ok(run) = before.state.lock() else { return };
+        let Some(range) = run.selection.filter(|s| s.start < s.end) else {
+            return;
+        };
+        let painted = run.text.clone();
+        drop(run);
+        // Check only the prefix through the selection. Completing a
+        // Markdown delimiter can change text that was already visible.
+        let Some(prefix) = painted.get(..range.end) else {
+            return;
+        };
+        let visible = after.children.iter().flat_map(|child| child.text.bytes());
+        if !visible.take(range.end).eq(prefix.bytes()) {
+            return;
+        }
+        if let Ok(mut run) = after.state.lock() {
+            // Copy can run before the next paint updates this run's text.
+            run.set_text(painted);
+            run.selection = Some(range);
+            self.preserve_inline_selection = true;
         }
     }
 
@@ -1588,12 +1674,30 @@ fn parse_content(
     if options.append {
         content.document.source =
             format!("{}{}", content.document.source, options.pending_text).into();
-        Arc::make_mut(&mut content.document.blocks)
-            .extend(Arc::unwrap_or_clone(new_document.blocks));
+        // HERDR: a new definition can resolve an earlier paragraph, and
+        // new links can refer to an earlier definition. In those cases the
+        // parser needs both parts to recognize reference links as links.
+        if format == TextViewFormat::Markdown
+            && node_cx.offset > 0
+            && (!node_cx.link_refs.is_empty()
+                || (!content.node_cx.link_refs.is_empty() && source.contains('[')))
+        {
+            node_cx.offset = 0;
+            node_cx.link_refs.clear();
+            content.document = format::markdown::parse(&content.document.source, &mut node_cx)?;
+        } else {
+            Arc::make_mut(&mut content.document.blocks)
+                .extend(Arc::unwrap_or_clone(new_document.blocks));
+        }
     } else {
         content.document = new_document;
     }
 
+    // HERDR: link marks store a normalized identifier. Keep its destination
+    // through painting, including a plain append after the last definition.
+    if node_cx.offset == 0 {
+        content.node_cx.link_refs = node_cx.link_refs;
+    }
     Ok(content)
 }
 
@@ -1952,6 +2056,7 @@ mod tests {
 
         state.read_with(cx, |state, _| {
             assert_eq!(state.source().as_str(), markdown);
+            assert!(!state.awaiting_document());
             assert_eq!(state.parsed_content.document.blocks.len(), 1);
         });
     }
@@ -1963,7 +2068,10 @@ mod tests {
         cx.update(crate::init);
         let markdown = "# x\n\n".repeat(MAX_SYNC_FULL_REPLACE_BYTES / 5 + 1);
         let html = format!("<p>{}</p>", "x".repeat(MAX_SYNC_FULL_REPLACE_BYTES + 1));
-        assert!(markdown.len() > MAX_SYNC_FULL_REPLACE_BYTES);
+        assert!(TextViewState::parses_in_background(markdown.len()));
+        assert!(!TextViewState::parses_in_background(
+            MAX_SYNC_FULL_REPLACE_BYTES
+        ));
         assert!(html.len() > MAX_SYNC_FULL_REPLACE_BYTES);
 
         let (markdown_state, html_state) = cx.update(|cx| {
@@ -1974,6 +2082,7 @@ mod tests {
         });
 
         markdown_state.read_with(cx, |state, _| {
+            assert!(state.awaiting_document());
             assert_eq!(state.text.as_str(), markdown.as_str());
             assert!(state.source().as_str().is_empty());
             assert!(state.parsed_content.document.blocks.is_empty());
@@ -1987,6 +2096,7 @@ mod tests {
         cx.run_until_parked();
 
         markdown_state.read_with(cx, |state, _| {
+            assert!(!state.awaiting_document());
             assert_eq!(state.source().as_str(), markdown.as_str());
             assert!(!state.parsed_content.document.blocks.is_empty());
         });
@@ -2086,6 +2196,30 @@ mod tests {
             baseline_ack: false,
             result: parse_content(TextViewFormat::Markdown, baseline, &options),
         }
+    }
+
+    /// HERDR-NATIVE: one frame for each piece of an answer, and the
+    /// background parser goes on from there when the text outgrows it.
+    #[gpui::test]
+    fn an_element_shows_grown_text_in_the_same_frame(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::init);
+        let state = cx.update(|cx| cx.new(|cx| TextViewState::markdown("- one", cx)));
+        cx.run_until_parked();
+        let mut text = "- one".to_owned();
+        for piece in [" two\n", "- thr", "ee\n\n```ts\nlet a", " = 1;\n```\n"] {
+            text.push_str(piece);
+            state.update(cx, |state, cx| {
+                state.set_element_text(&text.clone().into(), cx);
+                assert_eq!(state.source().as_str(), text);
+            });
+        }
+        text.push_str(&"word ".repeat(MAX_SYNC_FULL_REPLACE_BYTES / 5 + 1));
+        state.update(cx, |state, cx| state.set_element_text(&text.clone().into(), cx));
+        cx.run_until_parked();
+        let whole = cx.update(|cx| cx.new(|cx| TextViewState::markdown(&text, cx)));
+        cx.run_until_parked();
+        let whole = whole.read_with(cx, |state, _| state.parsed_content.document.clone());
+        state.read_with(cx, |state, _| assert!(state.parsed_content.document == whole));
     }
 
     #[gpui::test]

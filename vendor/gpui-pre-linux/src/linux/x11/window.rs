@@ -592,6 +592,11 @@ impl X11WindowState {
                     || format!("X11 ConfigureWindow failed. x: {}, y: {}", x, y),
                     xcb.configure_window(x_window, &xproto::ConfigureWindowAux::new().x(x).y(y)),
                 )?;
+            } else {
+                // HERDR: CreateWindow offsets X by two pixels. Keep the
+                // actual origin for AT-SPI even before the first move event.
+                bounds.origin.x.0 = reply.x.into();
+                bounds.origin.y.0 = reply.y.into();
             }
             if let Some(titlebar) = params.titlebar
                 && let Some(title) = titlebar.title
