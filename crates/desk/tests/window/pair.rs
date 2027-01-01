@@ -97,3 +97,26 @@ fn restores_open_tabs_per_checkout(cx: &mut TestAppContext) {
     assert!(!next.sees("thread-tab-1"));
     assert!(next.sees("row-b"));
 }
+
+#[gpui::test]
+fn moving_an_open_chat_updates_both_tab_groups(cx: &mut TestAppContext) {
+    let mut scene = Scene::new(
+        cx,
+        None,
+        vec![row("a", 3, Status::Idle), row("b", 2, Status::Idle)],
+    );
+    scene.go(Page::Chat("a".into()));
+    scene.go(Page::Chat("b".into()));
+    scene.rows(
+        vec![Row {
+            checkout: "/w/feature".into(),
+            ..row("b", 2, Status::Idle)
+        }],
+        &[],
+    );
+    scene.frame(240);
+    assert!(scene.sees("thread-tab-0"));
+    scene.go(Page::Chat("a".into()));
+    scene.frame(240);
+    assert!(!scene.sees("thread-tab-1"));
+}

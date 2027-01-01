@@ -1737,7 +1737,6 @@ impl Render for Shell {
                     .flex()
                     .flex_col()
                     .child(self.top(window, look, cx))
-                    .children(thread_tabs)
                     .child(
                         div()
                             .flex_1()
@@ -1786,7 +1785,16 @@ impl Render for Shell {
                                     .min_w_0()
                                     .h_full()
                                     .when(shift != 0., |d| d.overflow_hidden())
-                                    .child(self.page(look, window, shift, cx)),
+                                    .flex_col()
+                                    .children(thread_tabs)
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_1()
+                                            .min_h_0()
+                                            .w_full()
+                                            .child(self.page(look, window, shift, cx)),
+                                    ),
                             )
                             .children(panel.map(|(view, _)| view)),
                     )

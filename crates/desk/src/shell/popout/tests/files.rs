@@ -1600,6 +1600,14 @@ fn pasting_an_answer_in_a_thread_window_keeps_it_with_the_question(cx: &mut Test
     };
     frame(&mut other);
     other.write_to_clipboard(gpui::ClipboardItem::new_image(&product_picture()));
+    if crate::launch::in_wsl() {
+        // A WSL path cannot be handed to the local answer-file picker.
+        assert!(other.debug_bounds("asks: Which box?").is_some());
+        assert!(other.debug_bounds("answer-attach").is_none());
+        assert!(other.debug_bounds("answer-paste").is_none());
+        assert!(!home.path().join("pasted").exists());
+        return;
+    }
     press(&mut other, "answer-paste");
     frame(&mut other);
     let folder = home.path().join("pasted");

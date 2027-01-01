@@ -475,6 +475,7 @@ impl Desk {
         let single = rows.len() == 1;
         let shape = self.kept.list.shape.sound();
         let mut reorder = false;
+        let mut refresh_tabs = snapshot || !gone.is_empty();
         for row in rows {
             if self
                 .kept
@@ -486,6 +487,13 @@ impl Desk {
             }
             self.begin_in(of(&row));
             let at = self.index.position(&row.chat);
+            if !refresh_tabs {
+                use crate::shell::thread_tabs::checkout;
+                refresh_tabs = at.map_or_else(
+                    || self.page.chat() == Some(&row.chat),
+                    |i| checkout(&self.rows[i]) != checkout(&row),
+                );
+            }
             let moved = at.is_none_or(|i| Self::rank(&self.rows[i]) != Self::rank(&row));
             if single && moved {
                 self.place(row, at);
@@ -511,7 +519,7 @@ impl Desk {
         if held.is_none_or(|r| matches!(mark(r), Some(Mark::Works | Mark::Asks))) {
             self.passing.held = None;
         }
-        if snapshot || !gone.is_empty() {
+        if refresh_tabs {
             self.prune_tabs();
         }
         // The one that was open when the window closed may be gone.

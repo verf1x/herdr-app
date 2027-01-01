@@ -129,12 +129,7 @@ impl Review {
             return;
         }
         over::close(&model, window, cx);
-        model.update(cx, |m, cx| {
-            m.go(Page::Chat(first), cx);
-            if let Some(other) = second {
-                m.go(Page::Chat(other), cx);
-            }
-        });
+        model.update(cx, |m, cx| m.inspect_chats(first, second, window, cx));
     }
 
     fn row(
@@ -463,5 +458,28 @@ impl Render for Review {
                         )
                     }),
             )
+    }
+}
+
+impl Model {
+    pub(crate) fn inspect_chats(
+        &mut self,
+        first: String,
+        second: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::shell::thread_tabs::checkout;
+        let separate = second.as_deref().is_some_and(|id| {
+            self.desk.row(&first).map(checkout) != self.desk.row(id).map(checkout)
+        });
+        self.go(Page::Chat(first), cx);
+        if let Some(other) = second {
+            if separate {
+                self.thread_window(other, window, cx);
+            } else {
+                self.go(Page::Chat(other), cx);
+            }
+        }
     }
 }

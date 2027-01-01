@@ -642,3 +642,32 @@ fn at_capacity_the_existing_window_drafts_stay_reachable() {
     saved.window_drafts.remove("shop-0");
     assert!(windows.room(&saved, "site"));
 }
+
+#[gpui::test]
+fn comparing_different_checkouts_opens_a_second_window(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let peers = Rc::new(RefCell::new(Vec::new()));
+    let parent = main_model(theme(), temp.path().join("window.json"), peers.clone(), cx);
+    let main = cx.add_window(|w, cx| Shell::new(parent.clone(), w, cx));
+    let mut words = replies("a");
+    for word in &mut words {
+        if let Word::News(News::Rows { rows, .. }) = word {
+            rows[1].checkout = "/work/linked".into();
+        }
+    }
+    parent.update(cx, |m, cx| m.hear(words, cx));
+    cx.run_until_parked();
+    main.update(cx, |_, w, cx| {
+        parent.update(cx, |m, cx| {
+            m.inspect_chats("a".into(), Some("b".into()), w, cx);
+        })
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(
+        parent.read_with(cx, |m, _| m.desk.page.clone()),
+        Page::Chat("a".into())
+    );
+    assert_eq!(peers.borrow().len(), 1);
+    let _ = window(&parent, "b", cx);
+}

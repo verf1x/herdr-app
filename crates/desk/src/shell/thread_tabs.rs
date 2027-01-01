@@ -68,7 +68,7 @@ impl Group {
 use super::*;
 use talk::wire::Row;
 
-fn checkout(row: &Row) -> &str {
+pub(crate) fn checkout(row: &Row) -> &str {
     if row.checkout.is_empty() {
         &row.folder
     } else {
