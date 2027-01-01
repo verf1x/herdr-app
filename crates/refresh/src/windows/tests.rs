@@ -108,8 +108,13 @@ fn installed_commands_keep_their_owner_and_the_selector_rejects_non_digests() ->
 
 #[test]
 fn only_windows_executables_belong_in_the_package() {
-    let files = package::files();
+    let files = package::files(1).unwrap();
     assert_eq!(files.len(), 5);
+    let bundled = package::files(2).unwrap();
+    assert_eq!(bundled.len(), 10);
+    assert!(bundled["core/herdr-core.exe"]);
+    assert!(!bundled["core/conpty/conpty.dll"]);
+    assert!(bundled["core/conpty/x64/OpenConsole.exe"]);
     for name in ["herdr-desktop", "herdr-native-engine", "window"] {
         assert_eq!(files.get(&format!("bin/{name}.exe")), Some(&true));
         assert!(!files.contains_key(&format!("bin/{name}")));
@@ -207,9 +212,10 @@ fn exercise_install(packages: Option<&Path>) -> anyhow::Result<()> {
         if let Some(dir) = packages {
             return Ok(fs::read(dir.join(tag).join(&target))?);
         }
-        let doc = json!({"format":1,"repo":REPOSITORY,"tag":tag,"target":target,"wire":talk::wire::VERSION});
+        let format = if tag == "v1.0.0" { 1 } else { 2 };
+        let doc = json!({"format":format,"repo":REPOSITORY,"tag":tag,"target":target,"wire":talk::wire::VERSION});
         let mut archive = ZipWriter::new(Cursor::new(vec![]));
-        for (name, exe) in package::files() {
+        for (name, exe) in package::files(format)? {
             archive.start_file(&name, SimpleFileOptions::default())?;
             if exe {
                 archive.write_all(&peer)?

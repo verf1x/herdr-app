@@ -53,10 +53,21 @@ test ! -f untrusted"#,
     fn publish(&self, n: u32, case: &str) -> Build {
         let tag = format!("v1.{n}.0");
         let target = Target::here().unwrap().file();
-        let manifest = json!({"format":1,"repo":REPOSITORY,"tag":tag,
+        let format = match case {
+            "core" | "missing-core" => 2,
+            "unknown-format" => 3,
+            _ => 1,
+        };
+        let manifest = json!({"format":format,"repo":REPOSITORY,"tag":tag,
             "target":if case=="other"{"elsewhere"}else{&target},"wire":talk::wire::VERSION});
         let mut zip = ZipWriter::new(Cursor::new(vec![]));
-        for (name, exe) in package::files() {
+        let mut names = package::files(1).unwrap();
+        if matches!(case, "core" | "extra-core") {
+            names.insert("core/herdr-core".into(), true);
+            names.insert("core/LICENSE".into(), false);
+            names.insert("core/THIRD-PARTY-NOTICES".into(), false);
+        }
+        for (name, exe) in names {
             let opts = SimpleFileOptions::default();
             let window = name.ends_with("/window");
             if window && case == "absent" {
@@ -193,7 +204,17 @@ fn a_failed_download_or_proof_never_extracts_and_a_local_copy_needs_both() {
 fn incomplete_redirected_and_nonstarting_packages_leave_no_program_or_temp_file() {
     let rig = Rig::new();
     let first = rig.boot(1);
-    for case in ["link", "absent", "outside", "other", "fail", "late"] {
+    for case in [
+        "unknown-format",
+        "extra-core",
+        "missing-core",
+        "link",
+        "absent",
+        "outside",
+        "other",
+        "fail",
+        "late",
+    ] {
         let build = rig.publish(2, case);
         rig.run(Action::Check, 8).unwrap();
         let err = rig.run(Action::Install(build), 9).unwrap_err();
@@ -605,4 +626,24 @@ fn standalone_build_is_rejected() {
         digest: "a".repeat(64),
     };
     assert!(build.validate().is_err());
+}
+
+#[test]
+fn desktop_can_install_a_bundled_core_then_restore_the_previous_format() {
+    let rig = Rig::new();
+    let first = rig.boot(1);
+    let next = rig.publish(2, "core");
+    rig.run(bootstrap(None), 2).unwrap();
+    rig.same(&next);
+    let bundled = rig.app.place(&next).unwrap().join("core/herdr-core");
+    assert!(bundled.is_file());
+    rig.run(Action::Restore(first.clone()), 3).unwrap();
+    rig.same(&first);
+    assert!(!rig.app.selected().unwrap().join("core").exists());
+    fs::write(bundled, "modified").unwrap();
+    assert_eq!(
+        rig.run(Action::Restore(next), 4).unwrap_err(),
+        Problem::Package
+    );
+    rig.same(&first);
 }

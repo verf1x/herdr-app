@@ -15,7 +15,7 @@ use zip::ZipArchive;
 
 const LIMIT: u64 = 1 << 30;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Manifest {
     pub format: u32,
     pub repo: String,
@@ -30,7 +30,7 @@ struct Receipt {
     files: BTreeMap<String, String>,
 }
 
-pub(crate) fn files() -> BTreeMap<String, bool> {
+pub(crate) fn files(format: u32) -> Result<BTreeMap<String, bool>> {
     let mut list = BTreeMap::new();
     for bin in ["herdr-desktop", "herdr-native-engine", "window"] {
         list.insert(format!("{BIN}/{}", executable(bin)), true);
@@ -46,14 +46,27 @@ pub(crate) fn files() -> BTreeMap<String, bool> {
     ] {
         list.insert(format!("{}/Contents/{item}", crate::layout::APP), false);
     }
-    list
+    match format {
+        1 => {}
+        2 => {
+            list.insert(format!("core/{}", executable("herdr-core")), true);
+            list.insert("core/LICENSE".into(), false);
+            list.insert("core/THIRD-PARTY-NOTICES".into(), false);
+            #[cfg(windows)]
+            {
+                list.insert("core/conpty/conpty.dll".into(), false);
+                list.insert("core/conpty/x64/OpenConsole.exe".into(), true);
+            }
+        }
+        _ => return Err(Problem::Package),
+    }
+    Ok(list)
 }
 
-fn manifest(root: &Path, build: &Build) -> Result<Manifest> {
-    let info: Manifest = serde_json::from_reader(regular(&root.join("build.json"))?.take(4096))
-        .map_err(|_| Problem::Package)?;
-    if info.format != 1
-        || info.repo != build.repo
+fn manifest(reader: impl Read, build: &Build) -> Result<Manifest> {
+    let info: Manifest =
+        serde_json::from_reader(reader.take(4096)).map_err(|_| Problem::Package)?;
+    if info.repo != build.repo
         || info.tag != build.tag
         || info.target != Target::here()?.file()
         || info.wire == 0
@@ -72,7 +85,14 @@ pub(crate) fn unpack(layout: &Layout, build: &Build, signed: Signed) -> Result<T
     #[cfg(windows)]
     client::private::directory(root)?;
     let mut zip = ZipArchive::new(signed.file()).map_err(|_| Problem::Package)?;
-    let names = files();
+    let info = {
+        let entry = zip.by_name("build.json").map_err(|_| Problem::Package)?;
+        if entry.size() > 4096 {
+            return Err(Problem::Package);
+        }
+        manifest(entry, build)?
+    };
+    let names = files(info.format)?;
     if zip.len() != names.len() {
         return Err(Problem::Package);
     }
@@ -122,7 +142,9 @@ pub(crate) fn unpack(layout: &Layout, build: &Build, signed: Signed) -> Result<T
         remaining -= bytes;
         receipt.files.insert(name, sum(&mut file)?);
     }
-    manifest(root, build)?;
+    if manifest(regular(&root.join("build.json"))?, build)? != info {
+        return Err(Problem::Package);
+    }
     let data = serde_json::to_vec(&receipt).map_err(|_| Problem::Storage)?;
     client::create_private(&root.join("verified.json"), &data)?;
     Ok(stage)
@@ -133,7 +155,8 @@ pub(crate) fn inspect(root: &Path, build: &Build) -> Result<Manifest> {
     let receipt: Receipt =
         serde_json::from_reader(regular(&root.join("verified.json"))?.take(16384))
             .map_err(|_| Problem::Package)?;
-    let names = files();
+    let info = manifest(regular(&root.join("build.json"))?, build)?;
+    let names = files(info.format)?;
     if receipt.build != *build || names.len() != receipt.files.len() {
         return Err(Problem::Package);
     }
@@ -153,5 +176,5 @@ pub(crate) fn inspect(root: &Path, build: &Build) -> Result<Manifest> {
             return Err(Problem::Package);
         }
     }
-    manifest(root, build)
+    Ok(info)
 }
