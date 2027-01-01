@@ -2373,8 +2373,13 @@ impl FrozenComponentRegistry {
 
     pub(crate) fn javascript_module_source(&self, state_proof: &str) -> String {
         // Avoid recursive native Array.map frames before the Rust argument checks.
-        let mut source = format!(
-            r#"const __stateHandles = new WeakMap();
+        // With no state factories the bridge already checks every argument.
+        // Pass it the original arrays instead of copying and walking them twice.
+        let mut source = if self.states.is_empty() {
+            String::new()
+        } else {
+            format!(
+                r#"const __stateHandles = new WeakMap();
 const __stateProof = {state_proof:?};
 function __unwrapState(args) {{
   const output = new Array(args.length);
@@ -2405,7 +2410,8 @@ function __unwrapState(args) {{
   return output;
 }}
 "#
-        );
+            )
+        };
         for state in self.states() {
             source.push_str("function ");
             source.push_str(state.export);
@@ -2427,7 +2433,11 @@ function __unwrapState(args) {{
                     "(...args) { return globalThis.__gpui.__element(globalThis.__gpui_components[",
                 );
                 source.push_str(&format!("{:?}", constructor.export));
-                source.push_str("](__unwrapState(args))); }\nexport { ");
+                source.push_str(if self.states.is_empty() {
+                    "](args)); }\nexport { "
+                } else {
+                    "](__unwrapState(args))); }\nexport { "
+                });
                 source.push_str(constructor.export);
                 source.push_str(" };\n");
             }

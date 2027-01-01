@@ -958,7 +958,7 @@ fn registered_argument_conversion_has_recursive_depth_and_aggregate_budgets(
         ),
         (
             "wide.js",
-            "let value = []; for (let i = 0; i < 101; i++) { let row = []; for (let j = 0; j < 100; j++) row.push('x'); value.push(row); } return new BudgetBox(value);",
+            "const rows = Array.from({length: 101}, () => new Array(100).fill('x')); return new BudgetBox(rows);",
             "too many nested values",
         ),
     ] {
@@ -1401,6 +1401,30 @@ export default class Stateful extends View {
         }
     }
     assert_eq!(created.load(Ordering::SeqCst), 1);
+
+    // A registry with states also traverses arrays in the JS adapter.
+    let cyclic = runtime
+        .load_source(
+            "cyclic-state.js",
+            r#"
+import { View } from "gpui-kit";
+import { StatefulBox } from "gpui-component";
+export default class Cyclic extends View {
+  render() {
+    const value = [];
+    value.push(value);
+    return new StatefulBox(value);
+  }
+}"#,
+        )
+        .unwrap();
+    let cyclic = context
+        .update(|window, cx| runtime.instantiate(&cyclic, window, cx))
+        .unwrap();
+    let error = context
+        .update(|window, cx| runtime.render_to_spec(&cyclic, None, window, cx))
+        .unwrap_err();
+    assert!(error.to_string().contains("nested too deeply"), "{error:#}");
 
     let forged = runtime
         .load_source(
