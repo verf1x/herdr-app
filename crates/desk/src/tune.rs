@@ -872,7 +872,8 @@ impl Render for Tune {
                     .overflow_y_scroll()
                     .track_scroll(&self.controls.scroll)
                     .when(
-                        self.section == Section::List
+                        self.app
+                            && self.section == Section::List
                             && !self.model.read(cx).terminal
                             && filter.matches(
                                 &[
