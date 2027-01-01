@@ -55,12 +55,12 @@ for (const path of inputs) {
   const hash = createHash("sha256").update(input).digest("hex");
   text += `Input-SHA256: ${hash} ${path}\n`;
 }
-text += "\n" + generated.stdout.toString().replaceAll("\r\n", "\n");
+text += "\n" + generated.stdout.toString().replaceAll("\r\n", "\n").replace(/^ +$/gm, "");
 for (const component of inventory.components) {
   text += `\n----------------------------------------------------------------------\n${component.name}\n${component.source}\n\n`;
   for (const path of component.files) {
     text += `--- ${path} ---\n${(await Bun.file(path).text()).replaceAll("\r\n", "\n").trim()}\n\n`;
   }
 }
-await Bun.write("THIRD-PARTY-NOTICES", text.replace(/^ +$/gm, ""));
+await Bun.write("THIRD-PARTY-NOTICES", text);
 console.log("Wrote THIRD-PARTY-NOTICES");
