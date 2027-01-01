@@ -9,6 +9,7 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) "herdr-install-test-$([guid]::NewGui
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
     $binary = Join-Path $tmp "build.exe"
+    Set-Content (Join-Path $tmp "herdr-native-engine.exe") "engine"
     $icon = Join-Path $tmp "icon.svg"
     $destination = Join-Path $tmp "Programs\herdr-app"
     Set-Content -LiteralPath $binary -Value "first build"
@@ -16,6 +17,7 @@ try {
     Install-HerdrAppFiles $binary $icon $destination
     Assert ((Get-Content "$destination\herdr-app.exe") -eq "first build") "First install lost the binary"
     Assert ((Get-Content "$destination\herdr-app.svg") -eq "icon") "First install lost the icon"
+    Assert ((Get-Content "$destination\herdr-native-engine.exe") -eq "engine") "First install lost the engine"
     Assert (Test-Path "$destination\uninstall.ps1") "First install lost the uninstaller"
 
     Set-Content -LiteralPath $binary -Value "new build"
