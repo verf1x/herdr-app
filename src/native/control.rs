@@ -62,7 +62,9 @@ mod tests {
 
     #[gpui::test]
     fn classic_requests_fail_explicitly(cx: &mut gpui::TestAppContext) {
-        let handle = cx.open_window(gpui::size(gpui::px(100.), gpui::px(100.)), |_, _| gpui::Empty);
+        let handle = cx.open_window(gpui::size(gpui::px(100.), gpui::px(100.)), |_, _| {
+            gpui::Empty
+        });
         cx.update(|cx| {
             for cmd in [json!({"ls": true}), json!({"do": "space.new"})] {
                 let result = dispatch(handle.into(), cmd, cx);

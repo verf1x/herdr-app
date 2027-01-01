@@ -103,7 +103,9 @@ fn checked(
     patch: &Value,
 ) -> Option<Settings> {
     let fields = patch.as_object()?;
-    if fields.keys().any(|k| !matches!(k.as_str(), "token" | "model" | "effort" | "speed"))
+    if fields
+        .keys()
+        .any(|k| !matches!(k.as_str(), "token" | "model" | "effort" | "speed"))
         || !fields.keys().any(|k| k != "token")
     {
         return None;

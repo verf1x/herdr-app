@@ -126,7 +126,8 @@ fn incomplete_palette_edits_never_replace_the_last_colours_or_change_other_setti
 
 #[test]
 fn shipped_native_themes_survive_restart_and_keep_profile_keys() {
-    const TEST: &str = "native::appearance::shipped_native_themes_survive_restart_and_keep_profile_keys";
+    const TEST: &str =
+        "native::appearance::shipped_native_themes_survive_restart_and_keep_profile_keys";
     if std::env::var("HERDR_THEME_TEST").as_deref() != Ok(TEST) {
         let root = crate::test_tmp().join(format!("native-theme-picker-{}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
@@ -145,17 +146,28 @@ fn shipped_native_themes_survive_restart_and_keep_profile_keys() {
     std::fs::write(&path, r#"{"zoom":1.5,"future_setting":42}"#).unwrap();
     install_themes();
     let list = settings::themes();
-    for (name, light) in [("win98", true), ("atom-one-dark", false), ("stillglass", false)] {
+    for (name, light) in [
+        ("win98", true),
+        ("atom-one-dark", false),
+        ("stillglass", false),
+    ] {
         assert!(list.iter().any(|(choice, _)| choice == name));
         assert_eq!(settings::theme_is_light(name), light);
-        let mode = if light { Appearance::Light } else { Appearance::Dark };
+        let mode = if light {
+            Appearance::Light
+        } else {
+            Appearance::Dark
+        };
         let choice = layout::ThemeChoice::One(name.into());
         settings::remember_native_theme(mode, &choice).unwrap();
         let saved = std::fs::read_to_string(&path).unwrap();
         let raw: Value = serde_json::from_str(&saved).unwrap();
         assert_eq!(raw["future_setting"], 42);
         assert_eq!(raw["zoom"], 1.5);
-        assert_eq!(std::fs::read(root.join("keys.json")).unwrap(), b"custom keys");
+        assert_eq!(
+            std::fs::read(root.join("keys.json")).unwrap(),
+            b"custom keys"
+        );
         let theme = settings::NativeTheme::read(&saved, &Default::default(), light).unwrap();
         theme.install();
         assert_eq!(settings::get().theme, name);
