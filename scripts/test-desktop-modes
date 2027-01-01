@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Exercise the integrated binary inside a disposable X server. Pass the binary,
+# directory containing hc, and a fresh output directory. Needs Xvfb, bwrap,
+# Python, libXtst, jq and ImageMagick. All clicks target this test display.
+set -euo pipefail
+export APP=$(realpath "${1:?pass the herdr-app binary}")
+export HERDR_CORE_DIRS=$(realpath "${2:?pass the hc directory}")
+test -x "$APP" && test -x "$HERDR_CORE_DIRS/hc" || exit 2
+out=$(realpath -m "${3:?pass a fresh output directory}")
+mkdir "$out"
+root=$(mktemp -d /tmp/herdr-host.XXXXXXXX)
+trap 'rm -rf -- "$root"' EXIT
+cd "$root"
+mkdir home state app config cache
+unset DISPLAY SSH_AUTH_SOCK DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY WSL_INTEROP
+export HOME=$root/home HERDR_APP_HOME=$root/app HERDR_NATIVE_HOME=$root/state
+export HC_SESSION=test-host-$$ XDG_CONFIG_HOME=$root/config XDG_STATE_HOME=$root/xdg
+export XDG_CACHE_HOME=$root/cache XDG_RUNTIME_DIR=$root/home HERDR_NATIVE_DRAWN=1 HERDR_NATIVE_LANG=ru
+chmod 700 "$HOME"
+export HERDR_CORE_SESSION=$HC_SESSION HERDR_KIT_STATE=$root/kit HERDR_APP_NO_UPDATE=1 HERDR_NATIVE_DEFER_PROBES=1
+export PATH=$HERDR_CORE_DIRS:/usr/bin:/bin
+cat > probe <<'SH'
+set -eu
+hc --version
+echo '{"global":{"ctrl-shift-j":"space.new"}}' > app/keys.json
+cp app/keys.json baseline
+click() {
+    python - "$@" <<'PY'
+import ctypes as c, time, sys
+x=c.CDLL('libX11.so.6')
+t=c.CDLL('libXtst.so.6')
+x.XOpenDisplay.restype=c.c_void_p
+d=c.c_void_p(x.XOpenDisplay(None))
+assert d
+a,b=map(int,sys.argv[1:3])
+t.XTestFakeMotionEvent(d,-1,a,b,0)
+x.XSync(d,0)
+time.sleep(.12)
+for down in (1,0):
+    t.XTestFakeButtonEvent(d,1,down,0)
+    x.XSync(d,0)
+    time.sleep(.09)
+PY
+    sleep .55
+    import -display "$DISPLAY" -window root "$3.png"
+}
+launch() {
+    label=$1; shift
+    "$APP" "$@" > "$label.log" 2>&1 &
+    pid=$!
+    for _ in {1..200}; do
+        kill -0 "$pid" || { tail -20 "$label.log"; exit 1; }
+        if "$APP" status > "$label.json" 2>/dev/null; then break; fi
+        sleep .1
+    done
+    test -s "$label.json" || { tail -20 "$label.log"; exit 1; }
+    head -c 330 "$label.json"
+    sleep 2
+    import -display "$DISPLAY" -window root "$label.png"
+    if [[ $label == kit ]]; then
+        click 246 759 settings
+        click 765 268 toggled
+        jq -e '.interface == "classic"' app/settings.json
+        "$APP" shot "$PWD/shot.png"
+        test -s shot.png
+    fi
+    cmp app/keys.json baseline
+    timeout 6 "$APP"
+    kill -0 "$pid"
+    kill "$pid"
+    wait "$pid" || true
+}
+launch kit
+grep -q 'native engine connected' kit.log
+jq -e '.layout == "kit"' kit.json
+# The settings checkbox must persist across the next launches.
+launch classic
+jq -e '.layout == "main"' classic.json
+launch override --native
+jq -e '.layout == "kit"' override.json
+jq -e '.interface == "classic"' app/settings.json
+launch restored
+jq -e '.layout == "main"' restored.json
+SH
+rc=0
+bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --bind "$root" "$root" --chdir "$root" --unshare-net --unshare-pid --die-with-parent xvfb-run -a -s "-screen 0 1180x780x24 -nolisten tcp" bash ./probe >run.log 2>&1 || rc=$?
+cp ./*.log ./*.json ./*.png "$out/" 2>/dev/null || true
+tail -15 run.log
+exit $rc
