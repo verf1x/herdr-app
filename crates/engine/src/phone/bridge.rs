@@ -517,7 +517,7 @@ pub(super) async fn local(path: &Path) -> Result<tokio::net::UnixStream> {
 /// feeds a bounded duplex stream. Either peer closing releases both pumps.
 #[cfg(windows)]
 pub(super) async fn local(path: &Path) -> Result<tokio::io::DuplexStream> {
-    use std::io::Read;
+    use std::io::{Read, Write};
     use std::net::Shutdown;
     let path = path.to_owned();
     let mut socket = tokio::task::spawn_blocking(move || client::connect(path)).await??;
