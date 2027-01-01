@@ -2,7 +2,7 @@ Herdr third-party notices
 =========================
 Regenerate with just notices. See licenses/README.md.
 
-Input-SHA256: b86c73025e773b79d8c8eb061bd2abd3465aa4cdc75d31a0dbb56d1d8a60b4f8 Cargo.lock
+Input-SHA256: 23e563909422b92138be2fc70b8092107ac051714af643603d50bc03a2092eaf Cargo.lock
 Input-SHA256: ed637b07a49203c744bb9492b38ea2bde6e5f7fe6e1c1dfdf5d9c6304d8aaf8d Cargo.toml
 Input-SHA256: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4 LICENSE
 Input-SHA256: e58cb0de2dde300bcda769ca993fde2737f42c0274082f038621ab22975a49e2 about.toml
@@ -16347,7 +16347,7 @@ MIT License (MIT)
   zbus_macros 5.19.1 — https://github.com/z-galaxy/zbus/
   zbus_names 4.3.4 — https://github.com/z-galaxy/zbus/
   zbus_xml 5.2.1 — https://github.com/z-galaxy/zbus/
-  zvariant 5.15.0 — https://github.com/z-galaxy/zbus/
+  zvariant 5.15.2 — https://github.com/z-galaxy/zbus/
   zvariant_derive 5.15.0 — https://github.com/z-galaxy/zbus/
 
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
@@ -17357,7 +17357,7 @@ MIT License (MIT)
   zbus-lockstep-macros 0.5.2 — https://github.com/luukvanderduim/zbus-lockstep
   zbus-lockstep 0.5.2 — https://github.com/luukvanderduim/zbus-lockstep
   zmij 1.0.23 — https://github.com/dtolnay/zmij
-  zvariant_utils 4.2.0 — https://github.com/z-galaxy/zbus/
+  zvariant_utils 4.2.2 — https://github.com/z-galaxy/zbus/
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
