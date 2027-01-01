@@ -18,7 +18,7 @@
   inactive worktree with `git worktree remove <path>`. After confirming the
   merged head and checking for subsequent commits, remove the task branch
   locally and on its source remote if still present. Preserve unrelated work.
-- Owner gate: owner. Can must approve the checked revision. Agents never merge.
+- Owner gate: owner. `verf1x` must approve the checked revision of each fork PR. Agents never merge.
 
 ## Read at the verify step
 
@@ -39,5 +39,5 @@
 
 - `CONTRIBUTING.md`: discuss larger changes in an issue first. Shipped mods
   and layouts accept fixes only.
-- `AGENTS.md`: obtain Can's approval before extending the core or breaking
-  API compatibility. Only Can releases.
+- `AGENTS.md`: obtain the fork owner's approval before extending the core or breaking
+  API compatibility. Only `verf1x` publishes fork releases.

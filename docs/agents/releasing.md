@@ -1,6 +1,6 @@
 # Releasing
 
-Only Can releases (a `v*` tag, after `just api-bless` and `just pre-release`).
+Only `verf1x` publishes fork releases (a `v*` tag, after `just api-bless` and `just pre-release`).
 
 CHANGELOG.md: every release gets a `## [x.y.z] - YYYY-MM-DD` section
 (`### New` / `### Fixed`), written at release time from the commits since the

@@ -2,7 +2,7 @@
 
 The Herdr 2 desktop app (`herdr-app`): a native GPUI client of
 [herdr-core](https://github.com/herdrdev/herdr-core). Can (`ogulcancelik`)
-maintains it.
+maintains the upstream project. The owner and maintainer of this fork is `verf1x`.
 
 If AGENTS.local.md exists, read it too: the maintainer's local rules.
 
@@ -28,7 +28,7 @@ Use one root glossary and one set of ADRs. See `docs/agents/domain.md`.
 
 ### Delivery
 
-Open a PR to `verf1x/herdr-app` (base `master`). Can approves. Agents never merge.
+Open a PR to `verf1x/herdr-app` (base `master`). `verf1x` approves. Agents never merge.
 See `docs/agents/project-settings.md`.
 
 ### Workplace
@@ -51,16 +51,16 @@ before changing documented behavior.
 The mod API (`gpui-kit.d.ts` and `defaults/herdr.d.ts`) is locked in `api/` and
 `api/released/`. After adding to it, run `just api-update` so the new
 declarations show up in the PR diff; a breaking change fails the TypeScript
-compatibility check and needs Can's OK (`just api-bless`) before landing. Before
+compatibility check and needs the fork owner's OK (`just api-bless`) before landing. Before
 tagging a release, run `just api-bless` so shipped additions advance the
 `api/released/` compatibility floor (`just pre-release` fails if `api/released/`
 is behind `api/`).
 
-### Before you grow the app's core: ask Can
+### Before you grow the app's core: ask the fork owner
 
 The app's core (the model, machine layout documents, commands, and shared mod APIs)
 stays small; everything else is mods. Before adding anything to it, answer
-these three, then discuss with Can and wait for his go:
+these three, then discuss with the fork owner and wait for approval:
 
 1. Does the app itself act on it (it changes what the app does, not only
    how something looks)?
@@ -69,8 +69,7 @@ these three, then discuss with Can and wait for his go:
 3. Can mods not do it correctly, even with care?
 
 If all three are no, it belongs in mods (their shared storage, their own
-code), even at the price of some repetition. Same for herdr-core: what the
-app asks of it goes through Can too.
+code), even at the price of some repetition. Discuss requests to upstream herdr-core with Can.
 
 `herdr-app --skill` prints the window manual in `src/SKILL.md`.
 Keep it current when changing agent-facing behavior.
@@ -120,4 +119,4 @@ app home and core session for testing.
 ### Contributing
 
 Use single-line lowercase conventional commits without AI co-author lines.
-Only Can releases. See `docs/agents/releasing.md` for release and CHANGELOG rules.
+Only `verf1x` publishes fork releases. See `docs/agents/releasing.md` for release and CHANGELOG rules.
