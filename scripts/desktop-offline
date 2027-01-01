@@ -13,15 +13,17 @@ chmod +x bin/* core/herdr-core
 mkdir home state app config cache
 unset SSH_AUTH_SOCK DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY WSL_INTEROP
 export HOME=$root/home HERDR_APP_HOME=$root/app HERDR_NATIVE_HOME=$root/state
-export HC_SESSION=desktop-smoke-$$ XDG_CONFIG_HOME=$root/config XDG_STATE_HOME=$root/xdg
+export HC_SESSION=test-desktop-smoke-$$ XDG_CONFIG_HOME=$root/config XDG_STATE_HOME=$root/xdg
 export XDG_CACHE_HOME=$root/cache XDG_RUNTIME_DIR=$root/home HERDR_NATIVE_DRAWN=1 HERDR_NATIVE_LANG=ru
 chmod 700 "$HOME"
-export PATH=/usr/bin:/bin
+export HERDR_CORE_SESSION=$HC_SESSION HERDR_CORE_DIRS=$root/core HERDR_KIT_STATE=$root/kit
+export PATH=$root/core:/usr/bin:/bin
+ln core/herdr-core core/hc
 cat > probe <<'SH'
 set -eu
-core/herdr-core --version
+hc --version
 start=$(date +%s%3N)
-bin/window >window.log 2>&1 &
+bin/window --native >window.log 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 for i in {1..600}; do

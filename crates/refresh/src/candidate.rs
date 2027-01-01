@@ -28,7 +28,7 @@ fn pack(bin: &Path, core: &Path, out: &Path, tag: &str, probe: bool) -> anyhow::
             std::io::copy(&mut network::regular(&core.join(relative))?, &mut zip)?;
         } else if executable {
             let path = match name.strip_prefix("bin/").unwrap().trim_end_matches(".exe") {
-                "window" => bin.join(layout::executable("herdr-native")),
+                "window" => bin.join(layout::executable("herdr-app")),
                 "herdr-desktop" => launcher.clone(),
                 "herdr-native-engine" => bin.join(layout::executable("herdr-native-engine")),
                 _ => anyhow::bail!("unexpected program {name}"),
@@ -98,7 +98,7 @@ fn build_desktop_candidate() -> anyhow::Result<()> {
 fn candidate_matches_the_installer() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     for bin in [
-        "herdr-native",
+        "herdr-app",
         "herdr-native-engine",
         "herdr-desktop-launcher",
     ] {

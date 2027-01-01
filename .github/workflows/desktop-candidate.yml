@@ -71,7 +71,7 @@ jobs:
           }
       - name: Build Desktop binaries
         run: |
-          cargo build --release --locked -p desk --bin herdr-native \
+          cargo build --release --locked -p herdr-app --bin herdr-app \
             -p engine --bin herdr-native-engine -p refresh --bin herdr-desktop-launcher
       - name: Pack, unpack and probe all three staged programs
         run: |

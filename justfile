@@ -51,7 +51,7 @@ build:
     cargo build --locked
 
 build-desktop:
-    cargo build --locked -p desk -p engine -p refresh --bins
+    cargo build --locked -p herdr-app -p engine -p refresh --bins
 
 [linux]
 check-desktop: build-desktop

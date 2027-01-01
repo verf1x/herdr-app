@@ -145,6 +145,10 @@ pub(crate) fn unpack(layout: &Layout, build: &Build, signed: Signed) -> Result<T
     if manifest(regular(&root.join("build.json"))?, build)? != info {
         return Err(Problem::Package);
     }
+    if info.format == 2 {
+        let core = root.join("core");
+        fs::hard_link(core.join(executable("herdr-core")), core.join(executable("hc")))?;
+    }
     let data = serde_json::to_vec(&receipt).map_err(|_| Problem::Storage)?;
     client::create_private(&root.join("verified.json"), &data)?;
     Ok(stage)

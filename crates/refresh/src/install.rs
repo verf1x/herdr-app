@@ -144,7 +144,28 @@ impl Layout {
         state.installed.ok_or(Problem::Installation)?;
         let mut cmd = Command::new(self.programs()?.join(executable("window")));
         self.environment(&mut cmd)?;
-        cmd.arg("--native");
+        // Standalone windows also accept no arguments. The integrated host
+        // selects the interface from the isolated profile.
+        let core = self.selected()?.join("core");
+        let binary = core.join(executable("herdr-core"));
+        if binary.is_file() {
+            let alias = core.join(executable("hc"));
+            // Earlier format-2 installations did not create the shell alias.
+            if !alias.try_exists()? {
+                fs::hard_link(&binary, &alias)?;
+            }
+            if crate::network::sum(&mut crate::network::regular(&alias)?)?
+                != crate::network::sum(&mut crate::network::regular(&binary)?)?
+            {
+                return Err(Problem::Package);
+            }
+            let inherited = std::env::var_os("PATH");
+            let paths = inherited.iter().flat_map(std::env::split_paths);
+            let path = std::env::join_paths(std::iter::once(core.clone()).chain(paths))
+                .map_err(|_| Problem::Installation)?;
+            let dirs = std::env::join_paths([core]).map_err(|_| Problem::Installation)?;
+            cmd.env("HERDR_CORE_DIRS", dirs).env("PATH", path);
+        }
         Ok(cmd)
     }
 

@@ -637,6 +637,32 @@ fn desktop_can_install_a_bundled_core_then_restore_the_previous_format() {
     rig.same(&next);
     let bundled = rig.app.place(&next).unwrap().join("core/herdr-core");
     assert!(bundled.is_file());
+    let alias = bundled.with_file_name("hc");
+    assert!(alias.is_file());
+    fs::remove_file(&alias).unwrap(); // Simulate an existing format-2 installation.
+    let window = rig.app.window().unwrap();
+    assert_eq!(window.get_args().count(), 0);
+    assert!(alias.is_file());
+    let path = window
+        .get_envs()
+        .find(|(key, _)| *key == "PATH")
+        .unwrap()
+        .1
+        .unwrap();
+    assert_eq!(
+        std::env::split_paths(path).next().unwrap(),
+        rig.app.selected().unwrap().join("core")
+    );
+    let dirs = window
+        .get_envs()
+        .find(|(key, _)| *key == "HERDR_CORE_DIRS")
+        .unwrap()
+        .1
+        .unwrap();
+    assert_eq!(
+        std::env::split_paths(dirs).collect::<Vec<_>>(),
+        [rig.app.selected().unwrap().join("core")]
+    );
     rig.run(Action::Restore(first.clone()), 3).unwrap();
     rig.same(&first);
     assert!(!rig.app.selected().unwrap().join("core").exists());
