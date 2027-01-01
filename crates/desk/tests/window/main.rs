@@ -2694,3 +2694,19 @@ fn standalone_theme_switch_keeps_the_composer_and_keys(cx: &mut TestAppContext) 
             .any(|r| matches!(r, Request::Past { .. }))
     );
 }
+
+// Files stay local inside the editor. Only the handoff to a host app
+// translates a WSL path to the selected distribution's network share.
+fn host_path(path: &str) -> String {
+    #[cfg(target_os = "linux")]
+    if let Ok(distro) = std::env::var("WSL_DISTRO_NAME") {
+        let config = std::fs::read_to_string("/etc/wsl.conf").unwrap_or_default();
+        let paths = client::wsl::Paths::new(&distro, &config);
+        return paths.windows(path).unwrap().replace('/', "\\");
+    }
+    path.to_owned()
+}
+
+fn host_url(path: &str, suffix: &str) -> String {
+    feed::places::file_url(&host_path(path), suffix)
+}

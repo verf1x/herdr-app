@@ -95,10 +95,7 @@ fn html_in_the_answer_and_in_an_attachment_can_leave_the_app(cx: &mut TestAppCon
     let at = right_on_link(&mut files, "message-menu-1");
     assert_eq!(files.cx.opened_url(), None);
     files.press("asset-browser");
-    assert_eq!(
-        files.cx.opened_url(),
-        Some(feed::places::file_url(&path, ""))
-    );
+    assert_eq!(files.cx.opened_url(), Some(crate::host_url(&path, "")));
     assert!(!files.sees("paper-name"));
     files.cx.simulate_click(at, Modifiers::default());
     files.cx.run_until_parked();
@@ -127,18 +124,12 @@ fn the_tree_the_viewer_and_the_changes_share_the_browser_action(cx: &mut TestApp
     files.press_right("leaf-3");
     assert!(files.sees("asset-browser"));
     files.press("asset-browser");
-    assert_eq!(
-        files.cx.opened_url(),
-        Some(feed::places::file_url(&path, ""))
-    );
+    assert_eq!(files.cx.opened_url(), Some(crate::host_url(&path, "")));
     files.press("leaf-3");
     files.frame(350);
     assert!(files.sees("paper-opens"));
     files.press("paper-out");
-    assert_eq!(
-        files.cx.opened_url(),
-        Some(feed::places::file_url(&path, ""))
-    );
+    assert_eq!(files.cx.opened_url(), Some(crate::host_url(&path, "")));
     files.press_right("paper-name");
     files.press("asset-reveal");
     assert_eq!(files.cx.opened_url(), Some(format!("reveal {path}")));
@@ -146,10 +137,7 @@ fn the_tree_the_viewer_and_the_changes_share_the_browser_action(cx: &mut TestApp
     files.work(&[("shop.Xhtm", How::Changed), ("gone.html", How::Deleted)]);
     files.press_right("file-0");
     files.press("asset-browser");
-    assert_eq!(
-        files.cx.opened_url(),
-        Some(feed::places::file_url(&path, ""))
-    );
+    assert_eq!(files.cx.opened_url(), Some(crate::host_url(&path, "")));
     files.press_right("file-1");
     assert!(!files.sees("asset-browser"));
     files.press("asset-path");
@@ -254,7 +242,10 @@ fn a_browser_gets_the_query_fragment_and_an_escaped_path(cx: &mut TestAppContext
     right_on_link(&mut files, "message-menu-1");
     files.press("asset-choose-browser");
     files.press("asset-launch");
-    assert_eq!(files.cx.opened_url(), Some(url));
+    assert_eq!(
+        files.cx.opened_url(),
+        Some(crate::host_url(&path, "?mode=reader#checkout"))
+    );
 }
 
 #[gpui::test]

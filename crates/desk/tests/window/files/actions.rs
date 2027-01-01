@@ -92,7 +92,7 @@ fn the_original_pixels_are_separate_from_a_file_and_its_path(cx: &mut TestAppCon
     files.press("asset-browser");
     assert_eq!(
         files.cx.opened_url(),
-        Some(feed::places::file_url(name.to_str().unwrap(), ""))
+        Some(crate::host_url(name.to_str().unwrap(), ""))
     );
 }
 
@@ -188,7 +188,10 @@ fn choosing_an_application_can_be_cancelled_before_opening(cx: &mut TestAppConte
     files.press("asset-launch");
     assert_eq!(
         files.cx.opened_url(),
-        Some(format!("open {}/notes.md", files.root))
+        Some(format!(
+            "open {}",
+            crate::host_path(&format!("{}/notes.md", files.root))
+        ))
     );
 }
 
@@ -380,6 +383,7 @@ fn the_editor_choice_survives_restart_and_only_a_file_press_launches_it(cx: &mut
     assert!(files.sees("asset-outside") && files.sees("asset-with"));
     assert!(!files.sees("asset-editor-zed"));
     files.keys("escape");
+    crate::reading::option(&mut files, "panel file", "settings-panel-files");
     select_editor(&mut files, "editor-zed");
     assert!(files.cx.opened_url().is_none());
     drop(files);
@@ -398,7 +402,10 @@ fn the_editor_choice_survives_restart_and_only_a_file_press_launches_it(cx: &mut
     files.press("asset-editor-zed");
     assert_eq!(
         files.cx.opened_url(),
-        Some(format!("open {}/notes.md", files.root))
+        Some(format!(
+            "open {}",
+            crate::host_path(&format!("{}/notes.md", files.root))
+        ))
     );
     select_editor(&mut files, "editor-system");
     files.press_right("leaf-1");

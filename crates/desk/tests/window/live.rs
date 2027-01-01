@@ -575,7 +575,7 @@ fn page_queries_reach_links_back_and_the_browser(cx: &mut TestAppContext) {
         Some(address.clone())
     );
     pages.press("paper-out");
-    assert_eq!(pages.cx.opened_url(), Some(address));
+    assert_eq!(pages.cx.opened_url(), Some(crate::host_url(&next, suffix)));
     pages.press("paper-back");
     assert!(pages.sees("live-page") && pages.count() == 2);
     // The second page has become hidden. A late event from it cannot navigate.
@@ -736,10 +736,7 @@ fn the_same_local_address_reaches_preview_from_chat_markdown_and_its_menu(cx: &m
     pages.press("paper-out");
     assert_eq!(
         pages.cx.opened_url(),
-        Some(feed::places::file_url(
-            path.to_str().unwrap(),
-            "?q=b#orders"
-        ))
+        Some(crate::host_url(path.to_str().unwrap(), "?q=b#orders"))
     );
 }
 
@@ -1143,13 +1140,7 @@ fn preview_switch_keeps_html_as_text_until_enabled(cx: &mut TestAppContext) {
     pages.press("paper-out");
     let path = format!("{}/shop.html", pages.root);
     let url = pages.cx.opened_url().unwrap();
-    let local = feed::places::file_url(&path, "");
-    // A Windows browser sees Linux files through the WSL share.
-    assert!(
-        url == local
-            || (url.starts_with("file://wsl.localhost/")
-                && url.ends_with(&local["file://".len()..]))
-    );
+    assert_eq!(url, crate::host_url(&path, ""));
     toggle(&mut pages);
     assert_eq!(pages.count(), 1);
     pages.tell(Event::Shown);

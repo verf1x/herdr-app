@@ -1155,7 +1155,13 @@ fn a_file_is_opened_in_the_program_of_the_system(cx: &mut TestAppContext) {
     files.cart();
     files.press("paper-out");
     let told = |files: &Files| files.scene.cx.opened_url().unwrap();
-    assert_eq!(told(&files), format!("open {}/src/cart.rs", files.root));
+    assert_eq!(
+        told(&files),
+        format!(
+            "open {}",
+            crate::host_path(&format!("{}/src/cart.rs", files.root))
+        )
+    );
     let site = TempDir::new().unwrap();
     let site = site.path().to_string_lossy().into_owned();
     files.link(&site);
