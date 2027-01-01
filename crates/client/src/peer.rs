@@ -54,7 +54,7 @@ fn ssh(target: &str) -> Option<Command> {
         "-oRequestTTY=no",
         "--",
         target,
-        "herdr-native",
+        "herdr-desktop",
         "--engine",
         "desk",
     ]);
@@ -232,7 +232,7 @@ mod tests {
                 .get_args()
                 .map(|s| s.to_str().unwrap())
                 .collect::<Vec<_>>();
-            assert!(args.ends_with(&["--", target, "herdr-native", "--engine", "desk"]));
+            assert!(args.ends_with(&["--", target, "herdr-desktop", "--engine", "desk"]));
             for arg in [
                 "-oBatchMode=yes",
                 "-oStrictHostKeyChecking=yes",

@@ -1,6 +1,6 @@
 [package]
 name = "refresh"
-description = "Channels, signed packages and reversible updates for Herdr Native."
+description = "Channels, signed packages and reversible updates for Herdr Desktop."
 version = "0.0.0"
 edition.workspace = true
 license.workspace = true
@@ -26,5 +26,5 @@ windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
 all = "deny"
 
 [[bin]]
-name = "herdr-native-launcher"
+name = "herdr-desktop-launcher"
 path = "src/main.rs"

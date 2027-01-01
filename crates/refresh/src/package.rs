@@ -32,7 +32,7 @@ struct Receipt {
 
 pub(crate) fn files() -> BTreeMap<String, bool> {
     let mut list = BTreeMap::new();
-    for bin in ["herdr-native", "herdr-native-engine", "window"] {
+    for bin in ["herdr-desktop", "herdr-native-engine", "window"] {
         list.insert(format!("{BIN}/{}", executable(bin)), true);
     }
     for file in ["build.json", "THIRD-PARTY-NOTICES"] {

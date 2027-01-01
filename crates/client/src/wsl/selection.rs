@@ -55,7 +55,7 @@ pub fn check_settings(profile: &Path, selected: Option<&str>) -> Result<()> {
     );
     ensure!(
         configured.is_empty() || selected.is_some_and(|s| s.eq_ignore_ascii_case(configured)),
-        "Herdr Native selects {}, but settings.json selects {configured}. Change the wsl setting or run herdr-native.ps1 wsl \"{configured}\" on an empty profile.",
+        "Herdr Desktop selects {}, but settings.json selects {configured}. Change the wsl setting or run herdr-desktop.ps1 wsl \"{configured}\" on an empty profile.",
         selected.unwrap_or("Windows")
     );
     Ok(())
@@ -84,7 +84,7 @@ mod tests {
         assert_eq!(active(&home, profile)?.as_deref(), Some("shop"));
         std::fs::write(&settings, r#"{"wsl":"Site"}"#)?;
         let error = active(&home, profile).unwrap_err().to_string();
-        for word in ["Site", "shop", "settings.json", "herdr-native.ps1 wsl"] {
+        for word in ["Site", "shop", "settings.json", "herdr-desktop.ps1 wsl"] {
             assert!(error.contains(word), "{error}");
         }
         crate::replace_private(&marker(&home), b"../site")?;

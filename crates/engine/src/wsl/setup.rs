@@ -8,7 +8,7 @@ use talk::wire::Projects;
 pub(super) fn run(args: &[&str]) -> Result<()> {
     ensure!(
         cfg!(windows),
-        "Open the Windows command herdr-native.ps1 for WSL"
+        "Open the Windows command herdr-desktop.ps1 for WSL"
     );
     let profile = std::env::var_os("HERDR_APP_HOME").context("Missing Windows profile")?;
     let selected = configure(&Home::find()?, Path::new(&profile), args, |name| {
@@ -20,8 +20,8 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
             .into())
     })?;
     match selected {
-        Some(name) => println!("Herdr Native runs its agents in WSL ({name})."),
-        None => println!("Herdr Native runs its agents in Windows."),
+        Some(name) => println!("Herdr Desktop runs its agents in WSL ({name})."),
+        None => println!("Herdr Desktop runs its agents in Windows."),
     }
     Ok(())
 }
@@ -80,7 +80,7 @@ fn configure(
         let selected = previous.as_deref().unwrap_or("Windows");
         let here = to.expect("check requires a distribution");
         bail!(
-            "Herdr Native uses {selected}, but this is {here}. In Windows choose herdr-native.ps1 wsl \"{here}\" on an empty profile."
+            "Herdr Desktop uses {selected}, but this is {here}. In Windows choose herdr-desktop.ps1 wsl \"{here}\" on an empty profile."
         );
     }
     check_settings(profile, to)?;
@@ -113,7 +113,7 @@ mod tests {
         let set = |args: &[&str]| configure(&home, root.path(), args, |name| Ok(name.into()));
         let no = set(&["--check", "Shop"]).unwrap_err().to_string();
         assert!(
-            no.contains("Windows") && no.contains("Shop") && no.contains("herdr-native.ps1 wsl")
+            no.contains("Windows") && no.contains("Shop") && no.contains("herdr-desktop.ps1 wsl")
         );
         assert!(!marker(&home).exists());
         assert_eq!(set(&["Shop"])?.as_deref(), Some("Shop"));
@@ -121,7 +121,7 @@ mod tests {
         assert!(
             error.contains("Shop")
                 && error.contains("Site")
-                && error.contains("herdr-native.ps1 wsl")
+                && error.contains("herdr-desktop.ps1 wsl")
         );
         let lock = home.open_lock()?;
         lock.try_lock()?;
@@ -159,7 +159,7 @@ mod tests {
         use std::process::Command;
         let temp = tempfile::tempdir()?;
         let root = temp.path();
-        let launch = root.join("Чай с мятой/.local/bin/herdr-native.ps1");
+        let launch = root.join("Чай с мятой/.local/bin/herdr-desktop.ps1");
         fs::create_dir_all(launch.parent().unwrap())?;
         let shell = |name, contents: &str| {
             let body = format!("#!/bin/sh\nset -eu\n{contents}\n");
@@ -173,7 +173,7 @@ if IFS= read -r line; then echo 'PowerShell consumed script input' >&2; exit 1; 
 case "$3" in
   -Command) printf '%s' 'C:\Users\Чай с мятой' ;;
   -File)
-    [ "$#" = 7 ] && [ "$4" = 'C:\Users\Чай с мятой\.local\bin\herdr-native.ps1' ] || exit 1
+    [ "$#" = 7 ] && [ "$4" = 'C:\Users\Чай с мятой\.local\bin\herdr-desktop.ps1' ] || exit 1
     [ "$5" = wsl ] && [ "$6" = --check ] && [ "$7" = 'Shop Linux' ] || exit 1
     printf '%s' "$7" ;;
   *) exit 1 ;;
@@ -183,8 +183,8 @@ esac
         shell(
             "wslpath",
             r#"
-[ "$1" = -a ] && [ "$2" = -u ] && [ "$3" = 'C:\Users\Чай с мятой\.local\bin\herdr-native.ps1' ] || exit 1
-printf '%s' "$HOME/Чай с мятой/.local/bin/herdr-native.ps1"
+[ "$1" = -a ] && [ "$2" = -u ] && [ "$3" = 'C:\Users\Чай с мятой\.local\bin\herdr-desktop.ps1' ] || exit 1
+printf '%s' "$HOME/Чай с мятой/.local/bin/herdr-desktop.ps1"
 "#,
         );
         let mut command = Command::new("/bin/sh");

@@ -108,7 +108,7 @@ fn one_line_selects_a_verified_native_launcher_before_starting_it() {
             assert!(ok, "{error}");
             assert_eq!(args, "install\n");
             assert!(calls.contains("releases/latest"));
-            assert!(calls.contains(&format!("v1.2.3/herdr-native-{os}-{arch}-launcher")));
+            assert!(calls.contains(&format!("v1.2.3/herdr-desktop-{os}-{arch}-launcher")));
             assert!(calls.contains("--deny-self-hosted-runners\n--signer-workflow\nverf1x/herdr-app/.github/workflows/release.yml\n--source-ref\nrefs/tags/v1.2.3"));
         }
     }

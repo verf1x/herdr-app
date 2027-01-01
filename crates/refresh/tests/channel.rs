@@ -6,8 +6,8 @@ fn release(name: &str, pre: bool, draft: bool) -> Value {
         "tag_name":name, "draft":draft, "prerelease":pre,
         "body": "В".repeat(4_000),
         "assets":[
-            {"name":"herdr-native-linux-x64.zip","digest": format!("sha256:{}", "a".repeat(64))},
-            {"name":"herdr-native-macos-arm64.zip","digest": format!("sha256:{}", "b".repeat(64))}
+            {"name":"herdr-desktop-linux-x64.zip","digest": format!("sha256:{}", "a".repeat(64))},
+            {"name":"herdr-desktop-macos-arm64.zip","digest": format!("sha256:{}", "b".repeat(64))}
         ]
     })
 }
@@ -134,7 +134,7 @@ fn the_platform_and_github_digest_must_match() {
         for (cpu, label) in [("aarch64", "arm64"), ("x86_64", "x64")] {
             assert_eq!(
                 Target::new(os, cpu).unwrap().file(),
-                format!("herdr-native-{os}-{label}.zip")
+                format!("herdr-desktop-{os}-{label}.zip")
             );
         }
     }

@@ -55,9 +55,9 @@ pub enum Problem {
     Preparing,
     #[error("could not check the engine, close the window and try again")]
     Engine,
-    #[error("close every Herdr Native window and repeat the command")]
+    #[error("close every Herdr Desktop window and repeat the command")]
     Window,
-    #[error("use the launcher of a separate, installed copy of Herdr Native")]
+    #[error("use the launcher of a separate, installed copy of Herdr Desktop")]
     Installation,
     #[error("could not read or write the private update folder")]
     Storage,

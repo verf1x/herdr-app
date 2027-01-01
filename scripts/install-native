@@ -1,6 +1,6 @@
 #!/bin/sh
 # One complete compound command. A stream cut short cannot start an install.
-# Only for the separate Herdr Native distribution.
+# Only for the separate Herdr Desktop distribution.
 (
     set -eu
     umask 077
@@ -9,16 +9,16 @@
     case "$(uname -s)" in
         Darwin) os=macos ;;
         Linux) os=linux ;;
-        *) fail 'Herdr Native requires macOS or Linux.' ;;
+        *) fail 'Herdr Desktop requires macOS or Linux.' ;;
     esac
     case "$(uname -m)" in
         x86_64) arch=x64 ;;
         arm64|aarch64) arch=arm64 ;;
         *) fail 'No build for this CPU.' ;;
     esac
-    command -v gh >/dev/null 2>&1 || fail 'Install GitHub CLI (gh) to verify Herdr Native.'
-    command -v curl >/dev/null 2>&1 || fail 'Install curl to download Herdr Native.'
-    asset=herdr-native-$os-$arch-launcher
+    command -v gh >/dev/null 2>&1 || fail 'Install GitHub CLI (gh) to verify Herdr Desktop.'
+    command -v curl >/dev/null 2>&1 || fail 'Install curl to download Herdr Desktop.'
+    asset=herdr-desktop-$os-$arch-launcher
     version=''
     force=''
     while [ "$#" -gt 0 ]; do

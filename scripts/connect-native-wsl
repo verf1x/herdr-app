@@ -18,9 +18,9 @@ case "$profile" in
     [a-zA-Z]:'\'*) ;;
     *) echo 'Cannot find the Windows user profile.' >&2; exit 1 ;;
 esac
-app="$profile"'\.local\bin\herdr-native.ps1'
+app="$profile"'\.local\bin\herdr-desktop.ps1'
 if [ ! -f "$(wslpath -a -u "$app")" ]; then
-    echo 'Install Herdr Native in Windows for the same user first.' >&2
+    echo 'Install Herdr Desktop in Windows for the same user first.' >&2
     exit 1
 fi
 exec "$ps" -NoProfile -NonInteractive -File "$app" wsl --check "$WSL_DISTRO_NAME" </dev/null

@@ -72,7 +72,7 @@ pub(super) fn first_lock(parent: &Path) -> Result<Guard> {
         .write(true)
         .create_new(true)
         .custom_flags(FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(parent.join(".herdr-native-install.lock"))
+        .open(parent.join(".herdr-desktop-install.lock"))
         .map_err(|e| {
             if e.kind() == ErrorKind::AlreadyExists {
                 Problem::Locked
@@ -105,11 +105,11 @@ pub(super) fn check_environment(command: &mut Command, home: &Path) -> Result<()
 pub(super) fn links(home: &Path) -> Vec<(PathBuf, PathBuf)> {
     vec![
         (
-            home.join(".local/bin/herdr-native.ps1"),
-            "herdr-native".into(),
+            home.join(".local/bin/herdr-desktop.ps1"),
+            "herdr-desktop".into(),
         ),
         (
-            home.join(".local/share/herdr-native/data/state/agent/bin/kit.ps1"),
+            home.join(".local/share/herdr-desktop/data/state/agent/bin/kit.ps1"),
             "kit".into(),
         ),
     ]
@@ -117,7 +117,7 @@ pub(super) fn links(home: &Path) -> Vec<(PathBuf, PathBuf)> {
 
 fn script(target: &Path) -> Result<&'static [u8]> {
     match target.to_str() {
-        Some("herdr-native") => Ok(include_bytes!("windows/launch.ps1")),
+        Some("herdr-desktop") => Ok(include_bytes!("windows/launch.ps1")),
         Some("kit") => Ok(include_bytes!("windows/kit.ps1")),
         _ => Err(Problem::Installation),
     }

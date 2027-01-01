@@ -7,11 +7,11 @@ use std::io::Read;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, symlink};
 use std::path::{Path, PathBuf};
 
-const MARK: &[u8] = b"dev.herdr-native.desk\n1\n";
+const MARK: &[u8] = b"dev.herdr-desktop.desk\n1\n";
 #[cfg(target_os = "macos")]
-pub(crate) const APP: &str = "Herdr Native.app";
+pub(crate) const APP: &str = "Herdr Desktop.app";
 #[cfg(target_os = "macos")]
-pub(crate) const BIN: &str = "Herdr Native.app/Contents/MacOS";
+pub(crate) const BIN: &str = "Herdr Desktop.app/Contents/MacOS";
 #[cfg(not(target_os = "macos"))]
 pub(crate) const BIN: &str = "bin";
 

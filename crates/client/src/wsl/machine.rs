@@ -170,7 +170,7 @@ impl Machine {
     pub fn connect(name: &str, names: &[&str]) -> Result<Self> {
         ensure!(
             cfg!(windows),
-            "Open the Windows command herdr-native.ps1 for WSL"
+            "Open the Windows command herdr-desktop.ps1 for WSL"
         );
         let root = std::env::var_os("SystemRoot")
             .map(PathBuf::from)
@@ -256,7 +256,7 @@ impl Machine {
         let next = Self::probe(self.executable.clone(), name, names)?;
         ensure!(
             self.paths == next.paths && self.home == next.home && self.path == next.path,
-            "The WSL environment changed. Restart Herdr Native."
+            "The WSL environment changed. Restart Herdr Desktop."
         );
         let found = next.programs.into_inner().expect("new catalogue");
         let mut current = self.programs.write().expect("agent catalogue");

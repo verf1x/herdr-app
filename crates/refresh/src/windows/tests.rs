@@ -27,7 +27,7 @@ fn launcher_and_rollback_select_other_versions_while_the_old_program_runs() -> R
         return Ok(());
     }
     let temp = tempfile::tempdir()?;
-    let root = temp.path().join("Мой проект").join("Herdr Native");
+    let root = temp.path().join("Мой проект").join("Herdr Desktop");
     client::private::directory(&root)?;
     let app = Layout::create(&root)?;
     let old = edition(&app, 1)?;
@@ -81,7 +81,7 @@ fn launcher_and_rollback_select_other_versions_while_the_old_program_runs() -> R
 fn installed_commands_keep_their_owner_and_the_selector_rejects_non_digests() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let home = tmp.path().join("Тест с пробелами");
-    let root = home.join(".local/share/herdr-native");
+    let root = home.join(".local/share/herdr-desktop");
     client::private::directory(&root)?;
     let layout = Layout::create(&root)?;
     for (path, target) in links(&home) {
@@ -110,7 +110,7 @@ fn installed_commands_keep_their_owner_and_the_selector_rejects_non_digests() ->
 fn only_windows_executables_belong_in_the_package() {
     let files = package::files();
     assert_eq!(files.len(), 5);
-    for name in ["herdr-native", "herdr-native-engine", "window"] {
+    for name in ["herdr-desktop", "herdr-native-engine", "window"] {
         assert_eq!(files.get(&format!("bin/{name}.exe")), Some(&true));
         assert!(!files.contains_key(&format!("bin/{name}")));
     }
@@ -118,7 +118,7 @@ fn only_windows_executables_belong_in_the_package() {
         Target::here()
             .unwrap()
             .file()
-            .starts_with("herdr-native-windows-")
+            .starts_with("herdr-desktop-windows-")
     );
 }
 
@@ -131,7 +131,7 @@ fn offline_windows_install_verifies_before_switching_and_never_touches_herdr() -
 #[test]
 #[ignore = "scripts/test-native-updates --built target/debug supplies two local Windows packages"]
 fn two_local_packages_switch_and_restore_the_installed_windows_commands() -> anyhow::Result<()> {
-    let packages = std::env::var_os("HERDR_NATIVE_TEST_PACKAGES")
+    let packages = std::env::var_os("HERDR_DESKTOP_TEST_PACKAGES")
         .map(PathBuf::from)
         .ok_or_else(|| anyhow::anyhow!("missing local packages"))?
         .canonicalize()?;
@@ -142,7 +142,7 @@ fn two_local_packages_switch_and_restore_the_installed_windows_commands() -> any
 fn installed_version(home: &Path, tag: &str) -> anyhow::Result<()> {
     let output = Command::new("pwsh.exe")
         .args(["-NoProfile", "-NonInteractive", "-File"])
-        .arg(home.join(".local/bin/herdr-native.ps1"))
+        .arg(home.join(".local/bin/herdr-desktop.ps1"))
         .arg("--version")
         .current_dir(home)
         .env("USERPROFILE", home)
@@ -153,11 +153,11 @@ fn installed_version(home: &Path, tag: &str) -> anyhow::Result<()> {
         .env("APPDATA", home.join("Roaming"))
         .env(
             "HERDR_NATIVE_HOME",
-            home.join(".local/share/herdr-native/data/engine"),
+            home.join(".local/share/herdr-desktop/data/engine"),
         )
         .env(
             "HERDR_APP_HOME",
-            home.join(".local/share/herdr-native/data/profile"),
+            home.join(".local/share/herdr-desktop/data/profile"),
         )
         .env("HC_SESSION", format!("test-package-{}", std::process::id()))
         .output()?;
@@ -167,7 +167,7 @@ fn installed_version(home: &Path, tag: &str) -> anyhow::Result<()> {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(String::from_utf8_lossy(&output.stdout).contains(&format!(
-        "Herdr Native {tag} (wire {})",
+        "Herdr Desktop {tag} (wire {})",
         talk::wire::VERSION
     )));
     Ok(())
@@ -246,7 +246,7 @@ fn exercise_install(packages: Option<&Path>) -> anyhow::Result<()> {
     publish("v1.0.0")?;
     fs::write(root.join("reject"), b"")?;
     assert_eq!(install().unwrap_err(), Problem::Proof);
-    assert!(!home.join(".local/bin/herdr-native.ps1").exists());
+    assert!(!home.join(".local/bin/herdr-desktop.ps1").exists());
     fs::remove_file(root.join("reject"))?;
     use anyhow::Context;
     let first = install()
@@ -292,7 +292,7 @@ fn exercise_install(packages: Option<&Path>) -> anyhow::Result<()> {
     assert_eq!(fs::read(app.data().join("profile/draft"))?, b"draft");
     app.remove(&home, false, false)
         .context("remove without deleting the profile")?;
-    assert!(!home.join(".local/bin/herdr-native.ps1").exists());
+    assert!(!home.join(".local/bin/herdr-desktop.ps1").exists());
     assert_eq!(fs::read(app.data().join("profile/draft"))?, b"draft");
     assert_eq!(fs::read(other.join("settings"))?, b"keep");
 
@@ -360,7 +360,7 @@ fn the_linux_connector_checks_the_installed_command_in_a_unicode_home() -> anyho
     );
     let temp = tempfile::tempdir()?;
     let home = temp.path().join("Чай Shop");
-    let root = home.join(".local/share/herdr-native");
+    let root = home.join(".local/share/herdr-desktop");
     client::private::directory(&root)?;
     let app = Layout::create(&root)?;
     let build = edition(&app, 3)?;
@@ -369,7 +369,7 @@ fn the_linux_connector_checks_the_installed_command_in_a_unicode_home() -> anyho
     let bin = test.ancestors().nth(2).context("Missing build directory")?;
     let programs = app.programs()?;
     for (from, to) in [
-        ("herdr-native-launcher.exe", "herdr-native.exe"),
+        ("herdr-desktop-launcher.exe", "herdr-desktop.exe"),
         ("herdr-native-engine.exe", "herdr-native-engine.exe"),
     ] {
         fs::copy(bin.join(from), programs.join(to))
@@ -464,7 +464,7 @@ echo 'Confirmed the isolated Windows profile' >&2
                 !reply.status.success()
                     && text.contains(selected)
                     && text.contains(&name)
-                    && text.contains("herdr-native.ps1 wsl"),
+                    && text.contains("herdr-desktop.ps1 wsl"),
                 "The mismatched distribution must explain the Windows choice ({}): {text}",
                 reply.status
             );
@@ -472,7 +472,7 @@ echo 'Confirmed the isolated Windows profile' >&2
         Ok(())
     };
     from_linux("Windows")?;
-    let launch = home.join(".local/bin/herdr-native.ps1");
+    let launch = home.join(".local/bin/herdr-desktop.ps1");
     let select = |target: &str| -> anyhow::Result<()> {
         let status = run("WindowsPowerShell/v1.0/powershell.exe")?
             .args(["-NoProfile", "-NonInteractive", "-File"])

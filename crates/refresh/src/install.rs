@@ -16,7 +16,7 @@ use std::process::Command;
 use talk::wire::Transition;
 
 fn root(home: &Path) -> PathBuf {
-    home.join(".local/share/herdr-native")
+    home.join(".local/share/herdr-desktop")
 }
 
 #[cfg(unix)]
@@ -26,8 +26,8 @@ fn links(home: &Path) -> Vec<(PathBuf, PathBuf)> {
     let bin = active.join(BIN);
     vec![
         (
-            home.join(".local/bin/herdr-native"),
-            bin.join("herdr-native"),
+            home.join(".local/bin/herdr-desktop"),
+            bin.join("herdr-desktop"),
         ),
         (
             dir.join("data/state/agent/bin/kit"),
@@ -114,7 +114,7 @@ impl Layout {
 
     /// The window only opts in when executed from the managed application.
     pub fn for_window() -> Option<Self> {
-        let path = std::env::var_os("HERDR_NATIVE_INSTALL")?;
+        let path = std::env::var_os("HERDR_DESKTOP_INSTALL")?;
         let layout = Self::open(Path::new(&path)).ok()?;
         let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
         let version = exe

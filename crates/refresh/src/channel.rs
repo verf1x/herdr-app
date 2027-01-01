@@ -62,7 +62,7 @@ impl Target {
     }
 
     pub fn file(self) -> String {
-        format!("herdr-native-{}-{}.zip", self.os, self.arch)
+        format!("herdr-desktop-{}-{}.zip", self.os, self.arch)
     }
 }
 
@@ -87,10 +87,7 @@ fn release(tag: &str) -> Option<Version> {
 
 impl Build {
     pub(crate) fn validate(&self) -> Result<()> {
-        let Some((owner, name)) = self.repo.split_once('/') else {
-            return Err(Problem::Source);
-        };
-        if !plain(owner) || !plain(name) || !plain(&self.tag) {
+        if self.repo != REPOSITORY || !plain(&self.tag) {
             return Err(Problem::Source);
         }
         if !sha(&self.digest, 64) {

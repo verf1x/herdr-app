@@ -117,7 +117,7 @@ impl Network {
             "--connect-timeout",
             "10",
             "--user-agent",
-            "herdr-native-updater",
+            "herdr-desktop-updater",
             "--max-time",
         ])
         .arg(seconds.to_string())
@@ -271,7 +271,7 @@ test ! -f reject"#,
             ),
         };
         let build = Build {
-            repo: "shop/site".into(),
+            repo: "verf1x/herdr-app".into(),
             tag: "v1.0.0".into(),
             digest: format!("{:x}", Sha256::digest(b"shop")),
         };
@@ -288,7 +288,7 @@ test ! -f reject"#,
         assert_eq!(calls.matches("--output").count(), 1);
         assert!(calls.contains("--proto-redir\n=https\n"));
         assert!(calls.contains(&format!(
-            "https://github.com/shop/site/releases/download/v1.0.0/{}",
+            "https://github.com/verf1x/herdr-app/releases/download/v1.0.0/{}",
             Target::here().unwrap().file()
         )));
         fs::write(dir.join("package.zip"), b"damaged").unwrap();
@@ -315,7 +315,7 @@ test ! -f reject"#,
             .unwrap();
         assert_eq!(bytes, b"shop");
         let proof = || fs::read_to_string(dir.join("verification")).unwrap();
-        assert!(proof().contains("--repo\nshop/site\n--deny-self-hosted-runners\n--signer-workflow\nshop/site/.github/workflows/release.yml\n--source-ref\nrefs/tags/v1.0.0\n"));
+        assert!(proof().contains("--repo\nverf1x/herdr-app\n--deny-self-hosted-runners\n--signer-workflow\nverf1x/herdr-app/.github/workflows/release.yml\n--source-ref\nrefs/tags/v1.0.0\n"));
         let sha = "a".repeat(40);
         build.tag = format!("build-site-new-{sha}");
         net.verify(dir, &build, None).unwrap();

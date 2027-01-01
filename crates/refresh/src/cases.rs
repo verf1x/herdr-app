@@ -330,19 +330,21 @@ fn the_launcher_and_both_removal_modes_leave_herdr_and_provider_sessions_alone()
     layout::mkdir(&home).unwrap();
     let ordinary = home.join(".config/herdr-app/settings.json");
     let agent = home.join(".claude/projects/shop/session.jsonl");
-    for file in [&ordinary, &agent] {
+    let native = home.join(".local/share/herdr-native/identity");
+    let native_command = home.join(".local/bin/herdr-native");
+    for file in [&ordinary, &agent, &native, &native_command] {
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(file, b"original").unwrap();
     }
     let install = || install::install(&home, bootstrap(None), 10, &|_| {}, &rig.net);
-    let launcher = home.join(".local/bin/herdr-native");
+    let launcher = home.join(".local/bin/herdr-desktop");
     rig.publish(1, "good");
     install().unwrap();
     let installed = Layout::installed(&home).unwrap();
     assert!(launcher.is_file());
     assert!(installed.data().join("state/agent/bin/kit").is_file());
     #[cfg(target_os = "macos")]
-    assert!(home.join("Applications/Herdr Native.app").is_dir());
+    assert!(home.join("Applications/Herdr Desktop.app").is_dir());
     let window = installed.window().unwrap();
     let env = |name: &str| {
         window
@@ -361,7 +363,7 @@ fn the_launcher_and_both_removal_modes_leave_herdr_and_provider_sessions_alone()
     );
     let session = env("HC_SESSION");
     assert_eq!(session, env("HERDR_CORE_SESSION"));
-    assert!(session.to_str().unwrap().starts_with("native-") && session.len() == 15);
+    assert!(session.to_str().unwrap().starts_with("desk-") && session.len() == 13);
     let private = installed.data().join("engine/journal.db");
     fs::write(&private, b"same chat").unwrap();
     rig.publish(2, "good");
@@ -375,7 +377,7 @@ fn the_launcher_and_both_removal_modes_leave_herdr_and_provider_sessions_alone()
     assert_eq!(fs::read(&private).unwrap(), b"same chat");
     installed.remove(&home, true, false).unwrap();
     assert!(!installed.path().exists() && !launcher.is_symlink());
-    for file in [ordinary, agent] {
+    for file in [ordinary, agent, native, native_command] {
         assert_eq!(fs::read(file).unwrap(), b"original");
     }
 }
@@ -386,7 +388,7 @@ fn a_rejected_first_install_leaves_no_launcher_package_or_staging_folder() {
     let home = rig.file("empty");
     layout::mkdir(&home).unwrap();
     let install = || install::install(&home, bootstrap(None), 10, &|_| {}, &rig.net);
-    let launcher = home.join(".local/bin/herdr-native");
+    let launcher = home.join(".local/bin/herdr-desktop");
     rig.publish(1, "fail");
     assert_eq!(install().unwrap_err(), Problem::Startup);
     assert!(!launcher.is_symlink());
@@ -555,7 +557,7 @@ fn another_program_can_replace_a_launcher_during_an_unsuccessful_installation() 
     let home = rig.file("home");
     layout::mkdir(&home).unwrap();
     rig.publish(1, "fail");
-    let path = home.join(".local/bin/herdr-native");
+    let path = home.join(".local/bin/herdr-desktop");
     let progress = |phase| {
         if phase == Phase::Checking {
             fs::remove_file(&path).unwrap();
@@ -580,6 +582,27 @@ fn a_second_first_install_cannot_take_over_the_first_launchers() {
         }
     };
     install::install(&home, bootstrap(None), 10, &progress, &rig.net).unwrap();
-    assert!(home.join(".local/bin/herdr-native").is_file());
+    assert!(home.join(".local/bin/herdr-desktop").is_file());
     assert!(Layout::installed(&home).unwrap().active().is_symlink());
+}
+
+#[test]
+fn standalone_identity_is_rejected() {
+    let rig = Rig::new();
+    fs::write(
+        rig.app.path().join("identity"),
+        b"dev.herdr-native.desk\n1\n",
+    )
+    .unwrap();
+    assert!(Layout::open(rig.app.path()).is_err());
+}
+
+#[test]
+fn standalone_build_is_rejected() {
+    let build = Build {
+        repo: "KirillSachkov/herdr-native".into(),
+        tag: "v1.2.3".into(),
+        digest: "a".repeat(64),
+    };
+    assert!(build.validate().is_err());
 }

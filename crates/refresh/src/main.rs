@@ -1,4 +1,4 @@
-//! Installed as herdr-native. This command never modifies Herdr's own profile.
+//! Installed as herdr-desktop. This command never modifies Herdr's own profile.
 use anyhow::{Context, Result, bail, ensure};
 use refresh::{Action, Layout, Phase, Problem};
 #[cfg(unix)]
@@ -6,7 +6,7 @@ use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const HELP: &str = "Usage: herdr-native
+const HELP: &str = "Usage: herdr-desktop
   install [--version 1.2.3] [--file package.zip] [--now]
   check                        Look for an update
   fetch                        Download the last offered update
@@ -17,7 +17,7 @@ const HELP: &str = "Usage: herdr-native
   --engine desk                Attach a Native window over SSH stdio
   wsl NAME | wsl --windows     Pick the agent machine for an empty Windows profile
   wsl --check NAME             Check a connection from Linux
-  remove [--all] [--now]       Remove only Herdr Native. Keep its data unless --all
+  remove [--all] [--now]       Remove only Herdr Desktop. Keep its data unless --all
   --version                    Show the installed version and protocol
 
 Close all windows before removing. An incompatible update needs idle agents and closed windows.
@@ -148,18 +148,18 @@ fn run() -> Result<()> {
         }
         let build = result?.state.installed.context("no installed build")?;
         let launcher = if cfg!(windows) {
-            "herdr-native.ps1"
+            "herdr-desktop.ps1"
         } else {
-            "herdr-native"
+            "herdr-desktop"
         };
         println!(
-            "Herdr Native {}. Open ~/.local/bin/{launcher}. Terminals use Herdr Core (hc).",
+            "Herdr Desktop {}. Open ~/.local/bin/{launcher}. Terminals use Herdr Core (hc).",
             build.tag
         );
         return Ok(());
     }
     let layout = Layout::installed(&home)
-        .context("Install Herdr Native first. It runs independently of Herdr.")?;
+        .context("Install Herdr Desktop first. It runs independently of Herdr.")?;
     if op == Operation::RemoteDesk {
         #[cfg(unix)]
         return Err(layout.remote_desk()?.exec().into());
@@ -175,7 +175,7 @@ fn run() -> Result<()> {
     if op == Operation::Wsl {
         ensure!(
             cfg!(windows),
-            "Open the Windows command herdr-native.ps1 for WSL"
+            "Open the Windows command herdr-desktop.ps1 for WSL"
         );
         let engine = layout.programs()?.join("herdr-native-engine.exe");
         let status = std::process::Command::new(engine)
@@ -196,18 +196,18 @@ fn run() -> Result<()> {
         }
     }
     let state = layout.state()?;
-    ensure!(state.installed.is_some(), "Install Herdr Native first.");
+    ensure!(state.installed.is_some(), "Install Herdr Desktop first.");
     let offer = || {
         state
             .offer()
             .cloned()
-            .context("no offer, run herdr-native check first")
+            .context("no offer, run herdr-desktop check first")
     };
     let action = match op {
         Operation::Status | Operation::Version => {
             let current = state.installed.as_ref().unwrap();
             println!(
-                "Herdr Native {} (wire {})",
+                "Herdr Desktop {} (wire {})",
                 current.tag,
                 talk::wire::VERSION
             );
@@ -235,7 +235,7 @@ fn run() -> Result<()> {
         ),
         Operation::Remove { all, now } => {
             layout.remove(&home, all, now)?;
-            println!("Herdr Native removed.");
+            println!("Herdr Desktop removed.");
             return Ok(());
         }
         _ => unreachable!(),
@@ -245,7 +245,7 @@ fn run() -> Result<()> {
         if let Some(next) = report.state.available {
             println!("{}\n{}", next.build.tag, next.notes);
         } else {
-            println!("Herdr Native is up to date.");
+            println!("Herdr Desktop is up to date.");
         }
     } else if let Some(build) = report.state.pending {
         println!(
@@ -337,7 +337,7 @@ fn the_instructions_use_accepted_commands_and_leave_busy_agents_alone() {
     let mut examples = vec![];
     for example in instructions.split('`').skip(1).step_by(2) {
         let short = example.strip_prefix("~/.local/bin/").unwrap_or(example);
-        let Some(args) = short.strip_prefix("herdr-native ") else {
+        let Some(args) = short.strip_prefix("herdr-desktop ") else {
             continue;
         };
         let op = parse(&args.split_ascii_whitespace().collect::<Vec<_>>()).unwrap();

@@ -95,7 +95,7 @@ pub(crate) fn check(root: &Path, wire: u32) -> Result<()> {
     for (name, args) in [
         ("window", &["--native", "--check"][..]),
         ("herdr-native-engine", &["--check"][..]),
-        ("herdr-native", &["--check"][..]),
+        ("herdr-desktop", &["--check"][..]),
     ] {
         let home = scratch.path();
         let mut command = Command::new(root.join(BIN).join(executable(name)));
@@ -218,7 +218,7 @@ fn core_session(path: &std::path::Path, distribution: Option<&str>) -> String {
         digest.update(name.to_ascii_lowercase());
     }
     let key = format!("{:x}", digest.finalize());
-    format!("native-{}", &key[..8])
+    format!("desk-{}", &key[..8])
 }
 
 #[test]
@@ -229,7 +229,7 @@ fn wsl_core_sessions_follow_the_selected_machine_without_changing_the_default() 
         "{:x}",
         sha2::Sha256::digest(at.as_os_str().as_encoded_bytes())
     );
-    assert_eq!(core_session(at, None), format!("native-{}", &old[..8]));
+    assert_eq!(core_session(at, None), format!("desk-{}", &old[..8]));
     let guest = |name| core_session(at, Some(name));
     assert_ne!(guest("Shop"), core_session(at, None));
     assert_ne!(guest("Shop"), guest("Site"));
@@ -263,7 +263,7 @@ impl Layout {
             .env("HERDR_CORE_SESSION", &session)
             .env_remove("HERDR_NATIVE_CHAT")
             .env_remove("HERDR_NATIVE_PREVIEW")
-            .env("HERDR_NATIVE_INSTALL", self.path())
+            .env("HERDR_DESKTOP_INSTALL", self.path())
             .env("HERDR_NATIVE_HOME", data.join("engine"))
             .env("HERDR_APP_HOME", data.join("profile"))
             .env("HERDR_KIT_STATE", data.join("state"));
