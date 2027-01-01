@@ -94,47 +94,9 @@ impl AppWindows {
 }
 
 #[gpui::test]
-fn narrow_columns_alert_and_widening_retires_the_notice(cx: &mut TestAppContext) {
-    let mut app = AppWindows::new(cx);
-    click(&mut app.top, "row-b", MouseButton::Right);
-    click(&mut app.top, "open-beside", MouseButton::Left);
-    app.model
-        .update(cx, |m, cx| m.hear(replies("b").into_iter().skip(2), cx));
-    cx.run_until_parked();
-    assert!(app.top.debug_bounds("other-thread").is_some());
-    app.finish("a", cx);
-    assert!(app.alerts.take().is_empty());
-    app.top.simulate_resize(size(px(560.), px(420.)));
-    cx.run_until_parked();
-    assert!(app.top.debug_bounds("other-thread").is_none());
-    app.model
-        .update(cx, |m, cx| m.say("Other notice".into(), cx));
-    app.finish("a", cx);
-    let notice = app.take("done", "a");
-    let text = |cx: &TestAppContext| {
-        app.model
-            .read_with(cx, |m, _| m.notice().unwrap().body.clone())
-    };
-    assert_eq!(text(cx), "Shop a");
-    app.top.simulate_resize(size(px(1350.), px(1100.)));
-    cx.run_until_parked();
-    assert!(!app.model.read_with(cx, |m, _| notice.current(m)));
-    assert_eq!(text(cx), "Other notice");
-    app.finish("a", cx);
-    assert!(app.alerts.take().is_empty());
-}
-
-#[gpui::test]
 fn only_the_focused_window_silences_a_chat_and_its_child(cx: &mut TestAppContext) {
     let mut app = AppWindows::new(cx);
     click(&mut app.top, "row-b", MouseButton::Right);
-    let position = app.top.debug_bounds("open-beside").unwrap().center();
-    app.top.simulate_event(gpui::ScrollEvent {
-        position,
-        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-420.))),
-        ..Default::default()
-    });
-    app.top.run_until_parked();
     click(&mut app.top, "open-thread-window", MouseButton::Left);
     let extra = window(&app.model, "b", cx);
     respond(&app.peers.borrow()[0], "b", cx);

@@ -2101,18 +2101,6 @@ pub(crate) fn thread_actions(model: &Model, menu_of: &str) -> Vec<menu::Line> {
     }
     let words = tr::COPY_PATH.get();
     lines.push(line(words, Do::Clipboard(row.folder.clone())).with("copy"));
-    if model.can_pair(menu_of)
-        && let Some(here) = model.here()
-        && !model.desk.paired(menu_of)
-    {
-        lines.push(
-            line(
-                tr::OPEN_BESIDE.get(),
-                Do::Beside(here.chat.clone(), menu_of.into()),
-            )
-            .with("table-2"),
-        );
-    }
     if !model.windows.single() {
         lines.push(notification_choice(model, row));
     }

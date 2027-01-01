@@ -130,11 +130,8 @@ impl Review {
         }
         over::close(&model, window, cx);
         model.update(cx, |m, cx| {
-            m.go(Page::Chat(first.clone()), cx);
+            m.go(Page::Chat(first), cx);
             if let Some(other) = second {
-                // Both rows were confirmed above. Keep the first Watch alive
-                // while opening two chats whose first snapshots are in flight.
-                m.desk.pair = Some([first, other.clone()]);
                 m.go(Page::Chat(other), cx);
             }
         });

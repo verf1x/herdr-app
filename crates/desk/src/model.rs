@@ -2546,59 +2546,6 @@ impl Model {
         }
     }
 
-    pub(crate) fn can_pair(&self, chat: &str) -> bool {
-        !self.windows.single()
-            && !snapshot::is_view(chat)
-            && self
-                .here()
-                .is_some_and(|o| o.chat != chat && !snapshot::is_view(&o.chat))
-            && self.desk.row(chat).is_some()
-    }
-
-    pub(crate) fn previous_for_pair(&self) -> Option<&str> {
-        self.open
-            .iter()
-            .rev()
-            .find(|o| self.can_pair(&o.chat))
-            .map(|o| o.chat.as_str())
-    }
-
-    pub(crate) fn show_beside(&mut self, chat: String, cx: &mut Context<Self>) {
-        if !self.can_pair(&chat) {
-            return;
-        }
-        let current = self.desk.page.chat().unwrap().to_owned();
-        self.desk.pair = Some([current, chat.clone()]);
-        self.go(Page::Chat(chat), cx);
-    }
-
-    pub(crate) fn focus_other(&mut self, cx: &mut Context<Self>) {
-        if let Some((row, _)) = self.desk.beside() {
-            self.go(Page::Chat(row.chat.clone()), cx);
-        }
-    }
-
-    pub(crate) fn single(&mut self, cx: &mut Context<Self>) {
-        if self.desk.pair.take().is_some() {
-            self.follow(cx);
-            cx.emit(Happened::Field);
-            cx.notify();
-        }
-    }
-
-    pub(crate) fn fit_columns(&mut self, both: bool, cx: &mut Context<Self>) {
-        if self.two_columns != both {
-            self.two_columns = both;
-            if self.desk.pair.is_some() {
-                // This change can happen inside the frame that draws the
-                // cards, before another observer can run.
-                self.retire_chat_notices(cx);
-                self.follow(cx);
-                cx.notify();
-            }
-        }
-    }
-
     fn visible_chat(&self, chat: &str) -> bool {
         self.desk.page.chat() == Some(chat)
             || self.two_columns && self.desk.beside().is_some_and(|(r, _)| r.chat == chat)
@@ -3765,11 +3712,6 @@ impl Model {
             Do::RemoveCopy(chat) => self.remove_copy(chat, window, cx),
             Do::Arrange(edit) => self.arrange(*edit, window, cx),
             Do::Ports(chat) => crate::ports::open(cx.entity(), chat, window, cx),
-            Do::Beside(current, next) => {
-                if self.desk.page.chat() == Some(&current) {
-                    self.show_beside(next, cx);
-                }
-            }
             Do::Pin(chat, on) => self.pin(chat, on, cx),
             Do::PinPast(past) => self.ask(Request::Remember {
                 past,

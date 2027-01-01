@@ -1,16 +1,43 @@
 //! Window-local order, adapted from Kit thread-tabs.js at 123d489.
 //! Leaving a tab never ends a thread or alters the sidebar.
-#[derive(Default)]
-pub(super) struct Tabs {
-    groups: std::collections::HashMap<String, Group>,
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
+pub(crate) struct Tabs {
+    groups: std::collections::BTreeMap<String, Group>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
 struct Group {
     ids: Vec<String>,
 }
 
+impl crate::desk::Desk {
+    pub(crate) fn record_tab(&mut self) {
+        let Some(row) = self.open() else { return };
+        let root = checkout(row).to_owned();
+        let id = row.chat.clone();
+        self.kept.thread_tabs.visit(&root, &id, |_| true);
+    }
+
+    pub(crate) fn prune_tabs(&mut self) {
+        let mut tabs = std::mem::take(&mut self.kept.thread_tabs);
+        tabs.groups.retain(|root, group| {
+            group
+                .ids
+                .retain(|id| self.row(id).is_some_and(|row| checkout(row) == root));
+            !group.ids.is_empty()
+        });
+        self.kept.thread_tabs = tabs;
+        self.record_tab();
+    }
+}
+
 impl Tabs {
+    pub(crate) fn empty(&self) -> bool {
+        self.groups.is_empty()
+    }
+
     fn visit(&mut self, root: &str, chat: &str, present: impl Fn(&str) -> bool) -> &mut Group {
         let group = self.groups.entry(root.to_owned()).or_default();
         group.ids.retain(|id| present(id));
@@ -79,9 +106,7 @@ impl Shell {
         }
         let current = model.desk.open()?;
         let root = checkout(current);
-        let group = self.thread_tabs.visit(root, &current.chat, |id| {
-            model.desk.row(id).is_some_and(|row| checkout(row) == root)
-        });
+        let group = model.desk.kept.thread_tabs.groups.get(root)?;
         let owner = cx.entity_id();
         let mut strip = div()
             .id("thread-tabs")
@@ -112,6 +137,7 @@ impl Shell {
             let over = id.clone();
             let tab = div()
                 .id(("thread-tab", index))
+                .debug_selector(|| format!("thread-tab-{index}"))
                 .flex()
                 .items_center()
                 .flex_none()
@@ -130,6 +156,7 @@ impl Shell {
                 .child(
                     div()
                         .id(("close-thread-tab", index))
+                        .debug_selector(|| format!("close-thread-tab-{index}"))
                         .aria_label(tr::CLOSE.get())
                         .flex_none()
                         .rounded(px(4.))
@@ -151,11 +178,14 @@ impl Shell {
                 .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
                 .drag_over::<Drag>(move |s, _, _, _| s.bg(look.selected))
                 .on_drop(cx.listener(move |shell, d: &Drag, _, cx| {
-                    if d.owner == owner
-                        && let Some(group) = shell.current_tabs(cx)
-                    {
-                        group.reorder(&d.chat, &over);
-                        cx.notify();
+                    if d.owner == owner {
+                        shell.model.update(cx, |m, cx| {
+                            if let Some(group) = current_tabs(m) {
+                                group.reorder(&d.chat, &over);
+                                m.save(cx);
+                                cx.notify();
+                            }
+                        });
                     }
                 }));
             strip = strip.child(tab);
@@ -163,17 +193,13 @@ impl Shell {
         Some(strip.into_any_element())
     }
 
-    fn current_tabs(&mut self, cx: &gpui::App) -> Option<&mut Group> {
-        let row = self.model.read(cx).desk.open()?;
-        self.thread_tabs.groups.get_mut(checkout(row))
-    }
-
     fn close_tab(&mut self, id: &str, cx: &mut Context<Self>) {
-        let Some(group) = self.current_tabs(cx) else {
-            return;
-        };
-        let next = group.close(id);
         self.model.update(cx, |model, cx| {
+            let Some(group) = current_tabs(model) else {
+                return;
+            };
+            let next = group.close(id);
+            model.save(cx);
             if model.desk.page.chat() == Some(id) {
                 if let Some(chat) = next.filter(|chat| model.desk.row(chat).is_some()) {
                     model.visit_thread(&chat, cx);
@@ -184,6 +210,11 @@ impl Shell {
         });
         cx.notify();
     }
+}
+
+fn current_tabs(model: &mut Model) -> Option<&mut Group> {
+    let root = checkout(model.desk.open()?).to_owned();
+    model.desk.kept.thread_tabs.groups.get_mut(&root)
 }
 
 #[cfg(test)]

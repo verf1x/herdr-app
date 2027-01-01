@@ -194,9 +194,9 @@ fn new_chats_wait_for_their_own_receipt_before_getting_identical_text(cx: &mut T
     s.tell(left, Head::default());
     s.tell(right, Head::default());
     s.frame(240);
-    assert!(s.sees("other-thread"));
+    assert!(!s.sees("other-thread"));
     assert_eq!(s.desk(|d| d.page.clone()), Page::Chat(right.clone()));
-    s.press("other-thread");
+    s.press("thread-tab-1");
     s.frame(240);
     assert_eq!(s.desk(|d| d.page.clone()), Page::Chat(left.clone()));
     assert!(outgoing(&mut s).is_empty());

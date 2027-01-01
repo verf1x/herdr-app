@@ -1,9 +1,8 @@
 //! The window as a whole: the list, the page beside it, the keys.
 
 mod opening;
-mod pair;
 pub(crate) mod popout;
-mod thread_tabs;
+pub(crate) mod thread_tabs;
 
 use crate::changes::ChangesView;
 use crate::composer::{Composer, heading};
@@ -156,9 +155,6 @@ actions!(
         NeedsYou,
         Inbox,
         ResumeInterrupted,
-        PreviousBeside,
-        FocusOther,
-        SingleThread,
         ToggleList,
         /// The panel with what changed.
         TurnChanges,
@@ -226,7 +222,6 @@ pub struct Shell {
     pub console_key: Option<ConsoleHandler>,
     pub console: Option<gpui::AnyView>,
     pub begin_frame: Option<fn()>,
-    thread_tabs: thread_tabs::Tabs,
     pub(crate) tabs: crate::guest::Tabs,
     pub model: Entity<Model>,
     side: Entity<Side>,
@@ -419,7 +414,6 @@ impl Shell {
             console: None,
             console_key: None,
             begin_frame: None,
-            thread_tabs: Default::default(),
             tabs: Default::default(),
             model,
             side,
@@ -822,30 +816,6 @@ impl Shell {
                     shell.model.update(cx, |m, cx| m.use_side(&chat, cx))
                 }))
             }))
-            .when(model.desk.beside().is_some(), |bar| {
-                bar.child(
-                    in_bar(button(
-                        "focus-other".into(),
-                        "table-2",
-                        &crate::keys::tip(tr::FOCUS_OTHER.get(), "other-thread"),
-                        look,
-                    ))
-                    .debug_selector(|| "focus-other".into())
-                    .on_click(
-                        cx.listener(|shell, _, _, cx| shell.model.update(cx, Model::focus_other)),
-                    ),
-                )
-                .child(
-                    in_bar(button(
-                        "single-thread".into(),
-                        "x",
-                        tr::SINGLE_THREAD.get(),
-                        look,
-                    ))
-                    .debug_selector(|| "single-thread".into())
-                    .on_click(cx.listener(|shell, _, _, cx| shell.model.update(cx, Model::single))),
-                )
-            })
             .children(self.terminal_button(model, look, cx))
             .children(row.filter(|r| crate::transfer::available(r)).map(|r| {
                 let chat = r.chat.clone();
@@ -1662,25 +1632,6 @@ impl Render for Shell {
             .on_action(cx.listener(|shell, _: &ResumeInterrupted, window, cx| {
                 crate::model::resume::open(&shell.model, window, cx)
             }))
-            .on_action(cx.listener(|shell, _: &PreviousBeside, _, cx| {
-                shell.model.update(cx, |model, cx| {
-                    if model.desk.beside().is_none()
-                        && let Some(chat) = model.previous_for_pair()
-                    {
-                        model.show_beside(chat.to_owned(), cx);
-                    }
-                })
-            }))
-            .on_action(cx.listener(|shell, _: &FocusOther, _, cx| {
-                if shell.model.read(cx).desk.beside().is_some() {
-                    shell.model.update(cx, Model::focus_other);
-                } else {
-                    cx.propagate();
-                }
-            }))
-            .on_action(
-                cx.listener(|shell, _: &SingleThread, _, cx| shell.model.update(cx, Model::single)),
-            )
             .on_action(
                 cx.listener(|shell, _: &ToggleList, _, cx| shell.model.update(cx, side::hide_list)),
             )
@@ -1835,13 +1786,7 @@ impl Render for Shell {
                                     .min_w_0()
                                     .h_full()
                                     .when(shift != 0., |d| d.overflow_hidden())
-                                    .child(self.conversations(
-                                        look,
-                                        window,
-                                        shift,
-                                        available - right_width,
-                                        cx,
-                                    )),
+                                    .child(self.page(look, window, shift, cx)),
                             )
                             .children(panel.map(|(view, _)| view)),
                     )

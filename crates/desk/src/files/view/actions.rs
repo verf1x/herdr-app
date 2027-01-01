@@ -75,11 +75,6 @@ impl FilesView {
         };
         let mut buttons = div().flex().flex_wrap().gap(px(4.));
         if !form.deleting {
-            let delete_id = if form.deleting {
-                "confirm-delete-entry"
-            } else {
-                "delete-entry"
-            };
             buttons = buttons.child(
                 button("move-entry", MOVE.get())
                     .on_click(cx.listener(|v, _, w, cx| v.apply_entry(w, cx))),

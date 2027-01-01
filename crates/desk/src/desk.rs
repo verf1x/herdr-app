@@ -171,6 +171,8 @@ impl Draft {
 #[serde(default)]
 pub struct Kept {
     pub open: Option<String>,
+    #[serde(skip_serializing_if = "crate::shell::thread_tabs::Tabs::empty")]
+    pub(crate) thread_tabs: crate::shell::thread_tabs::Tabs,
     /// Only the selected live chat. No snapshot or terminal can turn into a live chat.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selected_session: Option<Past>,
@@ -509,6 +511,9 @@ impl Desk {
         if held.is_none_or(|r| matches!(mark(r), Some(Mark::Works | Mark::Asks))) {
             self.passing.held = None;
         }
+        if snapshot || !gone.is_empty() {
+            self.prune_tabs();
+        }
         // The one that was open when the window closed may be gone.
         if self.engine == Engine::Here
             && let Page::Chat(chat) = &self.page
@@ -795,6 +800,7 @@ impl Desk {
             self.passing.held = held;
         }
         self.page = page;
+        self.record_tab();
     }
 
     /// The next thread down, or up; around the ends.

@@ -76,9 +76,6 @@ pub fn commands() -> Vec<Command> {
         command("needs", &["cmd-shift-u"], &["ctrl-shift-a"], &NeedsYou),
         command("inbox", &["cmd-shift-l"], &["ctrl-shift-l"], &Inbox),
         command("resume-interrupted", &[], &[], &ResumeInterrupted),
-        command("beside", &[], &[], &PreviousBeside),
-        command("other-thread", &["f6"], &["f6"], &FocusOther),
-        command("single-thread", &[], &[], &SingleThread),
         command("list", &["cmd-b"], &["ctrl-shift-b", "ctrl-b"], &ToggleList),
         command("changes", &["cmd-shift-g"], &["ctrl-shift-g"], &TurnChanges),
         command(
@@ -572,9 +569,6 @@ pub(super) fn titles(id: &str) -> Option<tr::Text> {
         "needs" => tr::NEXT_ONE_THAT_NEEDS_YOU,
         "inbox" => tr::INBOX,
         "resume-interrupted" => tr::RESUME_INTERRUPTED,
-        "beside" => tr::PREVIOUS_BESIDE,
-        "other-thread" => tr::FOCUS_OTHER,
-        "single-thread" => tr::SINGLE_THREAD,
         "find" => tr::FIND_THREAD_OR_PROJECT,
         "new" => tr::NEW_THREAD,
         "close" => tr::CLOSE_THREAD_OR_WHAT_IS_OVER,
@@ -656,7 +650,6 @@ pub fn sheet(all: bool, tabs: &crate::guest::Tabs, modified: bool) -> [Vec<Secti
             "up",
             "needs",
             "inbox",
-            "other-thread",
             "find",
             "new",
             "close",
@@ -800,7 +793,7 @@ mod tests {
     fn both_systems_have_the_same_commands_and_no_key_twice() {
         let of = |mac| {
             let table = table(mac, &Mapping::new());
-            assert_eq!(table["other-thread"], ["f6"]);
+            assert!(!table.contains_key("other-thread"));
             let mut keys: Vec<&String> = table.values().flatten().collect();
             let count = keys.len();
             keys.sort();
@@ -892,7 +885,7 @@ mod tests {
         assert!(keys["close"].is_empty());
         assert_eq!(keys["split-right"], ["f9", "f7"]);
         assert_eq!(keys["look"], ["f6"]);
-        assert!(keys["other-thread"].is_empty());
+        assert!(!keys.contains_key("other-thread"));
         assert_eq!(keys["end-pane"], ["f5", "cmd-shift-w"]);
         let other = table(false, &Mapping::new());
         assert_eq!(other["split-right"], ["ctrl-shift-d"]);

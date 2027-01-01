@@ -77,7 +77,6 @@ pub enum Do {
     ExportThread(String),
     RemoveCopy(String),
     Ports(String),
-    Beside(String, String),
     Transfer(String),
     Branch(String, Box<feed::Branch>),
     Rewind(Box<Rewind>),
@@ -946,7 +945,6 @@ fn draw_line(n: usize, line: &Line, chosen: bool, model: &Entity<Model>, look: L
                                         Do::ProjectActions(_) => {
                                             Some("open-project-actions".into())
                                         }
-                                        Do::Beside(..) => Some("open-beside".into()),
                                         Do::ThreadWindow(_) => Some("open-thread-window".into()),
                                         Do::ExportThread(_) => Some("export-thread".into()),
                                         Do::RemoveCopy(_) => Some("remove-copy".into()),

@@ -102,7 +102,6 @@ impl Shell {
             .capture_action(route::<PreviousThread>(main))
             .capture_action(route::<NeedsYou>(main))
             .capture_action(route::<Inbox>(main))
-            .capture_action(route::<PreviousBeside>(main))
             .capture_action(route::<ToggleList>(main))
             .capture_action(route::<Nth>(main))
             .capture_action(route::<crate::Visit>(main))
