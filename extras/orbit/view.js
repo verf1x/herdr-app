@@ -1,0 +1,44 @@
+import { div, image } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { controller } from "./orbit.js";
+import { EFFORTS, modelName } from "./choice.js";
+
+export function createOrbit(host) {
+  const { snapshot, run, key } = controller(host);
+  let press;
+  function render(t) {
+    const { models, known, name, effort, speeds, speed, planets, versions, spin } = snapshot();
+    const panel = v_flex().w(332).gap(4).text_color(t.foreground);
+    const row = () => h_flex().w_full().items_center().justify_center().flex_wrap().gap(3);
+    const chip = (action, label, active = false, id = "") =>
+      h_flex().id("orbit-" + action + "-" + id).h(30).px(8).rounded(8).items_center()
+        .cursor_pointer().text_color(active ? t.foreground : t.muted)
+        .when(active, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
+        .on_click((_, cx) => run(action, cx, id)).child(label);
+    if (!models.length) return panel.child(div().p(10).child("Загружаем модели…"));
+    if (versions) return panel.child(chip("escape", "‹ Orbit"))
+      .children(models.map(m => chip("model", modelName(m.id, models), m === known, m.id)));
+
+    const current = v_flex().id("orbit-current").flex_1().min_w(0).h(115).rounded(10)
+      .items_center().justify_center().cursor_pointer().bg(t.surface).hover(s => s.bg(t.hover))
+      .on_mouse_down("left", e => { press = e.position.x; })
+      .on_mouse_up("left", (e, cx) => {
+        if (press == null) return;
+        const dx = e.position.x - press;
+        press = null;
+        run(Math.abs(dx) <= 18 ? "versions" : dx < 0 ? "right" : "left", cx);
+      })
+      .child(row().children(planets.map((n, i) =>
+        image("mods/orbit/orbit-" + n + ".svg").size(i === Math.floor(planets.length / 2) ? 76 : 29)
+          .flex_none().when(spin, el => el.spin(18000)))))
+      .child(div().truncate().text_color(t.accent).child((name ?? "Модель") + " ▾"));
+    return panel.child(row().child(chip("left", "‹")).child(current).child(chip("right", "›")))
+      .child(row().children((known?.efforts ?? []).map(id =>
+        chip("effort", EFFORTS[id] ?? id, effort === id, id))))
+      .child(row().children(speeds.map((s, i) =>
+        chip("speed", (i ? "★ " : "") + s.name, speed?.id === s.id, s.id)
+          .when(i > 0, el => el.tooltip("Быстрые ответы расходуют больше лимита"))))
+        .child(chip("spin", "∞", spin).tooltip("Вращать планеты")));
+  }
+  return { render, key };
+}
