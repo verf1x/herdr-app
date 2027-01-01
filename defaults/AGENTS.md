@@ -3,6 +3,8 @@
 <!-- Written by the Herdr app on every start. Edits here are overwritten. -->
 
 `herdr-app` opens Kit by default. In Kit settings choose Classic for the next launch.
+In Classic settings, **Open chats** opens Kit alongside Classic. **Use Kit on
+next launch** saves Kit as the default.
 Use `herdr-app --native` or `herdr-app --classic` to open or raise either interface. Both can stay open.
 Use `herdr-app --native status` or `herdr-app --classic status` to target one.
 Without a flag, status and shot prefer the most recently active interface. The Kit window runs with its sibling

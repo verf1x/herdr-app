@@ -5751,6 +5751,31 @@ impl AppWindow {
         }
     }
 
+    fn kit_controls(&self, cx: &mut Context<Self>) -> Div {
+        let button = |id: &'static str, label: &'static str| {
+            div().id(id).role(gpui::Role::Button).aria_label(label.to_owned())
+                .debug_selector(move || id.into())
+                .cursor_pointer().rounded_md().px(settings::z(10.)).py(settings::z(5.))
+                .border_1().border_color(c("border")).hover(|d| d.bg(c("raised"))).child(label)
+        };
+        div().flex().flex_none().items_center().justify_end().gap(settings::z(8.))
+            .p(settings::z(8.)).text_size(settings::z(13.)).text_color(c("foreground"))
+            .child(button("open-chats", "Open chats").on_click(cx.listener(|this, _, window, cx| {
+                match std::env::current_exe().and_then(|exe| crate::spawn::command(exe).arg("--native").spawn()) {
+                    Ok(mut child) => { std::thread::spawn(move || child.wait()); }
+                    Err(error) => this.command_error("Open chats", &error.to_string(), window, cx),
+                }
+            })))
+            .child(button("kit-next-launch", "Use Kit on next launch").on_click(cx.listener(|this, _, window, cx| {
+                if let Err(error) = settings::remember_interface(settings::Interface::Kit) {
+                    this.command_error("Save interface", &error.to_string(), window, cx);
+                    return;
+                }
+                let spec = json!({"kind":"toast", "notification":{"title":"Kit will open on next launch"}});
+                this.open_overlay(mods::new_overlay_id(), spec, window, cx);
+            })))
+    }
+
     fn render_overlays(&self, viewport: Size<Pixels>, rendered_dividers: &mut HashSet<(String, usize)>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut windows = Vec::new();
         let mut overlays = Vec::new();
@@ -5814,7 +5839,8 @@ impl AppWindow {
                 })))
                 .when(o.kind != OverlayKind::Window, |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
                 .when(project_modal, |d| d.on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
-                .child(content);
+                .child(content)
+                .when(o.frame && o.id == "settings", |d| d.flex_col().child(self.kit_controls(cx)));
             match o.kind {
                 OverlayKind::Window => windows.push(self.render_window(o, body, viewport, cx)),
                 OverlayKind::Dialog => overlays.push(
@@ -8228,6 +8254,11 @@ export default class TestSettings extends Settings {
         };
         assert!(settings_order(cx));
         assert!(!selection(cx));
+        crate::settings::remember_interface(crate::settings::Interface::Classic).unwrap();
+        assert!(cx.debug_bounds("open-chats").is_some());
+        let button = cx.debug_bounds("kit-next-launch").unwrap();
+        cx.simulate_click(button.center(), Default::default());
+        assert_eq!(crate::settings::load_interface(), crate::settings::Interface::Kit);
         let path = crate::settings::path();
         let text = r#"{"layouts":{"test":{"compact":true,"unused":"preserved"}}}"#;
         std::fs::write(&path, text).unwrap();
