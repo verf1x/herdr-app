@@ -6,7 +6,9 @@ what the person sees. For starting, reading, messaging, waiting on or cleaning
 up agents and programs, read `hc --skill` and use hc.
 Your terminal address is `$HC_TERMINAL_ID`; it is not a pane ID.
 
-The optional desktop preview runs as `herdr-native` with its sibling
+`herdr-app` opens Kit by default. In Kit settings choose Classic for the next launch.
+Use `herdr-app --native` or `herdr-app --classic` for one launch after closing
+the current window. The Kit window runs with its sibling
 `herdr-native-engine`. It keeps chat history under `HERDR_NATIVE_HOME`
 or the `desktop` subdirectory of an explicit `HERDR_APP_HOME`. Use a fresh
 profile for tests. The classic window commands below target `herdr-app`.

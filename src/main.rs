@@ -28,6 +28,8 @@ mod macos_check;
 mod mods;
 #[cfg(feature = "native")]
 mod native;
+#[cfg(feature = "native")]
+mod launch_mode;
 mod mod_files;
 mod process_cwd;
 mod programs;
@@ -56,7 +58,9 @@ const HELP: &str = "\
 herdr-app: the Herdr desktop app. With no arguments it opens the window.
 
 Usage:
-  herdr-app                        open the window
+  herdr-app                        open the saved interface (default: Kit)
+  herdr-app --classic              open the classic interface once
+  herdr-app --native               open Kit once
   herdr-app ls                     spaces, their tabs and terminals, in the open window
   herdr-app do <command> [args]    run a command: --name api --argv '[\"pi\"]', or one JSON object
   herdr-app feedback <text>        draft feedback for the person to review and send
@@ -117,16 +121,22 @@ fn main() {
     if args.len() > 1 {
         attach_console();
     }
-    #[cfg(feature = "native")]
-    if args.get(1).is_some_and(|s| s == "--native") {
-        if let Err(e) = native::run() {
-            eprintln!("herdr-app --native: {e:#}");
-            std::process::exit(1);
-        }
-        return;
-    }
     #[cfg(target_os = "macos")]
     macos_check::startup(&args);
+    #[cfg(feature = "native")]
+    match launch_mode::route(&args[1..], || settings::load_interface() == settings::Interface::Classic) {
+        launch_mode::Route::Kit | launch_mode::Route::Maintenance => {
+            if args.len() <= 2 && control::raise_running() {
+                return;
+            }
+            if let Err(e) = native::run() {
+                eprintln!("herdr-app: {e:#}");
+                std::process::exit(1);
+            }
+            return;
+        }
+        launch_mode::Route::Classic | launch_mode::Route::Command => {}
+    }
     // `herdr-app check <mod>` / `herdr-app types <mod>`: gpui-shell's own checker, with Herdr's module installed.
     if matches!(args.get(1).map(String::as_str), Some("check" | "types")) {
         if args[1] == "check" && let Err(error) = prepare_wsl_check() {
@@ -157,8 +167,8 @@ fn main() {
     // Anything else from a shell answers in the shell; only a bare launch opens the window.
     match args.get(1).map(String::as_str) {
         // Already open on this home: that window comes to the front.
-        None if control::raise_running() => return,
-        None => {}
+        None | Some("--classic") if args.len() <= 2 && control::raise_running() => return,
+        None | Some("--classic") if args.len() <= 2 => {}
         Some("-h" | "--help" | "help") => return print!("{HELP}"),
         Some("--skill") => return print!("{}", include_str!("SKILL.md")),
         Some("-V" | "--version" | "version") => return println!("herdr-app {}", env!("CARGO_PKG_VERSION")),

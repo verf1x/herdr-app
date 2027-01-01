@@ -85,7 +85,7 @@ start_window() {
     printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>%q\n' "$root/opened" >"$root/bin/$opener"
     chmod +x "$root/bin/$opener"
   done
-  HOME=${HERDR_APP_SANDBOX_USER_HOME:-$HOME} PATH=$root/bin:$PATH WAYLAND_DISPLAY= setsid "$bin" >"$root/app.log" 2>&1 </dev/null &
+  HOME=${HERDR_APP_SANDBOX_USER_HOME:-$HOME} PATH=$root/bin:$PATH WAYLAND_DISPLAY= setsid "$bin" --classic >"$root/app.log" 2>&1 </dev/null &
   echo $! >"$root/pid"
   for _ in $(seq 100); do
     "$bin" status >/dev/null 2>&1 && { echo "sandbox $name is up on $DISPLAY (log: $root/app.log)"; return 0; }

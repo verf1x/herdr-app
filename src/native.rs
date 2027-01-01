@@ -50,7 +50,33 @@ fn read(path: &Path) -> Value {
 }
 
 pub fn run() -> anyhow::Result<()> {
-    // Do not run any of the stock launcher's installation or update steps.
+    // Only the explicit migration and staging tools require a scratch profile.
+    if std::env::args_os().len() > 2 {
+        return maintenance();
+    }
+    let dir = mods::app_dir();
+    std::fs::create_dir_all(&dir)?;
+    desk::prepare_profile(&dir, None)?;
+    mods::write_workspace()?;
+    appearance::install_themes();
+    #[cfg(target_os = "macos")]
+    crate::core_bin::fill_path();
+    let choices = settings::load_connection_choices().unwrap_or_default();
+    crate::wsl::init(choices.wsl);
+    match crate::core_bin::find(choices.core.as_deref()) {
+        Ok(Some(bin)) => crate::core_bin::use_core(bin),
+        Ok(None) => eprintln!("herdr-app: hc missing, terminals unavailable"),
+        Err(error) => eprintln!("herdr-app: {error}"),
+    }
+    let layout = read(&dir.join("layouts/kit.json"));
+    let host = Panels {
+        layout,
+        requests: RefCell::default(),
+    };
+    desk::launch(Assets(AppAssets::new(dir).following_links()), host)
+}
+
+fn maintenance() -> anyhow::Result<()> {
     anyhow::ensure!(
         std::env::var_os("HERDR_APP_HOME").is_some_and(|s| !s.is_empty()),
         "set HERDR_APP_HOME to an isolated profile"
@@ -88,24 +114,7 @@ pub fn run() -> anyhow::Result<()> {
             .ok_or_else(|| anyhow::anyhow!("set HERDR_NATIVE_HOME to a fresh absolute path"))?;
         return desk::prepare_with_projects(&dir, Path::new(src), Path::new(&home));
     }
-    anyhow::ensure!(
-        args.is_empty(),
-        "expected --native [--import|--import-projects <Herdr profile>]"
-    );
-    desk::prepare_profile(&dir, None)?;
-    anyhow::ensure!(
-        std::env::var("HC_SESSION")
-            .is_ok_and(|s| s.starts_with("native-") || s.starts_with("test-")),
-        "choose a private HC_SESSION starting with native- or test-"
-    );
-    #[cfg(target_os = "macos")]
-    crate::core_bin::fill_path();
-    let layout = read(&dir.join("layouts/kit.json"));
-    let host = Panels {
-        layout,
-        requests: RefCell::default(),
-    };
-    desk::launch(Assets(AppAssets::new(dir).following_links()), host)
+    anyhow::bail!("expected --native --check <wire> or --native --import[-projects] <profile>")
 }
 
 struct Panels {
@@ -264,16 +273,16 @@ impl Loaded {
 
 impl desk::Host for Panels {
     fn init(&self, cx: &mut App) {
-        cx.set_app_identity("dev.herdr-native.desk", "Herdr Native");
+        cx.set_app_identity("dev.herdr.app", "Herdr");
         fonts::load(cx);
         cx.on_app_quit(|_| {
             mods::finish_shared();
             async {}
         })
         .detach();
-        if self.installed().is_empty() {
-            gpui_base::init(cx);
-            return;
+        #[cfg(not(test))]
+        if let Err(error) = crate::keys::load(cx) {
+            eprintln!("herdr-app: {error}");
         }
         self.requests.replace(Some(mods::install_policy()));
         mods::init(cx);
@@ -312,6 +321,9 @@ impl desk::Host for Panels {
     }
 
     fn mount(&self, shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+        shell.model.update(cx, |m, _| {
+            m.set_classic_interface(settings::load_interface() == settings::Interface::Classic);
+        });
         #[cfg(not(test))]
         appearance::live::watch(window, cx);
         let delivery = settings::load_person()
@@ -376,6 +388,16 @@ impl desk::Host for Panels {
             }
             if let desk::Happened::Themes = event {
                 appearance::open(model, style.clone(), window, cx);
+            }
+            if let desk::Happened::ClassicInterface(on) = event {
+                let choice = if *on { settings::Interface::Classic } else { settings::Interface::Kit };
+                if let Err(error) = settings::remember_interface(choice) {
+                    model.update(cx, |m, cx| {
+                        m.set_classic_interface(!*on);
+                        m.failure(error.to_string(), cx);
+                        cx.notify();
+                    });
+                }
             }
             if let desk::Happened::Zoom(level) = event
                 && let Err(error) = settings::remember_native_zoom(*level)

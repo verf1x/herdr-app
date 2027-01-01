@@ -1,4 +1,5 @@
 [workspace]
+default-members = [".", "crates/engine"]
 members = ["crates/agents", "crates/client", "crates/desk", "crates/engine", "crates/feed", "crates/papers", "crates/phrases", "crates/refresh", "crates/ghostty-sys", "crates/herdr-shell", "crates/talk", "crates/web"]
 exclude = ["vendor/gpui-kit", "vendor/gpui-pre", "vendor/gpui-pre-wgpu", "vendor/gpui-pre-apple", "vendor/gpui-pre-linux", "vendor/gpui-pre-macos", "vendor/gpui-pre-windows", "vendor/quickjs-jit-runtime", "vendor/zed-xim", "vendor/xim-ctext"]
 resolver = "2"
@@ -41,6 +42,7 @@ notify = "7"
 sha2 = "0.10"
 
 [features]
+default = ["native"]
 native = ["dep:desk", "dep:feed"]
 # A build that `bench/` can drive and time (src/drive.rs); the ordinary one carries none of it.
 bench = ["gpui/profiler"]
