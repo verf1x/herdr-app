@@ -869,6 +869,8 @@ fn the_page_menu_keeps_selected_text_link_and_original_image_address(cx: &mut Te
     };
     context(&mut pages, &local);
     assert!(pages.sees("asset-file") && pages.sees("asset-follow"));
+    // The combined selection, link and image actions exceed the menu height.
+    pages.wheel_over("asset-follow", -9999.);
     pages.press("asset-path");
     assert_eq!(
         pages.cx.read_from_clipboard().unwrap().text().as_deref(),
