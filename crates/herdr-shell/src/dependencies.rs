@@ -382,8 +382,14 @@ fn editor_stub_files(
         serde_json::to_string(&entry)?
     );
     Ok([
-        (EDITOR_LINK_MARKER, format!("{}\n", dependency.root.display())),
-        ("package.json", format!("{}\n", serde_json::to_string_pretty(&manifest)?)),
+        (
+            EDITOR_LINK_MARKER,
+            format!("{}\n", dependency.root.display()),
+        ),
+        (
+            "package.json",
+            format!("{}\n", serde_json::to_string_pretty(&manifest)?),
+        ),
         ("index.js", source),
     ])
 }
