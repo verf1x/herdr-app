@@ -20,13 +20,14 @@ fn main() {
             fs::copy(dir.join(from), &args[at + 1]).unwrap();
         }
         "gh" if args[0] == "api" => {
+            let endpoint = env::var("DESKTOP_TEST_RELEASE").unwrap();
             assert_eq!(
                 args,
                 [
                     "api",
                     "--hostname",
                     "github.com",
-                    "repos/verf1x/herdr-app/releases/tags/v1.0.0",
+                    &format!("repos/verf1x/herdr-app/releases/{endpoint}"),
                 ]
             );
             println!("{}", fs::read_to_string(dir.join("bootstrap")).unwrap());

@@ -64,8 +64,7 @@
         --deny-self-hosted-runners --signer-workflow "$repo/.github/workflows/release.yml" \
         --source-ref "refs/tags/$tag" || fail 'Cannot verify the launcher. Check gh and try again.'
     chmod 700 "$tmp/launcher"
-    set -- install
-    if [ -n "$version" ]; then set -- "$@" --version "$version"; fi
+    set -- install --version "${tag#v}"
     if [ -n "$force" ]; then set -- "$@" "$force"; fi
     "$tmp/launcher" "$@"
 )

@@ -57,8 +57,7 @@ try {
     if ((Get-FileHash -LiteralPath $launcher -Algorithm SHA256).Hash -ne $digest) {
         throw 'The launcher changed during verification.'
     }
-    $operation = @('install')
-    if ($Version) { $operation += @('--version', $tag) }
+    $operation = @('install', '--version', $tag)
     if ($Now) { $operation += '--now' }
     & $launcher @operation
     if ($LASTEXITCODE -ne 0) { throw 'Herdr Desktop installation failed.' }

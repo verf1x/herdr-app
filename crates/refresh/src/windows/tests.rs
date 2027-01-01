@@ -309,7 +309,7 @@ fn exercise_install(packages: Option<&Path>) -> anyhow::Result<()> {
     fs::copy(&net.gh, other_bin.join("gh.exe"))?;
     fs::copy(&net.curl, other_bin.join("curl.exe"))?;
     let launcher = target.replace(".zip", "-launcher.exe");
-    let bootstrap = |digest: &str| -> anyhow::Result<bool> {
+    let bootstrap = |digest: &str, pinned: bool| -> anyhow::Result<bool> {
         let shot = json!({"tag_name":"v1.0.0","draft":false,"prerelease":false,
             "assets":[{"name":launcher,"digest":digest}]});
         fs::write(root.join("bootstrap"), serde_json::to_vec(&shot)?)?;
@@ -318,7 +318,15 @@ fn exercise_install(packages: Option<&Path>) -> anyhow::Result<()> {
         Ok(Command::new("pwsh.exe")
             .args(["-NoProfile", "-NonInteractive", "-File"])
             .arg(&installer)
-            .args(["-Version", "1.0.0"])
+            .args(if pinned {
+                &["-Version", "1.0.0"][..]
+            } else {
+                &[][..]
+            })
+            .env(
+                "DESKTOP_TEST_RELEASE",
+                if pinned { "tags/v1.0.0" } else { "latest" },
+            )
             .env("PATH", std::env::join_paths(paths)?)
             .env("NATIVE_TEST_BOOTSTRAP", root.join("called"))
             .env("TEMP", root)
@@ -326,14 +334,16 @@ fn exercise_install(packages: Option<&Path>) -> anyhow::Result<()> {
             .status()?
             .success())
     };
-    assert!(!bootstrap(&format!("sha256:{}", "0".repeat(64)))?);
+    assert!(!bootstrap(&format!("sha256:{}", "0".repeat(64)), true)?);
     assert!(!root.join("called").exists());
     let digest = format!("sha256:{:x}", Sha256::digest(&peer));
     fs::write(root.join("reject"), b"")?;
-    assert!(!bootstrap(&digest)?);
+    assert!(!bootstrap(&digest, true)?);
     assert!(!root.join("called").exists());
     fs::remove_file(root.join("reject"))?;
-    assert!(bootstrap(&digest)?);
+    assert!(bootstrap(&digest, true)?);
+    fs::remove_file(root.join("called"))?;
+    assert!(bootstrap(&digest, false)?);
     assert_eq!(
         fs::read_to_string(root.join("called"))?,
         "install\n--version\nv1.0.0"
