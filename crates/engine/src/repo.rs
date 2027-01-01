@@ -757,13 +757,13 @@ mod tests {
         let root = &folder.shop();
         put(root, "a", "initial\n");
         save(root, "initial");
-        git(root, &["tag", "main"]).unwrap();
         put(root, "a", "shared\n");
         save(root, "shared");
         git(root, &["branch", "topic"]).unwrap();
         put(root, "a", "upstream\n");
         save(root, "upstream");
         git(root, &["checkout", "-q", "topic"]).unwrap();
+        git(root, &["tag", "main", "HEAD~1"]).unwrap();
         put(root, "a", "topic\n");
         save(root, "topic");
         let told = changes(root).unwrap();
