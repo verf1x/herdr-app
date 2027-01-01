@@ -30,14 +30,16 @@ pub(super) fn resolve(layout: &Value, appearance: WindowAppearance) -> Look {
 
 fn colours(dark: bool) -> Look {
     let c = settings::color;
+    // Win98 uses black for both terminal background and panel text.
+    let win98 = settings::get().theme == "win98";
     Look {
         dark,
-        back: c("chrome"),
-        side: c("background"),
+        back: c(if win98 { "input" } else { "chrome" }),
+        side: c(if win98 { "surface" } else { "background" }),
         raised: c("raised"),
         over: c("popover"),
         hover: c("hover"),
-        selected: c("selected"),
+        selected: c(if win98 { "raised" } else { "selected" }),
         border: c("border"),
         focus: c("ring"),
         text: c("foreground"),
@@ -157,6 +159,11 @@ fn shipped_native_themes_survive_restart_and_keep_profile_keys() {
         let theme = settings::NativeTheme::read(&saved, &Default::default(), light).unwrap();
         theme.install();
         assert_eq!(settings::get().theme, name);
+        if name == "win98" {
+            let look = colours(false);
+            assert_ne!(look.side, look.text);
+            assert_ne!(look.selected, look.text);
+        }
     }
 }
 
