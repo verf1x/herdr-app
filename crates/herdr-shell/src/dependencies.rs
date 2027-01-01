@@ -264,6 +264,12 @@ impl GitDependencyStore {
                     .with_context(|| format!("replacing {}", link.display()))?;
             }
             Ok(_) if is_editor_link_stub(link) => {
+                let files = editor_stub_files(name, dependency)?;
+                if files.into_iter().all(|(file, expected)| {
+                    std::fs::read_to_string(link.join(file)).is_ok_and(|actual| actual == expected)
+                }) {
+                    return Ok(false);
+                }
                 std::fs::remove_dir_all(link)
                     .with_context(|| format!("replacing {}", link.display()))?;
             }
@@ -353,7 +359,17 @@ fn write_editor_link_stub(
     name: &str,
     dependency: &MaterializedDependency,
 ) -> Result<()> {
-    std::fs::create_dir_all(link).with_context(|| format!("creating {}", link.display()))?;
+    std::fs::create_dir(link).with_context(|| format!("creating {}", link.display()))?;
+    for (file, contents) in editor_stub_files(name, dependency)? {
+        std::fs::write(link.join(file), contents)?;
+    }
+    Ok(())
+}
+
+fn editor_stub_files(
+    name: &str,
+    dependency: &MaterializedDependency,
+) -> Result<[(&'static str, String); 3]> {
     let manifest = serde_json::json!({
         "name": name,
         "private": true,
@@ -361,22 +377,15 @@ fn write_editor_link_stub(
         "main": "index.js",
     });
     let entry = module_specifier(&dependency.entry);
-    std::fs::write(
-        link.join(EDITOR_LINK_MARKER),
-        format!("{}\n", dependency.root.display()),
-    )?;
-    std::fs::write(
-        link.join("package.json"),
-        format!("{}\n", serde_json::to_string_pretty(&manifest)?),
-    )?;
-    std::fs::write(
-        link.join("index.js"),
-        format!(
-            "// Written by gpui-shell so an editor can resolve `{name}`.\n             // The runtime resolves the manifest entry directly and never reads this file.\n             export * from {};\n",
-            serde_json::to_string(&entry)?
-        ),
-    )?;
-    Ok(())
+    let source = format!(
+        "// Written by gpui-shell so an editor can resolve `{name}`.\n             // The runtime resolves the manifest entry directly and never reads this file.\n             export * from {};\n",
+        serde_json::to_string(&entry)?
+    );
+    Ok([
+        (EDITOR_LINK_MARKER, format!("{}\n", dependency.root.display())),
+        ("package.json", format!("{}\n", serde_json::to_string_pretty(&manifest)?)),
+        ("index.js", source),
+    ])
 }
 
 /// A path as TypeScript wants to read it: rooted, with forward slashes.
@@ -1153,10 +1162,41 @@ mod tests {
 
         let link = fixture.link("omarchy-ui");
         assert_eq!(written, vec![link.clone()]);
-        assert_eq!(
-            std::fs::canonicalize(link.join("index.js")).expect("the link resolves"),
-            std::fs::canonicalize(&dependency.entry).expect("the entry exists")
-        );
+        assert_editor_target(&link, &dependency);
+    }
+
+    fn assert_editor_target(link: &Path, dependency: &MaterializedDependency) {
+        if cfg!(windows) && !link.is_symlink() {
+            assert!(link.join(EDITOR_LINK_MARKER).is_file());
+            let package = std::fs::read(link.join("package.json")).expect("stub manifest");
+            let manifest: serde_json::Value = serde_json::from_slice(&package).expect("valid JSON");
+            assert_eq!(manifest["main"], "index.js");
+            let source = std::fs::read_to_string(link.join("index.js")).expect("stub entry");
+            let entry = serde_json::to_string(&super::module_specifier(&dependency.entry))
+                .expect("quoted entry");
+            assert_eq!(
+                source.lines().last().expect("re-export").trim(),
+                format!("export * from {entry};")
+            );
+        } else {
+            assert_eq!(
+                std::fs::canonicalize(link.join("index.js")).expect("the link resolves"),
+                std::fs::canonicalize(&dependency.entry).expect("the entry exists")
+            );
+        }
+    }
+
+    #[test]
+    fn unchanged_editor_stub_is_reused_but_a_missing_entry_is_repaired() {
+        let fixture = LinkFixture::new();
+        let dependency = fixture.checkout("ui", "aaaa");
+        let link = fixture.link("ui");
+        std::fs::create_dir_all(fixture.app.join(EDITOR_MODULE_DIRECTORY)).expect("modules");
+        super::write_editor_link_stub(&link, "ui", &dependency).expect("stub");
+        assert!(fixture.link_all(&[("ui", &dependency)]).is_empty());
+        std::fs::remove_file(link.join("index.js")).expect("remove stub entry");
+        assert_eq!(fixture.link_all(&[("ui", &dependency)]).len(), 1);
+        assert_editor_target(&link, &dependency);
     }
 
     #[test]
@@ -1177,10 +1217,7 @@ mod tests {
         fixture.link_all(&[("omarchy-ui", &before)]);
         assert_eq!(fixture.link_all(&[("omarchy-ui", &after)]).len(), 1);
 
-        assert_eq!(
-            std::fs::read_link(fixture.link("omarchy-ui")).expect("a link"),
-            after.root
-        );
+        assert_editor_target(&fixture.link("omarchy-ui"), &after);
     }
 
     #[test]
@@ -1221,9 +1258,6 @@ mod tests {
 
         fixture.link_all(&[("@omarchy/ui", &dependency)]);
 
-        assert_eq!(
-            std::fs::read_link(fixture.link("@omarchy/ui")).expect("a nested link"),
-            dependency.root
-        );
+        assert_editor_target(&fixture.link("@omarchy/ui"), &dependency);
     }
 }
