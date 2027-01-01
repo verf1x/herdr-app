@@ -22,12 +22,24 @@ impl crate::desk::Desk {
 
     pub(crate) fn prune_tabs(&mut self) {
         let mut tabs = std::mem::take(&mut self.kept.thread_tabs);
+        let mut moved = Vec::new();
         tabs.groups.retain(|root, group| {
-            group
-                .ids
-                .retain(|id| self.row(id).is_some_and(|row| checkout(row) == root));
+            group.ids.retain(|id| {
+                let Some(row) = self.row(id) else {
+                    return false;
+                };
+                let destination = checkout(row);
+                if destination == root {
+                    return true;
+                }
+                moved.push((destination.to_owned(), id.clone()));
+                false
+            });
             !group.ids.is_empty()
         });
+        for (root, id) in moved {
+            tabs.visit(&root, &id, |_| true);
+        }
         self.kept.thread_tabs = tabs;
         self.record_tab();
     }

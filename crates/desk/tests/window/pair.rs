@@ -163,3 +163,33 @@ fn dragging_tabs_in_an_ordinary_folder_survives_restart(cx: &mut TestAppContext)
     }
     assert!(!folder.join(".git").exists());
 }
+
+#[gpui::test]
+fn moving_a_background_tab_keeps_it_open_in_the_destination(cx: &mut TestAppContext) {
+    let feature = |id, opened| Row {
+        checkout: "/w/feature".into(),
+        ..row(id, opened, Status::Idle)
+    };
+    let mut scene = Scene::new(
+        cx,
+        None,
+        vec![
+            row("a", 3, Status::Idle),
+            row("b", 2, Status::Idle),
+            feature("c", 1),
+        ],
+    );
+    for id in ["c", "b", "a"] {
+        scene.go(Page::Chat(id.into()));
+    }
+    scene.rows(vec![feature("b", 2)], &[]);
+    scene.frame(240);
+    assert_eq!(scene.desk(|d| d.page.clone()), Page::Chat("a".into()));
+    assert!(!scene.sees("thread-tab-1"));
+
+    scene.press("row-c");
+    scene.frame(240);
+    assert!(scene.sees("thread-tab-1"));
+    scene.press("thread-tab-1");
+    assert_eq!(scene.desk(|d| d.page.clone()), Page::Chat("b".into()));
+}
