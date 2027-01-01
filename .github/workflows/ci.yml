@@ -168,6 +168,7 @@ jobs:
           export HERDR_APP_HOME="$RUNNER_TEMP/desktop-app"
           flags=(--locked --config 'profile.dev.package."*".opt-level=0')
           cargo build "${flags[@]}" -p engine -p desk -p refresh --bins
+          cargo test "${flags[@]}" -p client --lib -- home::
           cargo test "${flags[@]}" -p desk --lib -- shell::thread_tabs files::manage
           cargo test "${flags[@]}" -p desk --test window -- pair:: share::new_chats_wait
       - name: Test Windows installer and uninstaller
