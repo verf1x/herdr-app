@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { project, controller } from "./orbit.js";
+import { project, controller, kitHost } from "./orbit.js";
 
 const models = [{ id: "default" }, { id: "a" }, { id: "old" },
   { id: "b", efforts: ["low"], speeds: [{ id: "fast", name: "Fast" }] },
@@ -56,4 +56,21 @@ test("only advertised settings reach host and a version can be chosen directly",
   picker.run("speed", cx, "default");
   picker.run("model", cx, "old");
   assert.deepEqual(calls, [{ effort: "low" }, { speed: "default" }, { model: "old", speed: "default" }]);
+});
+
+test("Kit receives incremental patches and the next step sees the previous selection", () => {
+  const initial = { overlay: "menu", catalog, actual: "old", set: { effort: "high" } };
+  const events = [];
+  const picker = controller(kitHost(() => initial,
+    (name, args) => events.push([name, args]), id => events.push(id), () => {}));
+  const cx = { notify() { events.push(picker.snapshot().known.id); } };
+  picker.key("right", cx);
+  picker.key("right", cx);
+  picker.key("escape", cx);
+  assert.deepEqual(events, [
+    ["kit.do", { picker: "menu", patch: { model: "b", effort: null } }], "b",
+    ["kit.do", { picker: "menu", patch: { model: "c", speed: "default" } }], "c",
+    "menu",
+  ]);
+  assert.deepEqual(initial.set, { effort: "high" });
 });

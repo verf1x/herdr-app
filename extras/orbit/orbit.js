@@ -67,3 +67,21 @@ export function controller(host) {
   }
   return { key, run, snapshot: () => ({ ...read(), versions, spin }) };
 }
+
+// Overlay props describe the initial selection. Keep consecutive clicks in sync
+// while Kit applies each patch to the session.
+export function kitHost(props, run, closeOverlay, focus) {
+  const changes = {};
+  return {
+    read() {
+      const p = props();
+      return { ...p, set: { ...p.set, ...changes } };
+    },
+    choose(_cx, patch) {
+      run("kit.do", { picker: props().overlay, patch });
+      Object.assign(changes, patch);
+    },
+    focus,
+    close: () => closeOverlay(props().overlay),
+  };
+}
