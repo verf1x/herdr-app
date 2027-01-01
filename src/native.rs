@@ -17,6 +17,29 @@ use herdr_shell::{AppAssets, ShellRoot, ShellRuntime, Watcher};
 use serde_json::{Value, json};
 use std::{borrow::Cow, cell::RefCell, path::Path, rc::Rc};
 
+/// Cargo may separate build artifacts from the binaries in target/<profile>.
+#[cfg(test)]
+fn test_programs(exe: &Path) -> &Path {
+    let dir = exe.parent().expect("test binary directory");
+    if dir.ends_with("out") {
+        let build = dir.ancestors().nth(3).unwrap();
+        assert!(build.ends_with("build"));
+        return build.parent().unwrap();
+    }
+    assert!(dir.ends_with("deps"));
+    dir.parent().unwrap()
+}
+
+#[test]
+fn cargo_test_binary_layouts() {
+    for exe in [
+        "target/debug/deps/app-hash",
+        "target/debug/build/herdr-app/hash/out/app-hash",
+    ] {
+        assert_eq!(test_programs(Path::new(exe)), Path::new("target/debug"));
+    }
+}
+
 fn attention_sound(sound: &str) {
     if !cfg!(test)
         && std::env::var_os("HERDR_NATIVE_PREVIEW").is_none()

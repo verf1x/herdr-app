@@ -391,16 +391,7 @@ fn local_argv(what: &Launch, directory: &std::path::Path) -> anyhow::Result<Vec<
         // Its cwd is the private profile, never a project or a checkout.
         let engine = desk::engine_path()?;
         #[cfg(test)]
-        let engine = if engine.parent().is_some_and(|p| p.ends_with("deps")) {
-            engine
-                .parent()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .join(engine.file_name().unwrap())
-        } else {
-            engine
-        };
+        let engine = super::test_programs(&engine).join(engine.file_name().unwrap());
         anyhow::ensure!(engine.is_file(), "Missing herdr-native-engine");
         return Ok(vec![
             engine

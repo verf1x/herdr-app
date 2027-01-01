@@ -133,7 +133,7 @@ fn roundtrip() {
     let mode = std::env::var("NATIVE_DESKTOP_MODE").unwrap();
     assert!(matches!(mode.as_str(), "light" | "dark"));
     let test = std::env::current_exe().unwrap();
-    let built = test.ancestors().nth(2).unwrap();
+    let built = super::super::test_programs(&test);
     fixture(&root, built, id);
     let command = |binary: &Path| {
         let mut command = Command::new(binary);
