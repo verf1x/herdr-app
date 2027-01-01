@@ -1393,3 +1393,33 @@ fn old_pages_cannot_move_a_new_watch_or_return_after_unwatch() {
         .collect();
     assert_eq!(starts, [18, 16]);
 }
+
+#[test]
+fn two_windows_share_the_queue_and_only_one_permission_answer() {
+    let rig = Rig::new("shared-queue", USUAL);
+    let mut first = asking(&rig);
+    let mut second = rig.view();
+    second.watch();
+    let ask = first.now().head.asks[0].id.clone();
+    second.send("2", "follow up", false);
+    for view in [&first, &second] {
+        let waiting = view.till("shared queue", |s| s.head.queue.len() == 1);
+        assert_eq!(waiting.head.queue[0].text, "follow up");
+        assert_eq!(waiting.head.asks[0].id, ask);
+    }
+    first.answer(Answer::Allow);
+    assert_eq!(
+        second.ask(Request::Answer {
+            chat: CHAT.into(),
+            ask,
+            answer: Answer::Deny("late".into()),
+        }),
+        Some(Refusal::Answered)
+    );
+    for view in [&first, &second] {
+        let done = view.answered("follow up");
+        assert!(done.head.asks.is_empty());
+        assert!(done.head.queue.is_empty());
+        assert_eq!(done.texts(), ["Answer: yes", "Done: ask", "Done: follow up"]);
+    }
+}
