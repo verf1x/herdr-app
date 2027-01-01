@@ -67,3 +67,6 @@ impl From<std::io::Error> for Problem {
         Self::Storage
     }
 }
+
+#[cfg(all(test, any(windows, target_os = "linux")))]
+mod candidate;

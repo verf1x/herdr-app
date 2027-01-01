@@ -32,6 +32,11 @@ impl Default for Network {
 
 pub(crate) struct Signed(File);
 impl Signed {
+    #[cfg(all(test, any(windows, target_os = "linux")))]
+    pub(crate) fn fixture(file: File) -> Self {
+        Self(file)
+    }
+
     pub(crate) fn file(self) -> File {
         self.0
     }

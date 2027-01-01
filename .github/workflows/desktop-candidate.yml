@@ -1,0 +1,57 @@
+name: Desktop package candidates
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    if: >-
+      github.repository == 'verf1x/herdr-app' && github.ref_type == 'tag'
+      && github.actor == 'verf1x' && github.triggering_actor == 'verf1x'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm, windows-2022]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Require the stable version of this checkout
+        run: |
+          version=$(awk -F'"' '/^version = "/ { print $2; exit }' Cargo.toml)
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$GITHUB_REF_NAME" == "v$version" ]]
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.95.0
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          scripts/ci-apt pkg-config clang libclang-dev libxcb1-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libvulkan-dev libfontconfig-dev libfreetype-dev
+      - name: Build Desktop binaries
+        run: |
+          cargo build --release --locked -p desk --bin herdr-native \
+            -p engine --bin herdr-native-engine -p refresh --bin herdr-desktop-launcher
+      - name: Pack, unpack and probe all three staged programs
+        run: |
+          export DESKTOP_BIN="$GITHUB_WORKSPACE/target/release"
+          cargo test --locked -p refresh --lib candidate::build_desktop_candidate -- --ignored --exact
+          cd target/release/candidate
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: desktop-candidate-${{ matrix.runner }}
+          path: target/release/candidate/
+          if-no-files-found: error
+          retention-days: 7
