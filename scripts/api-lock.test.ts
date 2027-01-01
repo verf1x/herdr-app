@@ -71,6 +71,12 @@ describe("mod API lock (Gate 2: TypeScript compiler assignability)", () => {
     expect(report.ok).toBe(true);
   });
 
+  test("loads standard TypeScript library declarations from an absolute path", () => {
+    const kit = 'declare module "sample" { export function first(values: ReadonlyArray<string>): Promise<string>; }';
+    const report = checkApiCompatibility(kit, "", kit, "");
+    expect(report.failures).toEqual([]);
+  });
+
   // --- Breaking changes (method bivariance, narrowing, removals) ---
 
   test("fails on renamed method", () => {
