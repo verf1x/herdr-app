@@ -1336,7 +1336,8 @@ mod tests {
             cx.update(|_, cx| {
                 assert_eq!(Look::of(cx).dark, dark);
                 assert_eq!(settings::get().theme, name);
-                assert_eq!(Look::of(cx).side, settings::color("background"));
+                let side = if dark { "background" } else { "chrome" };
+                assert_eq!(Look::of(cx).side, settings::color(side));
             });
         }
         let system = option(cx, "System", false);
