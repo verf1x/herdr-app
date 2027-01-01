@@ -55,6 +55,10 @@ from the same parts you have.
 
 `herdr-app` controls this app; `hc` controls herdr-core.
 
+In Kit, use the sidebar search to jump to a live terminal by its name or
+folder and to an installed panel by its title. Selecting a panel that
+is already open keeps it visible.
+
 ## What you can and can't do
 
 You can: rearrange and restyle the whole window (layouts), rebind any key,

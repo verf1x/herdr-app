@@ -6,7 +6,6 @@ mod sections;
 use prepared::{Detail, Prepared};
 
 use crate::desk::{Engine, Mark, Page, closable, mark};
-use crate::find;
 use crate::limits::{self, Limits};
 use crate::list::{Line, More, Part};
 use crate::menu::Press as _;
@@ -1431,7 +1430,7 @@ impl Side {
                     .child(tr::SEARCH.get().to_owned()),
             )
             .child(div().text_size(px(11.)).child(crate::keys::hint("find")))
-            .on_click(cx.listener(|side, _, window, cx| find::open(&side.model, window, cx)));
+            .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::shell::Find), cx));
         let inbox = button(
             "inbox".into(),
             "message-square",

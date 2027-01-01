@@ -786,7 +786,7 @@ labels! {
     TITLE_WAIT: "Waiting for a reply…", "Жду ответа…";
     TITLE_BUSY: "No free agent slot. Try again later.", "Все места для агентов заняты. Попробуй позже.";
     TITLE_UNAVAILABLE: "No suggestion received. Check Codex and your connection before retrying.", "Предложение не получено. Перед повтором проверь Codex и подключение.";
-    NAME_OF_THREAD_OR_PROJECT: "Name of a thread or project", "Название треда или проекта";
+    FIND_IN_WINDOW: "Find chats, projects, terminals or panels", "Поиск чатов, проектов, терминалов и панелей";
     NARROW_SEARCH: ", narrow the search", ", уточните поиск";
     NEEDS_YOU: "Needs you", "Ждёт тебя";
     NEED_YOU: "Need you", "Ждут тебя";

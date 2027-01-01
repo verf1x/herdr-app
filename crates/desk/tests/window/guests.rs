@@ -493,3 +493,34 @@ fn disabling_panel_file_requests_does_not_launch_an_external_program(cx: &mut Te
     request(&mut scene, &mut last, message(now + 1));
     assert_eq!(scene.desk(|d| d.kept.panel.tab), Some(Tab::Files));
 }
+
+#[gpui::test]
+fn search_opens_an_installed_panel_by_its_title(cx: &mut TestAppContext) {
+    let mut scene = Scene::with(cx, Head::default());
+    scene.cx.update(|_, cx| {
+        scene.shell.update(cx, |shell, cx| {
+            shell.install_guests(
+                vec![desk::Guest {
+                    id: "orders".into(),
+                    name: "orders".into(),
+                    title: "Customer Orders".into(),
+                    icon: None,
+                    width: 400.,
+                    props: Value::Null,
+                }],
+                Box::new(|_, _, cx| Ok(cx.new(|_| gpui::Empty).into())),
+                cx,
+            );
+        });
+    });
+    scene.frame(240);
+    for _ in 0..2 {
+        scene.press("search");
+        scene.write("customer orders");
+        scene.frame(240);
+        scene.press("found-0");
+        assert!(scene.shell.read_with(&scene.cx, |shell, cx| {
+            shell.guest_visible("orders", cx)
+        }));
+    }
+}

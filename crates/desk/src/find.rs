@@ -10,6 +10,7 @@ use crate::desk::{Engine, Mark, Page, mark};
 use crate::model::Model;
 use crate::over::{self, Place};
 use crate::projects::Project;
+use crate::shell::Shell;
 use crate::side::sign;
 use crate::words::{ago, called, in_program, name};
 use feed::icons::{icon, spinner};
@@ -41,10 +42,15 @@ pub fn keys(cx: &mut App) {
     ]);
 }
 
-pub fn open(model: &Entity<Model>, window: &mut Window, cx: &mut App) {
+pub fn open(
+    model: &Entity<Model>,
+    shell: gpui::WeakEntity<Shell>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let of = model.clone();
     over::open(model, "find", Place::Top(TOP), window, cx, |window, cx| {
-        Find::new(of, Source::Threads, window, cx)
+        Find::new(of, Source::Threads(shell), window, cx)
     });
 }
 
@@ -131,6 +137,8 @@ enum Found {
     Reference(usize),
     Message(usize, talk::recall::Key),
     Project(Project),
+    Terminal(String, String, String),
+    Panel(String, String),
     /// With the mark of its thread, when it is open here.
     Thread(Past, Option<Mark>),
 }
@@ -141,6 +149,8 @@ enum Target {
     Reference(usize),
     Message(talk::recall::Key),
     Project(String),
+    Terminal(String),
+    Panel(String),
     Chat(String),
     Session(String, String),
 }
@@ -152,6 +162,8 @@ impl Found {
             (Self::Reference(i), Target::Reference(j)) => i == j,
             (Self::Message(_, key), Target::Message(other)) => key == other,
             (Self::Project(p), Target::Project(path)) => &p.path == path,
+            (Self::Terminal(id, _, _), Target::Terminal(other)) => id == other,
+            (Self::Panel(id, _), Target::Panel(other)) => id == other,
             (Self::Thread(p, _), Target::Chat(chat)) => p.chat.as_ref() == Some(chat),
             (Self::Thread(p, _), Target::Session(agent, session)) => {
                 &p.agent == agent && &p.session == session
@@ -166,6 +178,8 @@ impl Found {
             Self::Reference(n) => Target::Reference(*n),
             Self::Message(_, key) => Target::Message(key.clone()),
             Self::Project(p) => Target::Project(p.path.clone()),
+            Self::Terminal(id, _, _) => Target::Terminal(id.clone()),
+            Self::Panel(id, _) => Target::Panel(id.clone()),
             Self::Thread(p, _) => match &p.chat {
                 Some(id) => Target::Chat(id.clone()),
                 None => Target::Session(p.agent.clone(), p.session.clone()),
@@ -175,7 +189,7 @@ impl Found {
 }
 
 enum Source {
-    Threads,
+    Threads(gpui::WeakEntity<Shell>),
     Commands(Vec<Entry>),
     References(Box<references::References>),
     Messages(Box<messages::Messages>),
@@ -202,7 +216,7 @@ impl Find {
         let words = match &source {
             Source::Commands(_) => tr::FIND_COMMAND,
             Source::References(_) => tr::INSERT_REFERENCE,
-            Source::Threads => tr::NAME_OF_THREAD_OR_PROJECT,
+            Source::Threads(_) => tr::FIND_IN_WINDOW,
             Source::Messages(_) => tr::SEARCH_ALL_YOUR_MESSAGES,
         };
         let field = crate::words::search_field(&model, words, window, cx);
@@ -286,7 +300,7 @@ impl Find {
         }));
     }
 
-    /// Projects first, once words are typed, then the threads, the newest on top.
+    /// Keep local destinations above recent and remote conversations.
     fn found(&self, cx: &App) -> Vec<Found> {
         let words = self.words(cx);
         let sought = Sought::new(&words);
@@ -326,7 +340,33 @@ impl Find {
             };
             Found::Thread(past, mark)
         });
-        projects.chain(threads).collect()
+        let terminals = desk
+            .consoles
+            .iter()
+            .filter(|row| !words.is_empty() && row.session.is_none())
+            .filter_map(|row| {
+                let title = desk.console_title(row);
+                sought
+                    .in_any(&[&title, &row.folder])
+                    .then(|| Found::Terminal(row.chat.clone(), title, row.folder.clone()))
+            });
+        let panels = match &self.source {
+            Source::Threads(shell) if !words.is_empty() => shell.upgrade(),
+            _ => None,
+        };
+        let panels = panels.iter().flat_map(|shell| {
+            shell.read(cx).tabs.guests.iter().filter_map(|guest| {
+                let title = guest.label();
+                sought
+                    .in_any(&[&title, &guest.id])
+                    .then(|| Found::Panel(guest.id.clone(), title))
+            })
+        });
+        projects
+            .chain(panels)
+            .chain(terminals)
+            .chain(threads)
+            .collect()
     }
 
     fn step(&mut self, by: isize, cx: &mut Context<Self>) {
@@ -369,6 +409,20 @@ impl Find {
                     model.choose_project(project.path, cx);
                     model.go(Page::New, cx);
                 });
+            }
+            Found::Panel(id, _) => {
+                over::close(&self.model, window, cx);
+                if let Source::Threads(shell) = &self.source {
+                    let _ = shell.update(cx, |shell, cx| {
+                        if !shell.guest_visible(&id, cx) {
+                            shell.visit(&id, window, cx);
+                        }
+                    });
+                }
+            }
+            Found::Terminal(id, _, _) => {
+                over::close(&self.model, window, cx);
+                self.model.update(cx, |model, cx| model.go(Page::Terminal(id), cx));
             }
             Found::Thread(past, _) => {
                 over::close(&self.model, window, cx);
@@ -426,6 +480,18 @@ impl Find {
                     None,
                 )
             }
+            Found::Panel(_, title) => (
+                icon("sliders-horizontal", 14., look.dim).into_any_element(),
+                title.clone(),
+                String::new(),
+                None,
+            ),
+            Found::Terminal(_, title, folder) => (
+                icon("terminal", 14., look.dim).into_any_element(),
+                title.clone(),
+                folder.clone(),
+                None,
+            ),
             Found::Thread(past, mark) => {
                 let live = if past.chat.as_deref().is_some_and(talk::snapshot::is_view) {
                     Some(tr::SNAPSHOT.get().to_owned())
@@ -691,7 +757,7 @@ impl Render for Find {
         };
         let looking = away.is_none()
             && match &self.source {
-                Source::Threads => model.past().looking,
+                Source::Threads(_) => model.past().looking,
                 Source::Messages(state) => state.pending(),
                 Source::Commands(_) | Source::References(_) => false,
             };

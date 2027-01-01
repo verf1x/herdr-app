@@ -150,7 +150,7 @@ impl Composer {
                     crate::limits::Limits::new(of, cx)
                 });
             }
-            Action::Resume => crate::find::open(model, window, cx),
+            Action::Resume => window.dispatch_action(Box::new(crate::shell::Find), cx),
             Action::Fork | Action::Side => model.update(cx, |m, cx| {
                 m.copy_with_question(&chat, None, (action == Action::Side).then_some(value), cx)
             }),

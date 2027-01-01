@@ -1302,7 +1302,7 @@ impl Shell {
                                 .child(icon("search", 14., look.dim))
                                 .child(all)
                                 .on_click(cx.listener(|shell, _, window, cx| {
-                                    crate::find::open(&shell.model, window, cx)
+                                    crate::find::open(&shell.model, cx.weak_entity(), window, cx)
                                 })),
                         )
                         .into_any_element()
@@ -1569,7 +1569,7 @@ impl Render for Shell {
                 shell.composer.update(cx, |c, cx| c.share(window, cx));
             }))
             .on_action(cx.listener(|shell, _: &Find, window, cx| {
-                crate::find::open(&shell.model, window, cx);
+                crate::find::open(&shell.model, cx.weak_entity(), window, cx);
             }))
             .on_action(cx.listener(|shell, key: &ReadChat, window, cx| {
                 let model = shell.model.read(cx);

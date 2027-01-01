@@ -702,3 +702,29 @@ fn the_files_and_changes_follow_the_active_pane_but_not_a_background_terminal(
     change(&mut scene, |m, cx| m.console_agent("one", None, cx));
     change(&mut scene, |m, _| assert_eq!(m.root(), Some(at("site"))));
 }
+
+#[gpui::test]
+fn search_opens_a_plain_terminal_by_its_name(cx: &mut TestAppContext) {
+    let mut scene = Scene::with(cx, Head::default());
+    change(&mut scene, |model, cx| {
+        model.attach_console(
+            Console::new("shell-id".into(), "/w/acceptance-folder".into(), 10),
+            None,
+            false,
+            cx,
+        );
+        model
+            .desk
+            .kept
+            .console_names
+            .insert("shell-id".into(), "build watcher".into());
+    });
+    scene.press("search");
+    scene.write("build watcher");
+    scene.frame(240);
+    scene.press("found-0");
+    assert_eq!(
+        scene.desk(|desk| desk.page.clone()),
+        Page::Terminal("shell-id".into())
+    );
+}
