@@ -1,9 +1,56 @@
 //! File tree actions. Only individual entries under an existing checkout may change.
 use anyhow::{Result, ensure};
-use std::path::{Component, Path};
+use std::{
+    fs,
+    path::{Component, Path, PathBuf},
+};
 
-#[cfg(any(test, windows))]
-use std::fs;
+pub(super) struct Affected {
+    entries: Vec<(PathBuf, PathBuf)>,
+}
+
+impl Affected {
+    pub(super) fn new(source: PathBuf, target: Option<PathBuf>) -> Self {
+        let entries = std::iter::once(source)
+            .chain(target)
+            .map(|path| {
+                let resolved = resolve(&path);
+                (path, resolved)
+            })
+            .collect();
+        Self { entries }
+    }
+
+    pub(super) fn contains(&self, candidate: &Path) -> bool {
+        let matches_resolved =
+            |resolved: &Path| self.entries.iter().any(|(_, path)| under(resolved, path));
+        self.entries.iter().any(|(path, _)| under(candidate, path))
+            || matches_resolved(&resolve(candidate))
+            // A child symlink can resolve outside the directory being moved.
+            || candidate.ancestors().skip(1).filter_map(|path| path.canonicalize().ok())
+                .any(|ancestor| matches_resolved(&ancestor))
+    }
+}
+
+/// Keep missing names following the deepest existing ancestor, so drafts for
+/// deleted files and proposed destinations still resolve through root aliases.
+fn resolve(path: &Path) -> PathBuf {
+    for ancestor in path.ancestors() {
+        if let Ok(absolute) = fs::canonicalize(ancestor) {
+            return absolute.join(path.strip_prefix(ancestor).expect("ancestor of path"));
+        }
+    }
+    path.to_owned()
+}
+
+fn under(path: &Path, ancestor: &Path) -> bool {
+    if cfg!(any(windows, target_os = "macos")) {
+        let path = path.to_string_lossy().to_lowercase();
+        let ancestor = ancestor.to_string_lossy().to_lowercase();
+        return Path::new(&path).starts_with(Path::new(&ancestor));
+    }
+    path.starts_with(ancestor)
+}
 
 fn parts(relative: &str) -> Result<Vec<&str>> {
     ensure!(!relative.contains('\0'), "invalid path");
@@ -266,4 +313,30 @@ fn rejects_a_checkout_root_through_a_symlink() {
         fs::read_to_string(outside.path().join("keep")).unwrap(),
         "original"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn protects_editors_and_missing_drafts_through_checkout_aliases() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real");
+    fs::create_dir_all(real.join("nested/project")).unwrap();
+    fs::write(real.join("nested/project/open"), "text").unwrap();
+    let alias = dir.path().join("alias");
+    std::os::unix::fs::symlink(&real, &alias).unwrap();
+
+    let affected = Affected::new(real.join("nested"), Some(real.join("moved")));
+    assert!(affected.contains(&alias.join("nested/project/open")));
+    assert!(affected.contains(&alias.join("moved/unsaved")));
+    assert!(!affected.contains(&alias.join("nested-other/open")));
+}
+
+#[cfg(windows)]
+#[test]
+fn protects_editors_through_windows_case_aliases() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("Nested")).unwrap();
+    let affected = Affected::new(dir.path().join("Nested"), None);
+    assert!(affected.contains(&dir.path().join("nEsTeD/unsaved")));
+    assert!(!affected.contains(&dir.path().join("NestedOther/unsaved")));
 }

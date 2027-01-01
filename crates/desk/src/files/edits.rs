@@ -566,6 +566,14 @@ impl Edits {
         self.all.get(full)
     }
 
+    pub(super) fn has_draft_at(&self, affected: &super::manage::Affected) -> bool {
+        self.all.keys().any(|path| affected.contains(path))
+            || self
+                .windows
+                .values()
+                .any(|slot| slot.borrow().has_draft_at(affected))
+    }
+
     /// The files of a checkout that have some.
     pub fn paths(&self, root: &str) -> impl Iterator<Item = &str> {
         let here = self.all.values().filter(move |e| e.root == root);
@@ -617,6 +625,30 @@ mod tests {
             folder: "/w/shop".into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn protects_closed_window_drafts_in_a_nested_checkout() {
+        let home = tempfile::tempdir().unwrap();
+        let nested = home.path().join("folder/project");
+        fs::create_dir_all(&nested).unwrap();
+        let mut edits = Edits::new(None);
+        let edit = Edit {
+            root: nested.to_str().unwrap().into(),
+            path: "missing.txt".into(),
+            text: "draft".into(),
+            version: "older".into(),
+        };
+        let path = edit.full();
+        edits
+            .separate(&row("closed", 1))
+            .borrow_mut()
+            .put(&path, Some(edit));
+
+        let affected = crate::files::manage::Affected::new(home.path().join("folder"), None);
+        let unrelated = crate::files::manage::Affected::new(home.path().join("other"), None);
+        assert!(edits.has_draft_at(&affected));
+        assert!(!edits.has_draft_at(&unrelated));
     }
 
     #[gpui::test]

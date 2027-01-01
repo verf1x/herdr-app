@@ -139,24 +139,21 @@ impl FilesView {
         let Some(form) = &self.action else { return };
         let path = form.path.clone();
         let target = (!form.deleting).then(|| form.target.read(cx).value().to_string());
+        let checkout = Path::new(&root);
+        let affected = super::super::manage::Affected::new(
+            checkout.join(&path),
+            target.as_ref().map(|path| checkout.join(path)),
+        );
         let conflict = |view: &Self| {
-            let affected = |p: &Path| {
-                under(p, Path::new(&path))
-                    || target.as_ref().is_some_and(|t| under(p, Path::new(t)))
-            };
-            if let Some(reason) = view.edits.borrow().unavailable() {
+            let drafts = view.edits.borrow();
+            if let Some(reason) = drafts.unavailable() {
                 return Some(reason);
             }
-            let open = view.papers.values().any(|paper| {
-                let doc = &paper.read(cx).doc;
-                doc.root == root && affected(Path::new(&doc.path))
-            });
-            (open
-                || view
-                    .unsaved_in(&root, cx)
-                    .iter()
-                    .any(|p| affected(Path::new(p))))
-            .then(|| BLOCKED.get().to_owned())
+            let open = view
+                .papers
+                .values()
+                .any(|paper| affected.contains(&paper.read(cx).doc.full));
+            (open || drafts.has_draft_at(&affected)).then(|| BLOCKED.get().to_owned())
         };
         let reason = conflict(self).or_else(|| {
             cx.global::<Editors>()
@@ -185,13 +182,4 @@ impl FilesView {
             Err(e) => form.error = Some(e.to_string()),
         }
     }
-}
-
-fn under(path: &Path, ancestor: &Path) -> bool {
-    if cfg!(any(windows, target_os = "macos")) {
-        let path = path.to_string_lossy().to_lowercase();
-        let ancestor = ancestor.to_string_lossy().to_lowercase();
-        return Path::new(&path).starts_with(Path::new(&ancestor));
-    }
-    path.starts_with(ancestor)
 }
