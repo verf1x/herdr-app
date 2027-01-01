@@ -87,13 +87,20 @@ pub fn run() -> anyhow::Result<()> {
     crate::core_bin::fill_path();
     let choices = settings::load_connection_choices().unwrap_or_default();
     crate::wsl::init(choices.wsl);
-    match crate::core_bin::find(choices.core.as_deref()) {
-        Ok(Some(bin)) => crate::core_bin::use_core(bin),
-        Ok(None) => eprintln!("herdr-app: hc missing, terminals unavailable"),
-        Err(error) => eprintln!("herdr-app: {error}"),
-    }
+    let core_available = match crate::core_bin::find(choices.core.as_deref()) {
+        Ok(Some(bin)) => {
+            crate::core_bin::use_core(bin);
+            true
+        }
+        Ok(None) => false,
+        Err(error) => {
+            eprintln!("herdr-app: {error}");
+            false
+        }
+    };
     let layout = read(&dir.join("layouts/kit.json"));
     let host = Panels {
+        core_available,
         layout,
         requests: RefCell::default(),
     };
@@ -142,6 +149,7 @@ fn maintenance() -> anyhow::Result<()> {
 }
 
 struct Panels {
+    core_available: bool,
     layout: Value,
     requests: RefCell<Option<async_channel::Receiver<mods::Request>>>,
 }
@@ -346,6 +354,14 @@ impl desk::Host for Panels {
 
     fn mount(&self, shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         control::listen(window, cx);
+        if !self.core_available {
+            let (title, body) = if feed::lang::is_russian() {
+                ("Терминалы недоступны", "Проверьте путь к hc в settings.json или откройте herdr-app --classic для настройки herdr-core.")
+            } else {
+                ("Terminals unavailable", "Check the hc path in settings.json or open herdr-app --classic to set up herdr-core.")
+            };
+            shell.model.update(cx, |m, cx| m.warn(title, body.into(), cx));
+        }
         shell.model.update(cx, |m, _| {
             m.set_classic_interface(settings::load_interface() == settings::Interface::Classic);
         });
@@ -723,6 +739,7 @@ mod tests {
         );
         let layout = read(&home.join("layouts/kit.json"));
         let host = Panels {
+            core_available: true,
             layout,
             requests: RefCell::default(),
         };
@@ -822,6 +839,7 @@ mod tests {
         let dir = mods::mods_dir().join("notes");
         let guest = json!({"id":"notes","type":"block","content":{"mod":"notes","props":{"tab":{"title":{"en":"Notes"}}}}});
         let host = Panels {
+            core_available: true,
             layout: json!({"id":"panel-body","children":[guest]}),
             requests: RefCell::default(),
         };
@@ -1377,6 +1395,7 @@ mod tests {
             )
             .unwrap();
         let host = Rc::new(Panels {
+            core_available: true,
             layout: Value::Null,
             requests: RefCell::default(),
         });
@@ -1618,6 +1637,7 @@ mod tests {
         cx.executor().allow_parking();
         let core = crate::hc::Core::connect().unwrap();
         let host = Panels {
+            core_available: true,
             layout: Value::Null,
             requests: RefCell::default(),
         };
@@ -1758,6 +1778,7 @@ mod tests {
         fs::write(project.join(".site file"), b"local\n").unwrap();
         fs::write(project.join(".orca.yaml"), "setup: echo wrong > ran").unwrap();
         let host = Panels {
+            core_available: true,
             layout: Value::Null,
             requests: RefCell::default(),
         };
@@ -1895,6 +1916,7 @@ mod tests {
             previous.extend([first, second]);
         }
         let host = Panels {
+            core_available: true,
             layout: Value::Null,
             requests: RefCell::default(),
         };

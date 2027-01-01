@@ -252,7 +252,7 @@ printf 'dev PATH added' >> "$3"''')
         release.mkdir(parents=True)
         for name in ("herdr-app", "herdr-app.exe", "herdr-native-engine", "herdr-native-engine.exe"):
             (release / name).write_bytes(b"test binary")
-        self.stub("cargo", "exit 0")
+        self.stub("cargo", 'test -z "$HERDR_APP_RELEASE" || exit 98')
         for os_name, arch, target, prefix in (
             ("Linux", "x86_64", "linux-x86_64", "herdr-app"),
             ("Darwin", "arm64", "macos-aarch64", "Herdr.app/Contents/Resources"),

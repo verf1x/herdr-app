@@ -41,9 +41,9 @@ test -x "$binary"
 for mode in light dark; do
     (
         HOME=$(mktemp -d /tmp/hn-shell.XXXXXXXX)
-        export HOME
+        export HOME XDG_RUNTIME_DIR="$HOME" XDG_CACHE_HOME="$HOME/cache"
         export HC_SESSION="test-${HOME##*.}" XDG_STATE_HOME="$HOME/state" XDG_CONFIG_HOME="$HOME/config"
-        export HERDR_APP_HOME="$HOME/app" HERDR_NATIVE_HOME="$HOME/native" SHELL=/bin/sh
+        export HERDR_CORE_SESSION="$HC_SESSION" HERDR_APP_HOME="$HOME/app" HERDR_NATIVE_HOME="$HOME/native" SHELL=/bin/sh
         mkdir -p "$XDG_STATE_HOME" "$XDG_CONFIG_HOME" "$HERDR_APP_HOME"
         unset NATIVE_DARK
         if [ "$mode" = dark ]; then export NATIVE_DARK=1; fi

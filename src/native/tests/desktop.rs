@@ -231,6 +231,7 @@ fn profile(cx: &mut TestAppContext) {
     assert_eq!(state.exists(), reopen);
     desk::prepare_profile(&mods::app_dir(), None).unwrap();
     let host = Rc::new(Panels {
+        core_available: true,
         layout: read(&mods::app_dir().join("layouts/kit.json")),
         requests: RefCell::default(),
     });
