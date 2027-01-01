@@ -268,7 +268,14 @@ impl GitDependencyStore {
                 if files.into_iter().all(|(file, expected)| {
                     std::fs::read_to_string(link.join(file)).is_ok_and(|actual| actual == expected)
                 }) {
-                    return Ok(false);
+                    // Developer Mode may have been enabled since the last run.
+                    // Keep the stub intact unless a real link is possible now.
+                    let probe =
+                        temporary_path(link.parent().context("missing module directory")?, "link");
+                    if symlink_directory(&dependency.root, &probe).is_err() {
+                        return Ok(false);
+                    }
+                    remove_directory_link(&probe)?;
                 }
                 std::fs::remove_dir_all(link)
                     .with_context(|| format!("replacing {}", link.display()))?;
@@ -1193,13 +1200,23 @@ mod tests {
     }
 
     #[test]
-    fn unchanged_editor_stub_is_reused_but_a_missing_entry_is_repaired() {
+    fn an_editor_stub_upgrades_to_a_link_if_possible_or_repairs_a_missing_entry() {
         let fixture = LinkFixture::new();
         let dependency = fixture.checkout("ui", "aaaa");
         let link = fixture.link("ui");
         std::fs::create_dir_all(fixture.app.join(EDITOR_MODULE_DIRECTORY)).expect("modules");
         super::write_editor_link_stub(&link, "ui", &dependency).expect("stub");
-        assert!(fixture.link_all(&[("ui", &dependency)]).is_empty());
+        let probe = fixture.root.join("probe");
+        let supported = super::symlink_directory(&dependency.root, &probe).is_ok();
+        let upgraded = fixture.link_all(&[("ui", &dependency)]);
+        assert_eq!(upgraded.len(), usize::from(supported));
+        assert_eq!(link.is_symlink(), supported);
+        assert_editor_target(&link, &dependency);
+        if supported {
+            super::remove_directory_link(&probe).unwrap();
+            super::remove_directory_link(&link).unwrap();
+            super::write_editor_link_stub(&link, "ui", &dependency).unwrap();
+        }
         std::fs::remove_file(link.join("index.js")).expect("remove stub entry");
         assert_eq!(fixture.link_all(&[("ui", &dependency)]).len(), 1);
         assert_editor_target(&link, &dependency);

@@ -629,6 +629,7 @@ mod tests {
         std::fs::create_dir_all(&directory).unwrap();
         let child_script = directory.join("child.cmd");
         let parent_script = directory.join("parent.cmd");
+        let started = directory.join("descendant-started");
         let marker = directory.join("descendant-survived");
         // The child has no PATH. Resolve both tools before starting the job.
         let system =
@@ -638,7 +639,8 @@ mod tests {
         std::fs::write(
             &child_script,
             format!(
-                "@\"{}\" -n 3 127.0.0.1 >NUL\r\n@echo survived>\"{}\"\r\n",
+                "@echo started>\"{}\"\r\n@\"{}\" -n 3 127.0.0.1 >NUL\r\n@echo survived>\"{}\"\r\n",
+                started.display(),
                 ping.display(),
                 marker.display()
             ),
@@ -662,11 +664,12 @@ mod tests {
                 "/C".into(),
                 parent_script.into_os_string().into_string().unwrap(),
             ],
-            Limits::for_test(Duration::from_millis(100), 1024),
+            Limits::for_test(Duration::from_secs(1), 1024),
             Cancellation::new(),
         )
         .expect_err("timeout");
         assert!(error.contains("timed out"), "{error}");
+        assert!(started.is_file(), "the child process never started");
         std::thread::sleep(Duration::from_secs(3));
         assert!(
             !marker.exists(),
