@@ -32,12 +32,12 @@ use std::rc::Rc;
 use std::time::Duration;
 use talk::wire::{Row, Turn};
 
-pub const WIDTH: f32 = 272.;
+pub const WIDTH: f32 = 268.;
 pub fn width(model: &Model) -> f32 {
     model.desk.kept.sidebar.unwrap_or(WIDTH).clamp(180., 600.)
 }
 /// The bar on top, as high as the one over the conversation.
-pub const BAR: f32 = 44.;
+pub const BAR: f32 = 46.;
 /// The system draws the traffic lights in window points even when GPUI
 /// content is zoomed out. The same inset follows the list toggle.
 pub fn lights(window: &Window) -> f32 {

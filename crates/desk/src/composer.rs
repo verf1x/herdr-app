@@ -2010,7 +2010,7 @@ impl Render for Composer {
                 .rounded(px(16.))
                 .border_1()
                 .border_color(if focused { look.focus } else { look.border })
-                .bg(look.over)
+                .bg(if look.dark { look.over } else { look.raised })
                 .shadow_sm()
                 .cursor_text()
                 .on_mouse_down(

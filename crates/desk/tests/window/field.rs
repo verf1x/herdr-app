@@ -2092,3 +2092,14 @@ fn a_late_picture_cannot_dismiss_a_warning_in_the_other_draft(cx: &mut TestAppCo
     assert!(files(&scene).is_empty());
     assert!(scene.sent().is_empty());
 }
+
+#[gpui::test]
+fn fresh_thread_matches_kit_at_reference_size(cx: &mut TestAppContext) {
+    let mut scene = Scene::new(cx, None, vec![]);
+    scene.cx.simulate_resize(size(px(1180.), px(780.)));
+    scene.frame(300);
+    let field = scene.cx.debug_bounds("field: lit").unwrap();
+    assert_eq!(field.size.width, px(736.));
+    assert_eq!(field.left(), px(352.));
+    assert!(scene.sees("fresh-bar-title"));
+}

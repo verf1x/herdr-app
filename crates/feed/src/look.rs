@@ -135,8 +135,8 @@ impl Look {
         Self {
             dark: false,
             back: rgb(0xffffff).into(),
-            side: rgb(0xf6f6f7).into(),
-            raised: rgb(0xf4f4f5).into(),
+            side: rgb(0xf1f1ee).into(),
+            raised: rgb(0xf6f6f6).into(),
             over: rgb(0xffffff).into(),
             hover: rgba(0x0000000a).into(),
             selected: rgba(0x00000013).into(),

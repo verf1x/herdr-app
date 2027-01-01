@@ -732,7 +732,7 @@ impl Shell {
         let width = room(model, window);
         let compact = width < NAMED;
         let hidden = model.desk.list_hidden();
-        let left = if hidden { side::lights(window) } else { 18. };
+        let left = if hidden { side::lights(window) } else { 12. };
         let show = (hidden && !model.windows.single())
             .then(|| in_bar(side::list_button(&self.model, true, look)).mr(px(8.)));
         let row = model.desk.open();
@@ -792,6 +792,14 @@ impl Shell {
                         }))
                     }),
             )
+            .when(model.desk.page == Page::New && !compact, |bar| {
+                bar.child(
+                    div()
+                        .debug_selector(|| "fresh-bar-title".into())
+                        .truncate()
+                        .child(tr::NEW_THREAD.get()),
+                )
+            })
             .children(title.map(|title| {
                 div()
                     .when(cfg!(windows), |d| {
@@ -1149,7 +1157,10 @@ impl Shell {
                     )
                 })
                 .child(
-                    column()
+                    div()
+                        .w_full()
+                        .max_w(px(776.))
+                        .px(px(20.))
                         .id("new-draft")
                         .when(short, |d| d.min_h_0().max_h_full().overflow_y_scroll())
                         .relative()
@@ -1376,6 +1387,10 @@ impl Render for Shell {
             .flatten();
         let model = self.model.read(cx);
         let show_list = !model.desk.list_hidden();
+        let inset = model.desk.page == Page::New
+            && !model.desk.drawer_open()
+            && window.viewport_size().width >= px(700.)
+            && window.viewport_size().height >= px(400.);
         let show_panel = model.desk.kept.panel.tab.is_some();
         let mut arrive = |id: &'static str, shown| {
             let target = if shown { 18.0_f32 } else { 0.0 };
@@ -1465,7 +1480,7 @@ impl Render for Shell {
             .track_focus(&self.focus)
             .size_full()
             .flex()
-            .bg(look.back)
+            .bg(if inset { look.side } else { look.back })
             .text_color(look.text)
             .text_size(px(TEXT))
             .font_family(sans())
@@ -1742,9 +1757,11 @@ impl Render for Shell {
                     .child(self.top(window, look, cx))
                     .child(
                         div()
+                            .when(inset, |d| {
+                                d.mr(px(8.)).mb(px(8.)).rounded(px(10.)).bg(look.back)
+                            })
                             .flex_1()
                             .min_h_0()
-                            .w_full()
                             .flex()
                             .on_drag_move(cx.listener(
                                 |shell, event: &DragMoveEvent<Pull>, window, cx| {
