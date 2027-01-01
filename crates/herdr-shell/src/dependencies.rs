@@ -495,6 +495,11 @@ const LOCK_TIMEOUT: Duration = Duration::from_secs(2 * 60);
 
 fn git_command() -> Command {
     let mut command = Command::new("git");
+    // Immutable checkout names include both the repository and commit hashes.
+    // Git for Windows can otherwise reject its own pack files under a normal home.
+    if cfg!(windows) {
+        command.args(["-c", "core.longpaths=true"]);
+    }
     command
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GCM_INTERACTIVE", "Never")
