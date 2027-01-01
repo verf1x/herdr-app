@@ -1340,7 +1340,7 @@ impl Composer {
         let told = model.here().and_then(|o| o.head.model.as_deref());
         let id = model.desk.model_id(told);
         let known = agent.and_then(|row| crate::Desk::known(row, id.as_deref()));
-        let install = model.terminal
+        let install = (model.terminal || crate::choices::installable(model).next().is_some())
             && agent.is_none_or(|a| !a.installed)
             && !model.desk.agents.iter().any(|a| a.installed);
         let named = if install {
@@ -1531,13 +1531,15 @@ impl Composer {
             .children(self.later_button(look, cx))
             .child(div().flex_1().min_w_0())
             .children(used)
-            .child(on_button(
-                agent_button,
-                "agent",
-                &self.model,
-                |m, _| agent_lines(m).into(),
-                cx,
-            ))
+            .when(!install, |d| {
+                d.child(on_button(
+                    agent_button,
+                    "agent",
+                    &self.model,
+                    |m, _| agent_lines(m).into(),
+                    cx,
+                ))
+            })
             .child(model_menu.flex_shrink(1.).min_w_0())
             .children(self.at_once(look, cx))
             .child(self.round(look, cx))

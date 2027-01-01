@@ -10,6 +10,8 @@ offers System, Light, Dark and Stillglass. The choice is saved in
 `window.json` and applies to detached chats too. Turn off
 “Preview local HTML pages in the app” in Settings to read HTML as source.
 External browsers and video playback remain available.
+When no CLI is installed, the standalone model picker offers installation
+commands to copy. It does not execute them.
 The classic window commands below target `herdr-app`.
 
 If `AGENTS.local.md` is in this folder, read it too: the person's own notes

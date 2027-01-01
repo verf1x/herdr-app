@@ -206,3 +206,22 @@ fn updating_an_installed_agent_forwards_only_its_id_and_keeps_the_draft(cx: &mut
     assert_eq!(scene.field(), "draft");
     assert!(scene.sent().is_empty());
 }
+
+#[gpui::test]
+fn the_standalone_picker_offers_installation_before_the_first_agent(cx: &mut TestAppContext) {
+    let mut scene = Scene::new(cx, None, vec![]);
+    scene.adapter(false);
+    scene.hear(vec![
+        discovered("claude", false),
+        discovered("codex", false),
+        Word::News(News::Agent(available_to_install("cursor"))),
+    ]);
+    scene.write("draft");
+    assert!(scene.sees("model label: Install an agent"));
+    scene.press("model");
+    assert!(scene.sees("line-1"));
+    scene.keys("escape");
+    scene.hear(vec![discovered("codex", true)]);
+    assert!(!scene.sees("model label: Install an agent"));
+    assert_eq!(scene.field(), "draft");
+}

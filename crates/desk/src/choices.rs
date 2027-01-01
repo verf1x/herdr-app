@@ -533,7 +533,7 @@ pub(crate) fn agent_lines(model: &Model) -> Vec<Line> {
     lines
 }
 
-fn installable(model: &Model) -> impl Iterator<Item = (&wire::AgentRow, &str)> {
+pub(crate) fn installable(model: &Model) -> impl Iterator<Item = (&wire::AgentRow, &str)> {
     let windows = cfg!(windows) && client::wsl::current().is_none();
     model
         .desk
