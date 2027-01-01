@@ -102,6 +102,7 @@ impl WindowDraft {
             folder: row.folder.clone(),
             language: saved.language.clone(),
             disable_web_preview: saved.disable_web_preview,
+            window_theme: saved.window_theme,
             list_hidden: true,
             send_with_modifier: saved.send_with_modifier,
             undo_send: saved.undo_send,
@@ -429,6 +430,24 @@ fn focus(main: WindowHandle<Shell>, page: Page, cx: &mut App) {
 }
 
 impl Model {
+    pub(crate) fn choose_window_theme(
+        &mut self,
+        theme: crate::launch::WindowTheme,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(owner) = &self.windows.owner
+            && owner
+                .model
+                .update(cx, |main, cx| main.choose_window_theme(theme, cx))
+                .is_ok()
+        {
+            return;
+        }
+        self.desk.kept.window_theme = theme;
+        self.save(cx);
+        cx.notify();
+    }
+
     pub(crate) fn toggle_web_preview(&mut self, cx: &mut Context<Self>) {
         if let Some(owner) = &self.windows.owner {
             if owner
@@ -617,6 +636,11 @@ fn open(
         );
         child.windows.owner = Some(owner);
         cx.observe(model, |child, main, cx| {
+            let theme = main.read(cx).desk.kept.window_theme;
+            if child.desk.kept.window_theme != theme {
+                child.desk.kept.window_theme = theme;
+                cx.notify();
+            }
             let disabled = main.read(cx).desk.kept.disable_web_preview;
             if child.desk.kept.disable_web_preview != disabled {
                 child.desk.kept.disable_web_preview = disabled;

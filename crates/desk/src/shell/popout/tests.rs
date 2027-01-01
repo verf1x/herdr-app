@@ -222,10 +222,17 @@ fn separate_windows(look: Look, cx: &mut TestAppContext) {
     write(&mut second, "draft for c");
     let detached = b.update(cx, |s, _, _| s.model.clone()).unwrap();
     let sibling = c.update(cx, |s, _, _| s.model.clone()).unwrap();
-    detached.update(cx, |m, cx| m.toggle_web_preview(cx));
+    detached.update(cx, |m, cx| {
+        m.choose_window_theme(crate::launch::WindowTheme::AtomOneDark, cx);
+        m.toggle_web_preview(cx);
+    });
     cx.run_until_parked();
     for model in [&parent, &detached, &sibling] {
         assert!(model.read_with(cx, |m, _| m.desk.kept.disable_web_preview));
+        assert_eq!(
+            model.read_with(cx, |m, _| m.desk.kept.window_theme),
+            crate::launch::WindowTheme::AtomOneDark
+        );
     }
     parent.update(cx, |m, cx| m.toggle_web_preview(cx));
     cx.run_until_parked();

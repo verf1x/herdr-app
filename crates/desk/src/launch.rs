@@ -247,6 +247,9 @@ pub(crate) enum WindowTheme {
     Light,
     Dark,
     Stillglass,
+    #[serde(rename = "atom-one-dark")]
+    AtomOneDark,
+    Win98,
     #[default]
     #[serde(other)]
     System,
@@ -262,10 +265,15 @@ impl WindowTheme {
             Self::System => desktop,
             Self::Light => Look::light(),
             Self::Dark => Look::dark(),
-            Self::Stillglass => {
-                let theme: serde_json::Value =
-                    serde_json::from_str(include_str!("../../../defaults/themes/stillglass.json"))
-                        .expect("shipped Stillglass theme");
+            Self::Stillglass | Self::AtomOneDark | Self::Win98 => {
+                let source = match self {
+                    Self::AtomOneDark => {
+                        include_str!("../../../defaults/themes/atom-one-dark.json")
+                    }
+                    Self::Win98 => include_str!("../../../defaults/themes/win98.json"),
+                    _ => include_str!("../../../defaults/themes/stillglass.json"),
+                };
+                let theme: serde_json::Value = serde_json::from_str(source).expect("shipped theme");
                 let color = |key: &str| {
                     let hex = theme["colors"][key]
                         .as_str()
@@ -275,6 +283,50 @@ impl WindowTheme {
                         u32::from_str_radix(hex.trim_start_matches('#'), 16).expect("hex color"),
                     ))
                 };
+                if self == Self::AtomOneDark {
+                    // Atom supplies a terminal palette without named panel colours.
+                    let ansi = |index: usize| {
+                        let hex = theme["ansi"][index].as_str().expect("ANSI colour");
+                        gpui::Hsla::from(gpui::rgb(
+                            u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap(),
+                        ))
+                    };
+                    return Look {
+                        back: color("background"),
+                        side: color("selection"),
+                        raised: color("selection"),
+                        over: color("background"),
+                        text: color("foreground"),
+                        selected: ansi(0),
+                        muted: color("foreground"),
+                        dim: ansi(8),
+                        works: ansi(4),
+                        focus: ansi(4),
+                        good: ansi(2),
+                        bad: ansi(1),
+                        asks: ansi(3),
+                        ..Look::dark()
+                    };
+                }
+                if self == Self::Win98 {
+                    return Look {
+                        back: color("input"),
+                        side: color("surface"),
+                        raised: color("raised"),
+                        over: color("popover"),
+                        hover: color("hover"),
+                        selected: color("raised"),
+                        border: color("border"),
+                        focus: color("accent"),
+                        text: color("foreground"),
+                        muted: color("muted"),
+                        dim: color("dim"),
+                        works: color("accent"),
+                        bad: color("blocked"),
+                        good: color("done"),
+                        ..Look::light()
+                    };
+                }
                 Look {
                     back: color("canvas"),
                     side: color("chrome"),
@@ -326,4 +378,19 @@ fn standalone_theme_survives_restart_and_desktop_changes() {
     assert_eq!(WindowTheme::Light.resolve(glass), Look::light());
     assert_eq!(WindowTheme::Dark.resolve(Look::light()), Look::dark());
     assert_eq!(WindowTheme::System.resolve(Look::light()), Look::light());
+}
+
+#[test]
+fn shipped_palettes_survive_storage_and_keep_their_own_contrast() {
+    for (name, back, text) in [
+        ("atom-one-dark", 0x21252b, 0xabb2bf),
+        ("win98", 0xffffff, 0x000000),
+    ] {
+        let saved = serde_json::json!({"window_theme": name});
+        let kept: crate::Kept = serde_json::from_value(saved).unwrap();
+        let look = kept.window_theme.resolve(Look::dark());
+        assert_eq!(look.back, gpui::Hsla::from(gpui::rgb(back)));
+        assert_eq!(look.text, gpui::Hsla::from(gpui::rgb(text)));
+        assert_eq!(serde_json::to_value(kept).unwrap()["window_theme"], name);
+    }
 }

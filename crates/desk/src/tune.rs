@@ -651,7 +651,11 @@ impl Tune {
             ("theme-auto", tr::SYSTEM.get(), System),
             ("theme-light", tr::LIGHT_THEME.get(), Light),
             ("theme-dark", tr::DARK_THEME.get(), Dark),
+        ];
+        let bundled = [
             ("theme-glass", "Stillglass", Stillglass),
+            ("theme-atom", "Atom One Dark", AtomOneDark),
+            ("theme-win98", "Win98", Win98),
         ];
         div()
             .flex()
@@ -660,37 +664,42 @@ impl Tune {
             .gap(px(4.))
             .py(px(6.))
             .child(div().text_color(look.muted).child(tr::WINDOW_THEME.get()))
-            .child(
-                crate::pill::track(
-                    div().flex().items_center().gap(px(2.)),
-                    "themes-track",
-                    choices.iter().position(|(_, _, theme)| *theme == now),
-                    look.selected,
-                )
-                .children(choices.into_iter().map(|(id, label, theme)| {
-                    self.controls
-                        .item(id, look, cx)
-                        .debug_selector(move || id.into())
-                        .role(gpui::Role::RadioButton)
-                        .aria_label(label)
-                        .aria_toggled((theme == now).into())
-                        .cursor_pointer()
-                        .rounded(px(6.))
-                        .px(px(4.))
-                        .py(px(5.))
-                        .hover(|s| s.text_color(look.text))
-                        .child(label)
-                        .on_click(cx.listener(move |tune, _, window, cx| {
-                            tune.model.update(cx, |m, cx| {
-                                m.desk.kept.window_theme = theme;
-                                m.save(cx);
-                            });
-                            theme
-                                .resolve(crate::launch::look(window.appearance()))
-                                .install(cx);
-                            cx.refresh_windows();
-                        }))
-                })),
+            .children(
+                [("themes-track", choices), ("bundled-themes-track", bundled)]
+                    .into_iter()
+                    .map(|(track, choices)| {
+                        crate::pill::track(
+                            div().flex().items_center().gap(px(2.)),
+                            track,
+                            choices.iter().position(|(_, _, theme)| *theme == now),
+                            look.selected,
+                        )
+                        .children(choices.into_iter().map(
+                            |(id, label, theme)| {
+                                self.controls
+                                    .item(id, look, cx)
+                                    .debug_selector(move || id.into())
+                                    .role(gpui::Role::RadioButton)
+                                    .aria_label(label)
+                                    .aria_toggled((theme == now).into())
+                                    .cursor_pointer()
+                                    .rounded(px(6.))
+                                    .px(px(4.))
+                                    .py(px(5.))
+                                    .hover(|s| s.text_color(look.text))
+                                    .child(label)
+                                    .on_click(cx.listener(move |tune, _, window, cx| {
+                                        tune.model.update(cx, |m, cx| {
+                                            m.choose_window_theme(theme, cx);
+                                        });
+                                        theme
+                                            .resolve(crate::launch::look(window.appearance()))
+                                            .install(cx);
+                                        cx.refresh_windows();
+                                    }))
+                            },
+                        ))
+                    }),
             )
             .into_any_element()
     }

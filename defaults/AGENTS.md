@@ -6,7 +6,7 @@ The optional desktop preview runs as `herdr-native` with its sibling
 `herdr-native-engine`. It keeps chat history under `HERDR_NATIVE_HOME`
 or the `desktop` subdirectory of an explicit `HERDR_APP_HOME`. Use a fresh
 profile for tests. In the standalone preview, Settings > Window theme
-offers System, Light, Dark and Stillglass. The choice is saved in
+offers System, Light, Dark, Stillglass, Atom One Dark and Win98. The choice is saved in
 `window.json` and applies to detached chats too. Turn off
 “Preview local HTML pages in the app” in Settings to read HTML as source.
 External browsers and video playback remain available.

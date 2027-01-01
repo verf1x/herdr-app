@@ -2674,6 +2674,8 @@ fn standalone_theme_switch_keeps_the_composer_and_keys(cx: &mut TestAppContext) 
     scene.frame(240);
     for (button, dark) in [
         ("theme-glass", true),
+        ("theme-win98", false),
+        ("theme-atom", true),
         ("theme-light", false),
         ("theme-dark", true),
     ] {
