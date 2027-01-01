@@ -1,4 +1,5 @@
 use super::*;
+use gpui_base::Button;
 use std::path::Path;
 
 const MOVE: tr::Text = tr::Text {
@@ -14,7 +15,6 @@ pub(super) struct Form {
     path: String,
     pub(super) target: Entity<InputState>,
     deleting: bool,
-    busy: bool,
     error: Option<String>,
 }
 
@@ -26,20 +26,14 @@ impl FilesView {
         look: Look,
         cx: &Context<Self>,
     ) -> AnyElement {
-        div()
-            .id(("manage-entry", n))
-            .aria_label(format!("{} / {}", MOVE.get(), tr::DELETE.get()))
+        Button::new(("manage-entry", n))
+            .accessibility_label(format!("{} / {}", MOVE.get(), tr::DELETE.get()))
             .flex_none()
             .cursor_pointer()
             .p(px(3.))
-            .invisible()
-            .group_hover(format!("entry-{n}"), |s| s.visible())
             .child(icon("pencil", 13., look.dim))
             .on_click(cx.listener(move |view, _, window, cx| {
                 cx.stop_propagation();
-                if view.action.as_ref().is_some_and(|a| a.busy) {
-                    return;
-                }
                 let target = cx.new(|cx| InputState::new(window, cx));
                 target.update(cx, |field, cx| field.set_value(path.clone(), window, cx));
                 target.focus_handle(cx).focus(window, cx);
@@ -47,7 +41,6 @@ impl FilesView {
                     path: path.clone(),
                     target,
                     deleting: false,
-                    busy: false,
                     error: None,
                 });
                 cx.notify();
@@ -71,12 +64,8 @@ impl FilesView {
             .text_size(px(SMALL))
             .child(label)
             .children(form.error.clone());
-        if form.busy {
-            return Some(panel.child(tr::LOADING.get()));
-        }
         let button = |id: &'static str, text: &'static str| {
-            div()
-                .id(id)
+            Button::new(id)
                 .px(px(5.))
                 .py(px(3.))
                 .rounded(px(5.))
@@ -86,6 +75,11 @@ impl FilesView {
         };
         let mut buttons = div().flex().flex_wrap().gap(px(4.));
         if !form.deleting {
+            let delete_id = if form.deleting {
+                "confirm-delete-entry"
+            } else {
+                "delete-entry"
+            };
             buttons = buttons.child(
                 button("move-entry", MOVE.get())
                     .on_click(cx.listener(|v, _, w, cx| v.apply_entry(w, cx))),
@@ -96,8 +90,13 @@ impl FilesView {
         } else {
             tr::DELETE.get()
         };
+        let delete_id = if form.deleting {
+            "confirm-delete-entry"
+        } else {
+            "delete-entry"
+        };
         buttons = buttons
-            .child(button("delete-entry", delete).on_click(cx.listener(
+            .child(button(delete_id, delete).on_click(cx.listener(
                 |v, e: &gpui::ClickEvent, w, cx| {
                     if e.click_count() > 1 {
                         return;
@@ -143,15 +142,12 @@ impl FilesView {
             return;
         }
         let Some(form) = &self.action else { return };
-        if form.busy {
-            return;
-        }
         let path = form.path.clone();
         let target = (!form.deleting).then(|| form.target.read(cx).value().to_string());
-        let field = form.target.clone();
         let conflict = |view: &Self| {
             let affected = |p: &Path| {
-                p.starts_with(&path) || target.as_ref().is_some_and(|t| p.starts_with(t))
+                under(p, Path::new(&path))
+                    || target.as_ref().is_some_and(|t| under(p, Path::new(t)))
             };
             if let Some(reason) = view.edits.borrow().unavailable() {
                 return Some(reason);
@@ -181,35 +177,26 @@ impl FilesView {
         if form.error.is_some() {
             return;
         }
-        form.busy = true;
-        let folder = PathBuf::from(&root);
-        let work = cx.background_spawn(async move {
-            super::super::manage::change(&folder, &path, target.as_deref()).map(|()| target)
-        });
-        cx.spawn_in(window, async move |view, cx| {
-            let result = work.await;
-            let _ = view.update_in(cx, |v, w, cx| {
-                if v.action.as_ref().is_none_or(|a| a.target != field) {
-                    return;
+        // Keep the protection check and the filesystem operation in one UI turn.
+        match super::super::manage::change(Path::new(&root), &path, target.as_deref()) {
+            Ok(()) => {
+                self.action = None;
+                if let Some(to) = &target {
+                    self.tree(&root).unfold(parent(to));
                 }
-                match result {
-                    Ok(target) => {
-                        v.action = None;
-                        if let Some(to) = &target {
-                            v.tree(&root).unfold(parent(to));
-                        }
-                        v.aim = target;
-                        v.renew(w, cx);
-                    }
-                    Err(e) => {
-                        let form = v.action.as_mut().unwrap();
-                        form.busy = false;
-                        form.error = Some(e.to_string());
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+                self.aim = target;
+                self.renew(window, cx);
+            }
+            Err(e) => form.error = Some(e.to_string()),
+        }
     }
+}
+
+fn under(path: &Path, ancestor: &Path) -> bool {
+    if cfg!(any(windows, target_os = "macos")) {
+        let path = path.to_string_lossy().to_lowercase();
+        let ancestor = ancestor.to_string_lossy().to_lowercase();
+        return Path::new(&path).starts_with(Path::new(&ancestor));
+    }
+    path.starts_with(ancestor)
 }

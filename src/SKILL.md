@@ -171,6 +171,10 @@ set). It is the installed guide to settings, layouts, commands and mods.
 Read the generated `.d.ts` files beside it for full API details; do not edit
 those files or the generated guide. The app rewrites them on start.
 
+In the Files panel for a local checkout, the pencil button opens move, rename
+and delete actions. Enter a checkout-relative destination. Moving preserves
+existing entries, and confirmed deletion accepts files and empty folders.
+
 - Settings > Alerts chooses In-app or System delivery for app and agent
   notifications (`notifications` in settings.json). Use
   `herdr-app do app.test_notification` to send a test system notification.

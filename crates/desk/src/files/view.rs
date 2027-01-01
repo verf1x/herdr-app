@@ -1210,10 +1210,9 @@ impl FilesView {
         let dragged = PathBuf::from(&whole);
         let drags = ExternalPaths([dragged.clone()].into_iter().collect());
         let pressed = line.clone();
-        row.group(format!("entry-{n}"))
-            .when(matches!(line, Line::Leaf(_)), |row| {
-                row.child(self.manage_button(n, path.clone(), look, cx))
-            })
+        row.when(matches!(line, Line::Leaf(_)), |row| {
+            row.child(self.manage_button(n, path.clone(), look, cx))
+        })
             .on_drag(drags, |_, _, _, cx| cx.new(|_| Empty))
             .external_drag_payload(move |_: &ExternalPaths, _, _| {
                 let files = FileDragPaths::new([(dragged.clone(), is_folder)]);

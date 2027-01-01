@@ -215,7 +215,11 @@ a space picker) and `win98` ("Herdr 98", a desktop in the `win98` mod).
 Add a layout by writing a new file. The Files panel supports Windows folder paths with spaces,
 parentheses and apostrophes, and preserves Unicode file and folder names
 (including Chinese). Directory links expand as folders; their contents load
-only when expanded. For either panel, put `bare` in the layout block's
+only when expanded. In a local checkout, the pencil button beside a file or folder
+opens its actions. Use a checkout-relative path to move or rename without
+replacing an existing entry. Delete requires confirmation and only removes files
+and empty folders. Close affected files and resolve their drafts first.
+For either panel, put `bare` in the layout block's
 `content.props`. For example,
 `"content": { "mod": "files", "props": { "bare": true } }` drops the
 panel's border, rounded corners and background so the layout's surface
