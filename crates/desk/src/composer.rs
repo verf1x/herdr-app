@@ -2022,7 +2022,16 @@ impl Render for Composer {
                 .children(hints)
                 .rounded(px(16.))
                 .border_1()
-                .border_color(if focused { look.focus } else { look.border })
+                .border_color(if !focused {
+                    look.border
+                } else if !look.dark && look.border.a < 1. {
+                    // Keep the large field outline as subtle as the standalone light theme.
+                    let mut ring = look.focus;
+                    ring.a = ring.a.min(Look::light().focus.a);
+                    ring
+                } else {
+                    look.focus
+                })
                 .bg(if look.dark { look.over } else { look.raised })
                 .shadow_sm()
                 .cursor_text()

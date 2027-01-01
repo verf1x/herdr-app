@@ -32,10 +32,17 @@ fn colours(dark: bool) -> Look {
     let c = settings::color;
     // Win98 uses black for both terminal background and panel text.
     let win98 = settings::get().theme == "win98";
+    let (back, side) = if win98 {
+        ("input", "surface")
+    } else if dark {
+        ("chrome", "background")
+    } else {
+        ("background", "chrome")
+    };
     Look {
         dark,
-        back: c(if win98 { "input" } else { "chrome" }),
-        side: c(if win98 { "surface" } else { "background" }),
+        back: c(back),
+        side: c(side),
         raised: c("raised"),
         over: c("popover"),
         hover: c("hover"),
@@ -147,6 +154,7 @@ fn shipped_native_themes_survive_restart_and_keep_profile_keys() {
     install_themes();
     let list = settings::themes();
     for (name, light) in [
+        ("paper", true),
         ("win98", true),
         ("atom-one-dark", false),
         ("stillglass", false),
@@ -171,8 +179,14 @@ fn shipped_native_themes_survive_restart_and_keep_profile_keys() {
         let theme = settings::NativeTheme::read(&saved, &Default::default(), light).unwrap();
         theme.install();
         assert_eq!(settings::get().theme, name);
-        if name == "win98" {
-            let look = colours(false);
+        let look = colours(!light);
+        if name == "paper" {
+            assert_eq!(look.back, Look::light().back);
+            assert_eq!(look.side, settings::color("chrome"));
+        } else if !light {
+            assert_eq!(look.back, settings::color("chrome"));
+            assert_eq!(look.side, settings::color("background"));
+        } else {
             assert_ne!(look.side, look.text);
             assert_ne!(look.selected, look.text);
         }
