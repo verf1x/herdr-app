@@ -102,6 +102,7 @@ impl WindowDraft {
             folder: row.folder.clone(),
             language: saved.language.clone(),
             disable_web_preview: saved.disable_web_preview,
+            disable_terminal_resume: saved.disable_terminal_resume,
             ignore_panel_files: saved.ignore_panel_files,
             window_theme: saved.window_theme,
             list_hidden: true,
@@ -459,6 +460,10 @@ impl Model {
         self.change_preference(|k| k.disable_web_preview = !k.disable_web_preview, cx);
     }
 
+    pub(crate) fn toggle_terminal_resume(&mut self, cx: &mut Context<Self>) {
+        self.change_preference(|k| k.disable_terminal_resume = !k.disable_terminal_resume, cx);
+    }
+
     pub(crate) fn toggle_panel_files(&mut self, cx: &mut Context<Self>) {
         self.change_preference(|k| k.ignore_panel_files = !k.ignore_panel_files, cx);
     }
@@ -649,6 +654,11 @@ fn open(
             let disabled = main.read(cx).desk.kept.disable_web_preview;
             if child.desk.kept.disable_web_preview != disabled {
                 child.desk.kept.disable_web_preview = disabled;
+                cx.notify();
+            }
+            let disabled = main.read(cx).desk.kept.disable_terminal_resume;
+            if child.desk.kept.disable_terminal_resume != disabled {
+                child.desk.kept.disable_terminal_resume = disabled;
                 cx.notify();
             }
         })

@@ -1644,3 +1644,36 @@ fn losing_a_handoff_never_starts_another_on_reconnect(cx: &mut TestAppContext) {
     );
     assert_eq!(scene.field(), "private draft");
 }
+
+#[gpui::test]
+fn settings_can_disable_continuing_a_chat_in_a_terminal(cx: &mut TestAppContext) {
+    let mut scene = Scene::three(cx);
+    let commands = record_launches(&mut scene);
+    scene.rows(
+        vec![Row {
+            session: Some("shop".into()),
+            ..row("a", 1, Status::Idle)
+        }],
+        &[],
+    );
+    scene.press("agent-terminal");
+    assert!(
+        matches!(commands.take().as_slice(), [desk::Launch::Agent(a)] if a.resume.is_some())
+    );
+
+    super::reading::option(&mut scene, "continue chat", "settings-terminal-resume");
+    assert!(!scene.sees("agent-terminal"));
+    let model = scene.shell.read_with(&scene.cx, |shell, _| shell.model.clone());
+    scene.cx.update(|window, cx| {
+        model.update(cx, |m, cx| {
+            m.run(desk::menu::Do::ResumeTerminal("a".into()), window, cx)
+        })
+    });
+    assert!(commands.take().is_empty());
+
+    super::reading::option(&mut scene, "continue chat", "settings-terminal-resume");
+    scene.press("agent-terminal");
+    assert!(
+        matches!(commands.take().as_slice(), [desk::Launch::Agent(a)] if a.resume.is_some())
+    );
+}

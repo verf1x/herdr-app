@@ -57,7 +57,9 @@ from the same parts you have.
 
 In Kit, use the sidebar search to jump to a live terminal by its name or
 folder and to an installed panel by its title. Selecting a panel that
-is already open keeps it visible.
+is already open keeps it visible. Turn off **Continue chats in a terminal**
+in Kit settings to hide the action that resumes a chat in a terminal.
+You can still start a new shell or return a live session to its chat.
 
 ## What you can and can't do
 

@@ -3612,6 +3612,9 @@ impl Model {
                 cx.emit(Happened::Terminal(crate::Launch::Agent(Box::new(new))));
             }
             Do::ResumeTerminal(chat) => {
+                if self.desk.kept.disable_terminal_resume {
+                    return;
+                }
                 let Some(row) = self.desk.row(&chat) else {
                     return;
                 };

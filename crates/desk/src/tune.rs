@@ -33,6 +33,11 @@ const WEB_PREVIEW: tr::Text = tr::Text {
     ru: "Предпросмотр локальных HTML-страниц в приложении",
 };
 
+const TERMINAL_RESUME: tr::Text = tr::Text {
+    en: "Continue chats in a terminal",
+    ru: "Продолжать чаты в терминале",
+};
+
 pub(crate) fn open_settings(model: &Entity<Model>, window: &mut Window, cx: &mut gpui::App) {
     crate::over::open(
         model,
@@ -349,6 +354,7 @@ impl Tune {
                         "settings-long-answers" => m.toggle_long_answers(cx),
                         "settings-panel-files" => m.toggle_panel_files(cx),
                         "settings-web-preview" => m.toggle_web_preview(cx),
+                        "settings-terminal-resume" => m.toggle_terminal_resume(cx),
                         "settings-math" => m.toggle_math(cx),
                         "settings-markdown-drafts" => {
                             m.desk.kept.markdown_drafts = !m.desk.kept.markdown_drafts;
@@ -566,6 +572,13 @@ impl Tune {
                     "settings-web-preview",
                     WEB_PREVIEW.get(),
                     !self.model.read(cx).desk.kept.disable_web_preview,
+                )))
+            })
+            .when(filter.has(&[TERMINAL_RESUME]), |d| {
+                d.child(check((
+                    "settings-terminal-resume",
+                    TERMINAL_RESUME.get(),
+                    !self.model.read(cx).desk.kept.disable_terminal_resume,
                 )))
             })
             .when(filter.has(&[tr::RENDER_MATH]), |d| {
