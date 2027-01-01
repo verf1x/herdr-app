@@ -268,3 +268,44 @@ fn an_answer_of_claude_outlives_the_window_and_the_engine(cx: &mut TestAppContex
 fn an_answer_of_codex_outlives_the_window_and_the_engine(cx: &mut TestAppContext) {
     an_answer_outlives_the_window_and_the_engine(cx, "codex");
 }
+
+#[gpui::test]
+fn a_turn_survives_the_last_window_and_reappears_once(cx: &mut TestAppContext) {
+    let rig = Rig::new("last-window", USUAL);
+    rig.view().begin(&rig, "codex");
+    let mut first = open(cx, &rig);
+    let hold = rig.root.join("agent/block-setup");
+    std::fs::write(&hold, "turn/start").unwrap();
+    first.post("check inventory");
+    rig::until("blocked turn", || {
+        rig.root.join("agent/blocked-pid").is_file()
+    });
+    let pid = rig.agent();
+    first.scene.cx.update(|window, _| window.remove_window());
+    drop(first);
+    cx.run_until_parked();
+    assert!(cx.update(|cx| cx.windows().is_empty()));
+    std::fs::remove_file(hold).unwrap();
+    rig::until("agent received the turn without a window", || {
+        std::fs::read_dir(rig.root.join("agent"))
+            .unwrap()
+            .flatten()
+            .any(|entry| {
+                std::fs::read_to_string(entry.path()).is_ok_and(|s| s.contains("check inventory"))
+            })
+    });
+    let mut next = open(cx, &rig);
+    next.done("codex", "check inventory");
+    let session = next.current().session;
+    assert_eq!(
+        next.texts()
+            .iter()
+            .filter(|s| *s == "Done: check inventory")
+            .count(),
+        1
+    );
+    next.post("restock");
+    next.done("codex", "restock");
+    assert_eq!(next.current().session, session);
+    assert_eq!(rig.agent(), pid);
+}
