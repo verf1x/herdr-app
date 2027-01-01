@@ -1,0 +1,43 @@
+# Project settings
+
+## Read before implementing
+
+- Workplace: use a task branch in the current checkout. For concurrent work,
+  check `git worktree list` and use `git worktree add` for a separate worktree per task.
+
+## Read by `deliver`
+
+- Delivery route: open a focused PR to `master` for squash merge.
+  Agents may implement, test, review, open PRs, address feedback and fix CI failures.
+- Delivery checks: run `just build` and `just check` before opening the PR.
+- Required CI: `test` must pass on the PR head, including dependencies and
+  platform tests on Linux, macOS and Windows.
+- After a merge: update the clean `master` checkout with `git pull --ff-only`.
+  Stop only processes and stands started for this task, including
+  `scripts/sandbox down` for its Linux sandbox. Remove only the task's clean,
+  inactive worktree with `git worktree remove <path>`. After confirming the
+  merged head and checking for subsequent commits, remove the task branch
+  locally and on its source remote if still present. Preserve unrelated work.
+- Owner gate: owner. Can must approve the checked revision. Agents never merge.
+
+## Read at the verify step
+
+- Verification: verify user-visible changes and key task scenarios on the checked commit.
+- Verifier: a fresh agent that did not implement the change.
+- Verification report: keep `.evidence/report.md` and supporting files in `.evidence/`.
+
+## Read by `pr`
+
+- Evidence: attach evidence to the GitHub PR. Treat attachments as public
+  and permanent. Publish only material safe for public access.
+
+## Read when choosing tests
+
+- Testing strategy: `docs/agents/testing.md`.
+
+## Read by every skill: rules kept from the project
+
+- `CONTRIBUTING.md`: discuss larger changes in an issue first. Shipped mods
+  and layouts accept fixes only.
+- `AGENTS.md`: obtain Can's approval before extending the core or breaking
+  API compatibility. Only Can releases.
