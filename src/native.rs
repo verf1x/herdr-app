@@ -3,6 +3,7 @@ mod appearance;
 mod control;
 mod fonts;
 mod panel;
+mod picker;
 mod terminals;
 #[cfg(all(test, any(windows, target_os = "linux")))]
 mod windows_shortcuts;
@@ -166,6 +167,7 @@ struct Loaded {
     runtime: Option<Rc<ShellRuntime>>,
     view: Option<CopyView>,
     dialog: Option<(String, CopyView)>,
+    picker: Option<(String, Value)>,
 }
 
 struct Dialog {
@@ -275,6 +277,7 @@ impl Loaded {
         props["overlay"] = json!(id);
         let next = self.load(name, props, window, cx)?;
         let view = next.root.clone();
+        self.picker = None;
         self.dialog = Some((id, next));
         self.shown();
         over::open(
@@ -549,6 +552,7 @@ impl desk::Host for Panels {
         })
         .detach();
         let loaded = Rc::new(RefCell::new(Loaded::default()));
+        picker::install(&shell.model, &loaded, cx);
         let panels = loaded.clone();
         shell.install_guests(
             guests,
@@ -595,6 +599,7 @@ impl desk::Host for Panels {
                     .is_none_or(|o| o.of != "guest-dialog")
             {
                 active.dialog = None;
+                active.picker = None;
                 active.shown();
             }
             if active.view.is_some() && model.read(cx).desk.kept.panel.tab != Some(desk::Tab::Guest)
@@ -681,6 +686,14 @@ impl desk::Host for Panels {
                                 && s.model.read(cx).desk.kept.panel.tab == Some(desk::Tab::Guest)
                             {
                                 s.turn_guest_off(window, cx);
+                            }
+                        }
+                        mods::Request::Run { name, args }
+                            if name == "kit.do" && args.get("picker").is_some() =>
+                        {
+                            let patch = picker::choice(&loaded.borrow(), &args);
+                            if let Some(patch) = patch {
+                                s.model.update(cx, |m, cx| m.apply_model_choice(&patch, cx));
                             }
                         }
                         mods::Request::Run { name, .. } if name == "kit.do" => {
