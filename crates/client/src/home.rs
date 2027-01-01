@@ -109,8 +109,8 @@ impl Home {
     /// secondary volumes, so use the same private fallback as engine sockets.
     /// The profile can predate this app: never change its permissions here.
     #[cfg(windows)]
-    pub fn window_control(profile: &Path) -> Result<PathBuf> {
-        let legacy = profile.join("herdr-app.sock");
+    pub fn window_control(profile: &Path, kit: bool) -> Result<PathBuf> {
+        let legacy = profile.join(if kit { "herdr-kit.sock" } else { "herdr-app.sock" });
         let system = std::env::var_os("SystemDrive")
             .or_else(|| std::env::var_os("SystemRoot"))
             .map(PathBuf::from);
@@ -122,7 +122,7 @@ impl Home {
         {
             return Ok(legacy);
         }
-        Self(canonical).socket("window-control")
+        Self(canonical).socket(if kit { "kit-control" } else { "window-control" })
     }
 
     pub fn engine(&self) -> Result<PathBuf> {
@@ -283,7 +283,8 @@ mod tests {
         let addresses = [
             home.engine()?,
             home.host("example")?,
-            Home::window_control(root.path())?,
+            Home::window_control(root.path(), false)?,
+            Home::window_control(root.path(), true)?,
         ];
         for address in &addresses {
             let listener = crate::local::Listener::bind(address)?;

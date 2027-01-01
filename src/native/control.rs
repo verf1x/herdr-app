@@ -10,7 +10,8 @@ pub(super) fn listen(window: &Window, cx: &mut App) {
     // Panel reloads and popouts must not compete for the control receiver.
     let main = window.window_handle();
     let (tx, rx) = async_channel::unbounded();
-    crate::control::listen(tx);
+    crate::control::activated(crate::settings::Interface::Kit);
+    crate::control::listen(tx, crate::settings::Interface::Kit);
     cx.spawn(async move |cx| {
         while let Ok(Request::Control { cmd, reply }) = rx.recv().await {
             let result = cx.update(|cx| dispatch(main, cmd, cx));

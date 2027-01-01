@@ -620,6 +620,21 @@ fn shared_key(key: &str) -> String {
     format!("shared\u{0}{key}")
 }
 
+/// A classic process may also be open. Its whole-file writer must not
+/// overwrite changes belonging to Kit (or vice versa).
+#[cfg(feature = "native")]
+pub fn init_kit_shared(dir: &std::path::Path) {
+    let path = dir.join("kit-shared.json");
+    let seed = !path.exists();
+    let mut store = SharedStore::load(path);
+    if seed && let Ok(bytes) = std::fs::read(dir.join("shared.json"))
+        && let Ok(values) = serde_json::from_slice(&bytes)
+    {
+        store.values = values;
+    }
+    SHARED.with_borrow_mut(|slot| *slot = Some(store));
+}
+
 fn with_shared<R>(f: impl FnOnce(&mut SharedStore) -> R) -> R {
     SHARED.with_borrow_mut(|slot| f(slot.get_or_insert_with(|| SharedStore::load(app_dir().join("shared.json")))))
 }

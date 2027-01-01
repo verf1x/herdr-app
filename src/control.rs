@@ -3,6 +3,7 @@
 //! over `$HERDR_APP_HOME/herdr-app.sock`, one JSON line each way.
 
 use crate::mods::{self, Request};
+use crate::settings::Interface;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 #[cfg(unix)]
@@ -31,18 +32,29 @@ fn reply_timeout(cmd: &Value) -> Duration {
     Duration::from_secs(5)
 }
 
-fn socket() -> PathBuf {
+fn socket(mode: Interface) -> PathBuf {
     let profile = mods::app_dir();
     #[cfg(all(windows, feature = "native"))]
-    if let Ok(path) = desk::window_control(&profile) {
+    if let Ok(path) = desk::window_control(&profile, mode == Interface::Kit) {
         return path;
     }
-    profile.join("herdr-app.sock")
+    profile.join(if mode == Interface::Kit { "herdr-kit.sock" } else { "herdr-app.sock" })
 }
 
-/// Serves the socket for this window. A live socket means another window owns this home.
-pub fn listen(tx: async_channel::Sender<Request>) {
-    let path = socket();
+/// Record activation without modifying settings or either interface's layout.
+pub fn activated(mode: Interface) {
+    if !cfg!(test) {
+        let path = mods::app_dir().join(".active-interface");
+        let text = if mode == Interface::Kit { "kit" } else { "classic" };
+        if std::fs::read_to_string(&path).as_deref().ok() != Some(text) {
+            let _ = crate::persist::write_atomic(&path, text.as_bytes());
+        }
+    }
+}
+
+/// Each interface owns a separate endpoint, even for the same profile.
+pub fn listen(tx: async_channel::Sender<Request>, mode: Interface) {
+    let path = socket(mode);
     if UnixStream::connect(&path).is_ok() {
         tracing::warn!("another Herdr is serving {}; `herdr-app do` goes there", path.display());
         return;
@@ -77,11 +89,11 @@ fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
     let _ = (&stream).write_all(format!("{reply}\n").as_bytes());
 }
 
-/// One Herdr per home: a second launch brings the running window to the
+/// One window per interface and home: a second launch brings the running window to the
 /// front and quits. True when one is running (even one too busy to answer:
 /// a second window would ring every alert twice).
-pub fn raise_running() -> bool {
-    raise_running_at(&socket())
+pub fn raise_running(mode: Interface) -> bool {
+    raise_running_at(&socket(mode))
 }
 
 fn raise_running_at(path: &std::path::Path) -> bool {
@@ -94,7 +106,7 @@ fn raise_running_at(path: &std::path::Path) -> bool {
 }
 
 /// The client side; returns the process exit code.
-pub fn client(args: &[String]) -> i32 {
+pub fn client(args: &[String], target: Option<Interface>) -> i32 {
     if args == ["commands"] {
         println!("{}", serde_json::to_string_pretty(&crate::commands::listing()).unwrap());
         return 0;
@@ -120,7 +132,22 @@ pub fn client(args: &[String]) -> i32 {
         },
         _ => return fail("usage: herdr-app ls | herdr-app commands | herdr-app status | herdr-app shot [file.png] | herdr-app do <command> [--arg value ... | json]"),
     };
-    let mut stream = match UnixStream::connect(socket()) {
+    // Choose before sending. Never retry a delivered command in another window.
+    let first = target.unwrap_or_else(|| {
+        if cmd.get("do").is_some() || cmd.get("ls").is_some() {
+            return Interface::Classic;
+        }
+        match std::fs::read_to_string(mods::app_dir().join(".active-interface")).as_deref() {
+            Ok("kit") => Interface::Kit,
+            Ok("classic") => Interface::Classic,
+            _ => crate::settings::load_interface(),
+        }
+    });
+    let second = if first == Interface::Kit { Interface::Classic } else { Interface::Kit };
+    let stream = UnixStream::connect(socket(first)).or_else(|e| {
+        if target.is_some() { Err(e) } else { UnixStream::connect(socket(second)) }
+    });
+    let mut stream = match stream {
         Ok(s) => s,
         Err(_) if args.first().is_some_and(|v| v == "feedback") => {
             let body = crate::feedback::draft(&args[1], "", 0, "agent", "other");
@@ -128,7 +155,7 @@ pub fn client(args: &[String]) -> i32 {
             eprintln!("Herdr must be open to review and send this feedback. Nothing was sent; core version and layout will reflect the open window.");
             return 1;
         }
-        Err(e) => return fail(&format!("no Herdr window at {}: {e}", socket().display())),
+        Err(e) => return fail(&format!("no Herdr window at {}: {e}", socket(first).display())),
     };
     let _ = stream.set_read_timeout(Some(reply_timeout(&cmd) + Duration::from_secs(5)));
     let mut line = String::new();

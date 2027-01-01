@@ -82,6 +82,7 @@ pub fn run() -> anyhow::Result<()> {
     let dir = mods::app_dir();
     std::fs::create_dir_all(&dir)?;
     desk::prepare_profile(&dir, None)?;
+    mods::init_kit_shared(&dir);
     mods::write_workspace()?;
     appearance::install_themes();
     #[cfg(target_os = "macos")]
@@ -576,7 +577,12 @@ impl desk::Host for Panels {
             return;
         };
         panel::activity(window);
-        cx.observe_window_activation(window, |_, w, _| panel::activity(w))
+        cx.observe_window_activation(window, |_, w, _| {
+            if w.is_window_active() {
+                crate::control::activated(settings::Interface::Kit);
+            }
+            panel::activity(w);
+        })
             .detach();
         let model = shell.model.clone();
         mods::set_shared(

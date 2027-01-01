@@ -7,8 +7,9 @@ up agents and programs, read `hc --skill` and use hc.
 Your terminal address is `$HC_TERMINAL_ID`; it is not a pane ID.
 
 `herdr-app` opens Kit by default. In Kit settings choose Classic for the next launch.
-Use `herdr-app --native` or `herdr-app --classic` for one launch after closing
-the current window. The Kit window runs with its sibling
+Use `herdr-app --native` or `herdr-app --classic` to open or raise either interface. Both can stay open.
+Use `herdr-app --native status` or `herdr-app --classic status` to target one.
+Without a flag, status and shot prefer the most recently active interface. The Kit window runs with its sibling
 `herdr-native-engine`. It keeps chat history under `HERDR_NATIVE_HOME`
 or the `desktop` subdirectory of an explicit `HERDR_APP_HOME`. Use a fresh
 profile for tests. Kit accepts `status` and `shot`. Use the classic window for `ls` and `do`.

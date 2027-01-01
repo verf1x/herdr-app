@@ -61,11 +61,23 @@ launch() {
         click 246 759 settings
         click 765 268 toggled
         jq -e '.interface == "classic"' app/settings.json
-        "$APP" shot "$PWD/shot.png"
+        # A second interface must not reuse the existing window's socket.
+        "$APP" --classic >parallel.log 2>&1 &
+        parallel=$!
+        for _ in {1..100}; do
+            kill -0 "$parallel" || exit 1
+            if "$APP" --classic status >parallel.json 2>/dev/null; then break; fi
+            sleep .1
+        done
+        jq -e '.layout == "main"' parallel.json
+        "$APP" --native status | jq -e '.layout == "kit"'
+        kill "$parallel"
+        wait "$parallel" || true
+        "$APP" --native shot "$PWD/shot.png"
         test -s shot.png
     fi
     cmp app/keys.json baseline
-    timeout 6 "$APP"
+    if [[ $label == kit || $label == override ]]; then timeout 6 "$APP" --native; else timeout 6 "$APP" --classic; fi
     kill -0 "$pid"
     kill "$pid"
     wait "$pid" || true

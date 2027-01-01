@@ -123,10 +123,17 @@ fn main() {
     }
     #[cfg(target_os = "macos")]
     macos_check::startup(&args);
+    if let [_, flag, command, ..] = args.as_slice()
+        && matches!(flag.as_str(), "--native" | "--classic")
+        && matches!(command.as_str(), "status" | "shot" | "ls" | "do" | "commands" | "feedback")
+    {
+        let mode = if flag == "--native" { settings::Interface::Kit } else { settings::Interface::Classic };
+        std::process::exit(control::client(&args[2..], Some(mode)));
+    }
     #[cfg(feature = "native")]
     match launch_mode::route(&args[1..], || settings::load_interface() == settings::Interface::Classic) {
         launch_mode::Route::Kit | launch_mode::Route::Maintenance => {
-            if args.len() <= 2 && control::raise_running() {
+            if args.len() <= 2 && control::raise_running(settings::Interface::Kit) {
                 return;
             }
             if let Err(e) = native::run() {
@@ -162,12 +169,12 @@ fn main() {
         return;
     }
     if matches!(args.get(1).map(String::as_str), Some("do" | "status" | "ls" | "commands" | "feedback" | "shot")) {
-        std::process::exit(control::client(&args[1..]));
+        std::process::exit(control::client(&args[1..], None));
     }
     // Anything else from a shell answers in the shell; only a bare launch opens the window.
     match args.get(1).map(String::as_str) {
         // Already open on this home: that window comes to the front.
-        None | Some("--classic") if args.len() <= 2 && control::raise_running() => return,
+        None | Some("--classic") if args.len() <= 2 && control::raise_running(settings::Interface::Classic) => return,
         None => {}
         Some("--classic") if args.len() == 2 => {}
         Some("-h" | "--help" | "help") => return print!("{HELP}"),
@@ -277,7 +284,7 @@ fn main() {
             }
             let requests = mods::install_policy();
             if let Some(tx) = mods::request_sender() {
-                control::listen(tx);
+                control::listen(tx, settings::Interface::Classic);
             }
             match core {
                 Ok(core) => open_main(core, requests, cx),
@@ -309,7 +316,13 @@ pub fn open_main(core: std::sync::Arc<hc::Core>, requests: async_channel::Receiv
                 app_id: Some(std::env::var("HERDR_APP_ID").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "herdr-app".into())),
                 ..Default::default()
             };
-            cx.open_window(options, |window, cx| cx.new(|cx| window::AppWindow::new(core, requests, window, cx)))
+            cx.open_window(options, |window, cx| cx.new(|cx| {
+                control::activated(settings::Interface::Classic);
+                cx.observe_window_activation(window, |_, w, _| {
+                    if w.is_window_active() { control::activated(settings::Interface::Classic); }
+                }).detach();
+                window::AppWindow::new(core, requests, window, cx)
+            }))
                 .expect("cannot open the Herdr window");
             // herdr-native: a window under test must not take the keyboard from the person at this computer.
             if std::env::var_os("HERDR_APP_BACKGROUND").is_none() {
