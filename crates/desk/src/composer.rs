@@ -1587,7 +1587,7 @@ impl Composer {
     }
 
     /// Where the agent works; of a new thread it is chosen here.
-    fn place(&self, look: Look, cx: &mut Context<Self>) -> AnyElement {
+    fn place(&self, short: bool, look: Look, cx: &mut Context<Self>) -> AnyElement {
         let model = self.model.read(cx);
         let line = div()
             .flex()
@@ -1675,7 +1675,11 @@ impl Composer {
                 )
                 .child(icon("chevron-down", 11., look.dim))
         };
-        let line = line.flex_wrap().h_auto().min_h(px(34.)).pt(px(6.));
+        let line = line
+            .flex_wrap()
+            .h_auto()
+            .min_h(px(30.))
+            .when(!short, |line| line.min_h(px(34.)).pt(px(6.)));
         line.child(on_button(
             folder_button,
             "folder",
@@ -2077,7 +2081,7 @@ impl Render for Composer {
             }))
             .children(dock)
             .child(field)
-            .child(self.place(look, cx))
+            .child(self.place(short, look, cx))
     }
 }
 
