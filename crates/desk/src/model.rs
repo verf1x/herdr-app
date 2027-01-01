@@ -11,6 +11,7 @@ use edits::Edit;
 pub(crate) use insertion::DraftRecipient;
 pub use insertion::DraftTarget;
 pub(crate) mod library;
+mod picker;
 mod queue;
 mod reading;
 mod recovery;
@@ -267,6 +268,7 @@ impl ThreadFolders {
 pub(crate) type Transport = dyn Fn(Request, Option<talk::wire::Opening>) -> u64;
 
 pub struct Model {
+    picker: picker::Picker,
     pub(crate) windows: crate::shell::popout::Windows,
     pub(crate) updates: crate::updates::Updates,
     pub(crate) terminal: bool,
@@ -501,6 +503,7 @@ impl Model {
             updates: Default::default(),
             terminal: false,
             opening_folder: false,
+            picker: picker::Picker::default(),
             classic_interface: None,
             font_options: None,
             acknowledged: ThreadFolders::default(),

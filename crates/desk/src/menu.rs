@@ -415,6 +415,10 @@ pub fn open(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let of = of.into();
+    if of == "model" && Model::try_model_picker(model, window, cx) {
+        return;
+    }
     let make: Make = Rc::new(make);
     let focus = cx.focus_handle();
     let back = crate::over::replace(model, window, cx);
@@ -422,7 +426,6 @@ pub fn open(
     focus.focus(window, cx);
     let field = lines.find.map(|words| field(model, words, window, cx));
     let on = |l: &Line| matches!(l, Line::Pick(Pick { on: true, .. }));
-    let of = of.into();
     if (of == "agent" || (of == "model" && model.read(cx).desk.agent_here().is_none()))
         && model.read(cx).terminal
     {
