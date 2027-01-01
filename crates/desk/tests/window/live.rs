@@ -809,6 +809,8 @@ fn context(pages: &mut Pages, hit: &web::Hit) {
 #[gpui::test]
 fn selected_page_text_reaches_the_agent_only_after_sending(cx: &mut TestAppContext) {
     let mut pages = Pages::open(cx);
+    pages.write("Draft");
+    assert_eq!(pages.field(), "Draft");
     pages.shop();
     let hit = web::Hit {
         position: [0.5, 0.5],
@@ -818,11 +820,11 @@ fn selected_page_text_reaches_the_agent_only_after_sending(cx: &mut TestAppConte
     context(&mut pages, &hit);
     assert!(pages.sees("asset-selected"));
     pages.press("quote-selection");
-    assert_eq!(pages.field(), "> Tea\n> Цена\n\n");
+    assert_eq!(pages.field(), "Draft\n\n> Tea\n> Цена\n\n");
     assert!(pages.sent().is_empty());
     pages.write("Explain");
     pages.keys("enter");
-    assert_eq!(pages.sent(), [("> Tea\n> Цена\n\nExplain".into(), false)]);
+    assert_eq!(pages.sent(), [("Draft\n\n> Tea\n> Цена\n\nExplain".into(), false)]);
 }
 
 #[gpui::test]
