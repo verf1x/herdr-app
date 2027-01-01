@@ -1,0 +1,81 @@
+# Реестр сценариев переноса
+
+Реестр содержит 1562 исходных ID в 32 разделах и 29 проверок по
+[решению владельца в #4][decision]. Фактический результат у каждой строки
+`not-run` – приложение по этому реестру ещё не проверяли.
+
+- [Исходная матрица](parity-baseline.jsonl) хранит одну запись на строку.
+  `source` ведёт к точной строке Herdr Native. `kitCode` и `kitTest`
+  сохраняют ссылки из столбцов «In herdr-kit» и «Checked there».
+  `expected` сохраняет описание поведения. Чтобы подготовить конкретные
+  шаги, возьмите условия из описания и пример из указанного теста, если
+  он есть. Исходные столбцы «Test here» и «State» относятся к Native
+  и в реестр приёмки форка не перенесены.
+- [Согласованные сценарии](parity-scenarios.json) задают действия,
+  ожидаемый результат и способ проверки. `related` привязывает исходные
+  ID к общей проверке. При расхождении действует [решение #4][decision].
+  Например, `DESK-18` задаёт правила поставки для `UP-14` – `UP-17`.
+  `exclusion` означает проверку согласованного исключения. `deferred`
+  означает мобильную проверку после приёмки десктопа.
+
+40 строк `NC` находятся за пределами исходных 1562. Источник описывает
+в них обходные пути и ограничения реализации мода и указывает, какое
+поведение они защищали. Они доступны в [разделе Not carried over][nc].
+
+`desktop` означает Windows и Linux. `windows-wsl` означает проверку
+на Windows, с WSL для сценариев, которые её затрагивают. Условия
+конкретной платформы из исходного описания сохраняются. `mobile`
+означает Android и PWA после приёмки десктопа. На macOS проверяется
+существующая совместимость. Когда начнётся приёмка, к результатам
+нужно приложить ревизию, платформу, проверку и свидетельства по ID.
+
+## Источники дополнительных проверок
+
+- Пользовательский Kit закреплён на [123d489][kit]. Отличия описаны в
+  [исследовании #2][kit-research].
+- Уникальные возможности Native и отличия от официальной версии описаны
+  в [исследовании #3][native-research]. Проверки официального Herdr
+  опираются на [поиск вкладок по панелям и терминалам][search] (`DESK-20`),
+  [подтверждение модов проекта][mods] (`DESK-5`) и
+  [прокрутку страниц терминала на Windows][scroll] (`DESK-21`).
+- Мобильные проверки опираются на [спецификацию Kit][mobile] и этапы
+  [№5][mobile-first] – [№14][mobile-last]. Протокол учитывается с начала
+  проектирования. Целевые репозитории после приёмки десктопа –
+  `herdr-mobile` для Android и PWA и `herdr-relay` для VPS.
+
+## Воспроизведение
+
+Для локальной проверки достаточно Node.js и файлов этого репозитория.
+
+```sh
+node scripts/desktop-parity.mjs check
+node --test scripts/desktop-parity.test.mjs
+```
+
+Для сверки с источником нужен локальный клон Herdr Native с ревизией
+`dacf1bc53c9047129b4af040428d4029a33ef4cb`. Команда `check-source`
+сравнивает результат импорта с сохранённой матрицей. `import` заново
+записывает только исходную матрицу.
+
+```sh
+node scripts/desktop-parity.mjs check-source /path/to/herdr-native
+node scripts/desktop-parity.mjs import /path/to/herdr-native
+```
+
+Матрица адаптирована из [Herdr Native][matrix], автор Kirill Sachkov,
+под [Apache-2.0](../../LICENSE). Ссылки на код и тесты описывают
+Herdr Kit 0.24.2 (`70b9f80`). Уведомление об авторстве и лицензия
+[Herdr Kit MIT](herdr-kit-MIT.txt) сохранены из Native.
+
+[decision]: https://github.com/verf1x/herdr-app/issues/4#issuecomment-8285248694
+[matrix]: https://github.com/KirillSachkov/herdr-native/blob/dacf1bc53c9047129b4af040428d4029a33ef4cb/docs/native/parity.md
+[nc]: https://github.com/KirillSachkov/herdr-native/blob/dacf1bc53c9047129b4af040428d4029a33ef4cb/docs/native/parity.md#not-carried-over
+[kit]: https://github.com/verf1x/herdr-kit/tree/123d489b1b3838e0b8b0da0fec9d65c7d864fde6
+[kit-research]: https://github.com/verf1x/herdr-app/issues/2
+[native-research]: https://github.com/verf1x/herdr-app/issues/3
+[search]: https://github.com/herdrdev/herdr-app/commit/c9587888
+[mods]: https://github.com/herdrdev/herdr-app/commit/b023a391
+[scroll]: https://github.com/herdrdev/herdr-app/commit/4781594c
+[mobile]: https://github.com/verf1x/herdr-kit/issues/3
+[mobile-first]: https://github.com/verf1x/herdr-kit/issues/5
+[mobile-last]: https://github.com/verf1x/herdr-kit/issues/14
