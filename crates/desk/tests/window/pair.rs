@@ -120,3 +120,46 @@ fn moving_an_open_chat_updates_both_tab_groups(cx: &mut TestAppContext) {
     scene.frame(240);
     assert!(!scene.sees("thread-tab-1"));
 }
+
+#[gpui::test]
+fn dragging_tabs_in_an_ordinary_folder_survives_restart(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("plain");
+    std::fs::create_dir(&folder).unwrap();
+    let file = dir.path().join("window.json");
+    let rows = || {
+        ["a", "b", "c"]
+            .into_iter()
+            .map(|id| Row {
+                folder: client::place::wire(&folder),
+                project: String::new(),
+                checkout: String::new(),
+                ..row(id, 1, Status::Idle)
+            })
+            .collect()
+    };
+    let mut scene = Scene::new(cx, Some(file.clone()), rows());
+    for id in ["a", "b", "c"] {
+        scene.go(Page::Chat(id.into()));
+        scene.frame(240);
+    }
+    scene.drag("thread-tab-2", "thread-tab-0");
+    scene.frame(240);
+    let model = scene.shell.read_with(&scene.cx, |s, _| s.model.clone());
+    scene
+        .cx
+        .update(|_, cx| model.update(cx, |m, _| m.save_now()));
+    drop(scene);
+    let mut next = Scene::new(cx, Some(file), rows());
+    next.frame(240);
+    for (selector, id) in [
+        ("thread-tab-1", "a"),
+        ("thread-tab-0", "c"),
+        ("thread-tab-2", "b"),
+    ] {
+        next.press(selector);
+        next.frame(240);
+        assert_eq!(next.desk(|d| d.page.clone()), Page::Chat(id.into()));
+    }
+    assert!(!folder.join(".git").exists());
+}
