@@ -2667,6 +2667,19 @@ fn desktop_does_not_offer_phone_pairing(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn standalone_theme_search_finds_bundled_names(cx: &mut TestAppContext) {
+    let mut scene = Scene::three(cx);
+    for (query, button) in [
+        ("Atom", "theme-atom"),
+        ("Win98", "theme-win98"),
+        ("Stillglass", "theme-glass"),
+    ] {
+        reading::option(&mut scene, query, button);
+        scene.frame(240);
+    }
+}
+
+#[gpui::test]
 fn standalone_theme_switch_keeps_the_composer_and_keys(cx: &mut TestAppContext) {
     let mut scene = Scene::three(cx);
     scene.write("keep the draft");

@@ -657,6 +657,15 @@ impl Tune {
             .into_any_element()
     }
 
+    const BUNDLED_THEMES: [(&'static str, &'static str, crate::launch::WindowTheme); 3] = {
+        use crate::launch::WindowTheme::*;
+        [
+            ("theme-glass", "Stillglass", Stillglass),
+            ("theme-atom", "Atom One Dark", AtomOneDark),
+            ("theme-win98", "Win98", Win98),
+        ]
+    };
+
     fn themes(&self, look: Look, cx: &mut Context<Self>) -> AnyElement {
         use crate::launch::WindowTheme::*;
         let now = self.model.read(cx).desk.kept.window_theme;
@@ -665,11 +674,7 @@ impl Tune {
             ("theme-light", tr::LIGHT_THEME.get(), Light),
             ("theme-dark", tr::DARK_THEME.get(), Dark),
         ];
-        let bundled = [
-            ("theme-glass", "Stillglass", Stillglass),
-            ("theme-atom", "Atom One Dark", AtomOneDark),
-            ("theme-win98", "Win98", Win98),
-        ];
+        let bundled = Self::BUNDLED_THEMES;
         div()
             .flex()
             .flex_none()
@@ -917,7 +922,7 @@ impl Render for Tune {
                                     tr::DARK_THEME,
                                     tr::SYSTEM,
                                 ],
-                                &["Stillglass"],
+                                &Self::BUNDLED_THEMES.map(|(_, name, _)| name),
                             ),
                         |d| d.child(self.themes(look, cx)),
                     )
