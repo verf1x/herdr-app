@@ -120,14 +120,14 @@ impl Home {
         let own = self.0.join("run").join(name);
         let fits = own.as_os_str().as_encoded_bytes().len() <= NAME;
         #[cfg(windows)]
-        let app = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .filter(|root| root.is_absolute());
-        // Winsock can reject AF_UNIX on a secondary volume (WSAEINVAL).
-        // Keep the journal there, but use the existing per-profile socket
-        // directory on the local app data drive.
+        let system = std::env::var_os("SystemDrive")
+            .or_else(|| std::env::var_os("SystemRoot"))
+            .map(PathBuf::from);
         #[cfg(windows)]
-        let fits = fits && app.as_deref().is_none_or(|root| same_drive(root, &self.0));
+        let fits = fits
+            && system
+                .as_deref()
+                .is_none_or(|root| same_drive(root, &self.0));
         if fits {
             private(&self.0.join("run"))?;
             return Ok(own);
@@ -144,17 +144,35 @@ impl Home {
         #[cfg(windows)]
         let short = {
             let dir = format!(".hn-{:016x}", hash.finish());
-            [app, std::env::home_dir()]
-                .into_iter()
-                .flatten()
-                .filter(|root| root.is_absolute())
-                .map(|root| root.join(&dir))
-                .find(|root| root.join(name).as_os_str().as_encoded_bytes().len() <= NAME)
-                .context("No short local folder for chat sockets")?
+            let app = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+            let candidates = [
+                Some(self.0.join("run")),
+                app.map(|p| p.join(&dir)),
+                std::env::home_dir().map(|p| p.join(&dir)),
+            ];
+            socket_folder(candidates, name, system.as_deref())?
         };
         private(&short)?;
         Ok(short.join(name))
     }
+}
+
+// Winsock can reject AF_UNIX on secondary volumes (WSAEINVAL).
+// Prefer a private directory on the system drive, keeping the data in place.
+// LOCALAPPDATA itself can be relocated to another drive.
+#[cfg(windows)]
+fn socket_folder(
+    candidates: [Option<PathBuf>; 3],
+    name: &str,
+    system: Option<&Path>,
+) -> Result<PathBuf> {
+    candidates
+        .into_iter()
+        .flatten()
+        .filter(|root| root.is_absolute())
+        .filter(|root| root.join(name).as_os_str().as_encoded_bytes().len() <= NAME)
+        .min_by_key(|root| system.is_some_and(|s| !same_drive(s, root)))
+        .context("No short local folder for chat sockets")
 }
 
 #[cfg(windows)]
@@ -220,6 +238,21 @@ mod tests {
         assert!(same_drive(local, Path::new(r"\\?\c:\Data\desk")));
         assert!(!same_drive(local, Path::new(r"\\?\D:\Data\desk")));
         assert!(!same_drive(local, Path::new(r"\\server\share\desk")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn relocated_app_data_does_not_move_sockets_off_the_system_drive() {
+        let local = PathBuf::from(r"C:\Users\test\.hn-id");
+        let other = PathBuf::from(r"D:\Apps\.hn-id");
+        let system = Some(Path::new("C:"));
+        for options in [
+            [Some(local.clone()), Some(other.clone()), None],
+            [Some(other.clone()), Some(local.clone()), None],
+            [Some(other.clone()), None, Some(local.clone())],
+        ] {
+            assert_eq!(socket_folder(options, "engine", system).unwrap(), local);
+        }
     }
 
     #[cfg(windows)]
