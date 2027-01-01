@@ -10460,8 +10460,7 @@ impl<'js> FromJs<'js> for Arguments {
     }
 }
 
-const MAX_COMPONENT_ARGUMENT_DEPTH: usize = 32;
-const MAX_COMPONENT_ARGUMENT_NODES: usize = 10_000;
+use crate::component_registry::{MAX_COMPONENT_ARGUMENT_DEPTH, MAX_COMPONENT_ARGUMENT_NODES};
 
 #[derive(Default)]
 struct ComponentArgumentBudget {

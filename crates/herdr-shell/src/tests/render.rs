@@ -947,6 +947,11 @@ fn registered_argument_conversion_has_recursive_depth_and_aggregate_budgets(
 
     for (name, body, expected) in [
         (
+            "cycle.js",
+            "const value = []; value.push(value); return new BudgetBox(value);",
+            "nested too deeply",
+        ),
+        (
             "deep.js",
             "let value = 'x'; for (let i = 0; i < 40; i++) value = [value]; return new BudgetBox(value);",
             "nested too deeply",
