@@ -152,6 +152,24 @@ jobs:
             --config 'profile.dev.package."*".opt-level=0' \
             --config 'profile.dev.package.herdr-shell.opt-level=0' \
             "${only[@]}" "${threads[@]}"
+      - name: Test desktop window and engine on Linux
+        if: runner.os == 'Linux'
+        run: |
+          export HERDR_NATIVE_HOME="$RUNNER_TEMP/desktop-engine"
+          export HERDR_APP_HOME="$RUNNER_TEMP/desktop-app"
+          flags=(--locked --config 'profile.dev.package."*".opt-level=0')
+          cargo build "${flags[@]}" -p engine --bin herdr-native-engine --example stand-in
+          cargo test "${flags[@]}" -p desk -p engine -p agents -p talk -p client -p refresh --lib -- --test-threads 4
+          cargo test "${flags[@]}" -p desk --test window -- --test-threads 3
+      - name: Check Windows desktop builds and tab behavior
+        if: runner.os == 'Windows'
+        run: |
+          export HERDR_NATIVE_HOME="$RUNNER_TEMP/desktop-engine"
+          export HERDR_APP_HOME="$RUNNER_TEMP/desktop-app"
+          flags=(--locked --config 'profile.dev.package."*".opt-level=0')
+          cargo build "${flags[@]}" -p engine -p desk -p refresh --bins
+          cargo test "${flags[@]}" -p desk --lib -- shell::thread_tabs files::manage
+          cargo test "${flags[@]}" -p desk --test window -- pair:: share::new_chats_wait
       - name: Test Windows installer and uninstaller
         if: runner.os == 'Windows'
         shell: powershell

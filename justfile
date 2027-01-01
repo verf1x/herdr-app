@@ -50,6 +50,15 @@ pre-release: test docs-check
 build:
     cargo build --locked
 
+build-desktop:
+    cargo build --locked -p desk -p engine -p refresh --bins
+
+[linux]
+check-desktop: build-desktop
+    cargo build --locked -p engine --example stand-in
+    cargo test --locked -p agents -p engine -p client -p talk -p refresh -p desk --lib
+    cargo test --locked -p desk --test window -- --test-threads 3
+
 # Vendored gpui-base unit tests (Linux only; CI runs this on Linux alongside herdr-shell).
 [linux]
 test-base *args:
