@@ -3,6 +3,7 @@
 mod opening;
 mod pair;
 pub(crate) mod popout;
+mod thread_tabs;
 
 use crate::changes::ChangesView;
 use crate::composer::{Composer, heading};
@@ -225,6 +226,7 @@ pub struct Shell {
     pub console_key: Option<ConsoleHandler>,
     pub console: Option<gpui::AnyView>,
     pub begin_frame: Option<fn()>,
+    thread_tabs: thread_tabs::Tabs,
     pub(crate) tabs: crate::guest::Tabs,
     pub model: Entity<Model>,
     side: Entity<Side>,
@@ -417,6 +419,7 @@ impl Shell {
             console: None,
             console_key: None,
             begin_frame: None,
+            thread_tabs: Default::default(),
             tabs: Default::default(),
             model,
             side,
@@ -1397,6 +1400,7 @@ impl Render for Shell {
         }
         self.fit_list(window, cx);
         let look = Look::of(cx);
+        let thread_tabs = self.thread_strip(look, cx);
         let model = self.model.read(cx);
         let show_list = !model.desk.list_hidden();
         let show_panel = model.desk.kept.panel.tab.is_some();
@@ -1782,6 +1786,7 @@ impl Render for Shell {
                     .flex()
                     .flex_col()
                     .child(self.top(window, look, cx))
+                    .children(thread_tabs)
                     .child(
                         div()
                             .flex_1()
