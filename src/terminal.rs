@@ -4825,6 +4825,44 @@ mod tests {
         assert!(cache.resolved.is_none());
     }
 
+    #[cfg(windows)]
+    #[gpui::test]
+    fn windows_page_wheel_scrolls_history_then_typing_reaches_the_core(cx: &mut gpui::TestAppContext) {
+        use super::*;
+
+        cx.update(gpui_base::init);
+        let (core, input) = crate::hc::recording_input(7);
+        let (terminal, cx) = cx.add_window_view(|_, cx| TerminalView::attach(core, "t1".into(), (40, 20), cx));
+        cx.run_until_parked();
+        let rows = terminal.update_in(cx, |terminal, window, cx| {
+            terminal.focus.focus(window, cx);
+            let mut grid = terminal.grid.borrow_mut();
+            grid.channel = Some(7);
+            let rows = grid.vt.rows;
+            grid.vt.write(&b"history\r\n".repeat(usize::from(rows) * 4));
+            u64::from(rows)
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        // GPUI reports WHEEL_PAGESCROLL as UINT_MAX lines per notch.
+        for (direction, expected) in [(1., rows), (-1., 0), (1., rows)] {
+            cx.simulate_event(ScrollEvent {
+                position: point(px(27.), px(27.)),
+                delta: ScrollDelta::Lines(point(0., direction * u32::MAX as f32)),
+                touch_phase: TouchPhase::Moved,
+                ..Default::default()
+            });
+            cx.run_until_parked();
+            assert_eq!(terminal.read_with(cx, |t, _| t.scroll_metrics().unwrap().from_bottom), expected);
+        }
+        assert!(input().is_empty());
+        cx.simulate_keystrokes("x");
+        cx.run_until_parked();
+        assert_eq!(input(), b"x");
+        assert_eq!(terminal.read_with(cx, |t, _| t.scroll_metrics().unwrap().from_bottom), 0);
+    }
+
     #[gpui::test]
     fn terminal_pointer_input_prioritizes_wheel_and_button_responses(cx: &mut gpui::TestAppContext) {
         use super::*;

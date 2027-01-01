@@ -662,6 +662,17 @@ pub fn offline() -> Arc<Core> {
     test_core(true).0
 }
 
+#[cfg(all(test, windows))]
+pub(crate) fn recording_input(channel: u32) -> (Arc<Core>, impl Fn() -> Vec<u8>) {
+    let (core, frames) = test_core(true);
+    (core, move || {
+        frames.try_iter().filter_map(|frame| read_frame(&mut frame.as_slice()))
+            .filter(|(ch, kind, _)| *ch == channel && *kind == DATA)
+            .flat_map(|(_, _, bytes)| bytes)
+            .collect()
+    })
+}
+
 #[cfg(test)]
 fn test_core(closed: bool) -> (Arc<Core>, mpsc::Receiver<Vec<u8>>) {
     let (writer, frames) = mpsc::channel();
