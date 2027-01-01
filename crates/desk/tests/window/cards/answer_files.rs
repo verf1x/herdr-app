@@ -310,3 +310,37 @@ fn a_pasted_picture_is_private_until_submitted_and_dropped_on_removal(cx: &mut T
     update(&mut scene, Head::default());
     assert_eq!(std::fs::read(path).unwrap(), bytes);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn wsl_answers_accept_only_the_current_distribution() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .env("HOME", dir.path())
+        .env("HERDR_APP_HOME", dir.path().join("app"))
+        .env("HERDR_NATIVE_HOME", dir.path().join("engine"))
+        .env("HC_SESSION", "test-wsl-answer")
+        .env("WSL_DISTRO_NAME", "Shop")
+        .args(["--exact", "cards::answer_files::wsl_answer", "--ignored"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+        "{output:?}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[gpui::test]
+#[ignore = "the parent test supplies a private WSL distribution"]
+fn wsl_answer(cx: &mut TestAppContext) {
+    let mut scene = Scene::with(cx, blocked(vec![custom(&["first"])]));
+    paths(&mut scene, &[r"\\wsl.localhost\Other\w\wrong.txt"]);
+    assert!(!scene.sees("answer-file-0"));
+    paths(&mut scene, &[r"\\wsl.localhost\Shop\w\shop\first file.png"]);
+    assert!(scene.sees("answer-file-0"));
+    scene.write("look here");
+    look_at_the_card();
+    scene.press("next");
+    assert_eq!(replies(&mut scene)[0].paths(), [FIRST]);
+}

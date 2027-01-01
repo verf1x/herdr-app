@@ -41,11 +41,7 @@ fn input(
 }
 
 fn target(rename: &Rename, cx: &App) -> Option<Target> {
-    if rename.console
-        || rename.past.is_some()
-        || client::wsl::current().is_some()
-        || crate::launch::in_wsl()
-    {
+    if rename.console || rename.past.is_some() || client::wsl::current().is_some() {
         return None;
     }
     let m = rename.model.read(cx);

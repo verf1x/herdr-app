@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 use talk::answer_files::{MAX, Target, WithFiles};
 
 pub(super) fn target(row: &wire::Row, ask: &Ask) -> Option<Target> {
-    if client::wsl::current().is_some() || crate::launch::in_wsl() {
+    // A Linux window in WSL has a local engine. A Windows window
+    // targeting an agent in a different filesystem still cannot attach.
+    if client::wsl::current().is_some() {
         return None;
     }
     Target::new(row, ask)
@@ -285,6 +287,12 @@ impl Composer {
         });
         cx.spawn_in(window, async move |c, cx| {
             let result = match paths.await {
+                Ok(Ok(Some(paths))) if crate::launch::in_wsl() => paths
+                    .into_iter()
+                    .map(|path| Composer::attachment_name(&path).map(PathBuf::from))
+                    .collect::<Option<Vec<_>>>()
+                    .map(|paths| (paths, None))
+                    .ok_or_else(|| tr::COULD_NOT_CHOOSE_FILES.get().to_owned()),
                 Ok(Ok(Some(paths))) => Ok((paths, None)),
                 Ok(Ok(None)) | Err(_) => Ok((Vec::new(), None)),
                 Ok(Err(_)) => Err(tr::COULD_NOT_CHOOSE_FILES.get().into()),

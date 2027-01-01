@@ -14,6 +14,9 @@ file requests in Herdr” to ignore requests from panels. Choose an external
 editor separately. Opening the editor still requires a file action.
 When no CLI is installed, the standalone model picker offers installation
 commands to copy. It does not execute them.
+A Linux window running inside WSL can attach local files to an answer
+and request title suggestions. A Windows window using a separate WSL
+agent still keeps these actions unavailable.
 The classic window commands below target `herdr-app`.
 
 If `AGENTS.local.md` is in this folder, read it too: the person's own notes
