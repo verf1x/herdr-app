@@ -43,7 +43,12 @@ impl Home {
         let state = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from);
         let user = || std::env::home_dir().map(|h| h.join(".local/state"));
         let state = state.filter(|p| p.is_absolute()).or_else(user);
-        Self::at(state.context("no home folder")?.join("herdr-app").join("desktop"))
+        Self::at(
+            state
+                .context("no home folder")?
+                .join("herdr-app")
+                .join("desktop"),
+        )
     }
 
     pub fn at(folder: PathBuf) -> Result<Self> {
@@ -113,7 +118,17 @@ impl Home {
             bail!("invalid socket name");
         }
         let own = self.0.join("run").join(name);
-        if own.as_os_str().as_encoded_bytes().len() <= NAME {
+        let fits = own.as_os_str().as_encoded_bytes().len() <= NAME;
+        #[cfg(windows)]
+        let app = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .filter(|root| root.is_absolute());
+        // Winsock can reject AF_UNIX on a secondary volume (WSAEINVAL).
+        // Keep the journal there, but use the existing per-profile socket
+        // directory on the local app data drive.
+        #[cfg(windows)]
+        let fits = fits && app.as_deref().is_none_or(|root| same_drive(root, &self.0));
+        if fits {
             private(&self.0.join("run"))?;
             return Ok(own);
         }
@@ -129,7 +144,6 @@ impl Home {
         #[cfg(windows)]
         let short = {
             let dir = format!(".hn-{:016x}", hash.finish());
-            let app = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
             [app, std::env::home_dir()]
                 .into_iter()
                 .flatten()
@@ -141,6 +155,21 @@ impl Home {
         private(&short)?;
         Ok(short.join(name))
     }
+}
+
+#[cfg(windows)]
+fn same_drive(a: &Path, b: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let drive = |path: &Path| match path.components().next() {
+        Some(Component::Prefix(p)) => match p.kind() {
+            Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
+                Some(letter.to_ascii_uppercase())
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    drive(a) == drive(b)
 }
 
 /// A folder nobody else can look into.
@@ -181,6 +210,36 @@ mod tests {
         drop(writer);
         let _next = Writer::take(home.open_lock()?)?;
         drop(duplicate);
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn canonical_profiles_keep_their_drive_identity() {
+        let local = Path::new(r"C:\Users\test\AppData\Local");
+        assert!(same_drive(local, Path::new(r"\\?\c:\Data\desk")));
+        assert!(!same_drive(local, Path::new(r"\\?\D:\Data\desk")));
+        assert!(!same_drive(local, Path::new(r"\\server\share\desk")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn short_home_can_listen_on_engine_and_host_sockets() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let home = Home::at(root.path().join("desk"))?;
+        let addresses = [home.engine()?, home.host("example")?];
+        for address in &addresses {
+            let listener = crate::local::Listener::bind(address)?;
+            let _sender = crate::local::Stream::connect(address)?;
+            let _receiver = listener.accept()?;
+            drop(listener);
+            std::fs::remove_file(address)?;
+        }
+        for address in addresses {
+            if let Some(dir) = address.parent().filter(|dir| !dir.starts_with(home.path())) {
+                let _ = std::fs::remove_dir(dir);
+            }
+        }
         Ok(())
     }
 
