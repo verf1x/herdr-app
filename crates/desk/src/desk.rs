@@ -232,6 +232,8 @@ pub struct Kept {
     pub render_math: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub(crate) disable_web_preview: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) ignore_panel_files: bool,
     #[serde(skip_serializing_if = "crate::menu::links::editor::Editor::system")]
     pub(crate) editor: crate::menu::links::editor::Editor,
     /// Style Markdown in place without replacing its source characters.

@@ -437,7 +437,7 @@ impl Model {
                     }
                 }
             }
-            "file" => {
+            "file" if !self.desk.kept.ignore_panel_files => {
                 if let Some(path) = row["path"].as_str().filter(|s| !s.is_empty()) {
                     self.open_file(path, None, None, cx);
                 }

@@ -9,7 +9,9 @@ profile for tests. In the standalone preview, Settings > Window theme
 offers System, Light, Dark, Stillglass, Atom One Dark and Win98. The choice is saved in
 `window.json` and applies to detached chats too. Turn off
 “Preview local HTML pages in the app” in Settings to read HTML as source.
-External browsers and video playback remain available.
+External browsers and video playback remain available. Turn off “Open panel
+file requests in Herdr” to ignore requests from panels. Choose an external
+editor separately. Opening the editor still requires a file action.
 When no CLI is installed, the standalone model picker offers installation
 commands to copy. It does not execute them.
 The classic window commands below target `herdr-app`.

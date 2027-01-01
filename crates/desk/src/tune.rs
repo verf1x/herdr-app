@@ -18,6 +18,11 @@ const WIDTH: f32 = 336.;
 /// Percents, for one press.
 const STEP: u32 = 5;
 
+const PANEL_FILES: tr::Text = tr::Text {
+    en: "Open panel file requests in Herdr",
+    ru: "Открывать файлы по запросу панелей в Herdr",
+};
+
 const WEB_PREVIEW: tr::Text = tr::Text {
     en: "Preview local HTML pages in the app",
     ru: "Предпросмотр локальных HTML-страниц в приложении",
@@ -330,6 +335,7 @@ impl Tune {
                         }
                         "settings-tree" => m.change_panel(|p| p.tree = !p.tree, cx),
                         "settings-long-answers" => m.toggle_long_answers(cx),
+                        "settings-panel-files" => m.toggle_panel_files(cx),
                         "settings-web-preview" => m.toggle_web_preview(cx),
                         "settings-math" => m.toggle_math(cx),
                         "settings-markdown-drafts" => {
@@ -530,6 +536,13 @@ impl Tune {
                     )))
                 },
             )
+            .when(filter.has(&[PANEL_FILES]), |d| {
+                d.child(check((
+                    "settings-panel-files",
+                    PANEL_FILES.get(),
+                    !self.model.read(cx).desk.kept.ignore_panel_files,
+                )))
+            })
             .when(filter.has(&[WEB_PREVIEW]), |d| {
                 d.child(check((
                     "settings-web-preview",

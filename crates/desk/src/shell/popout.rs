@@ -102,6 +102,7 @@ impl WindowDraft {
             folder: row.folder.clone(),
             language: saved.language.clone(),
             disable_web_preview: saved.disable_web_preview,
+            ignore_panel_files: saved.ignore_panel_files,
             window_theme: saved.window_theme,
             list_hidden: true,
             send_with_modifier: saved.send_with_modifier,
@@ -430,37 +431,36 @@ fn focus(main: WindowHandle<Shell>, page: Page, cx: &mut App) {
 }
 
 impl Model {
+    // The main profile is the only writer. A detached chat gets a copy
+    // of these preferences, but never saves its layout over the main one.
+    fn change_preference(&mut self, update: impl Fn(&mut Kept) + Copy, cx: &mut Context<Self>) {
+        if let Some(owner) = &self.windows.owner
+            && owner
+                .model
+                .update(cx, |main, cx| main.change_preference(update, cx))
+                .is_ok()
+        {
+            return;
+        }
+        update(&mut self.desk.kept);
+        self.save(cx);
+        cx.notify();
+    }
+
     pub(crate) fn choose_window_theme(
         &mut self,
         theme: crate::launch::WindowTheme,
         cx: &mut Context<Self>,
     ) {
-        if let Some(owner) = &self.windows.owner
-            && owner
-                .model
-                .update(cx, |main, cx| main.choose_window_theme(theme, cx))
-                .is_ok()
-        {
-            return;
-        }
-        self.desk.kept.window_theme = theme;
-        self.save(cx);
-        cx.notify();
+        self.change_preference(|k| k.window_theme = theme, cx);
     }
 
     pub(crate) fn toggle_web_preview(&mut self, cx: &mut Context<Self>) {
-        if let Some(owner) = &self.windows.owner {
-            if owner
-                .model
-                .update(cx, |main, cx| main.toggle_web_preview(cx))
-                .is_ok()
-            {
-                return;
-            }
-        }
-        self.desk.kept.disable_web_preview = !self.desk.kept.disable_web_preview;
-        self.save(cx);
-        cx.notify();
+        self.change_preference(|k| k.disable_web_preview = !k.disable_web_preview, cx);
+    }
+
+    pub(crate) fn toggle_panel_files(&mut self, cx: &mut Context<Self>) {
+        self.change_preference(|k| k.ignore_panel_files = !k.ignore_panel_files, cx);
     }
 
     pub(crate) fn save_window_draft(&mut self, cx: &mut Context<Self>) {
@@ -639,6 +639,11 @@ fn open(
             let theme = main.read(cx).desk.kept.window_theme;
             if child.desk.kept.window_theme != theme {
                 child.desk.kept.window_theme = theme;
+                cx.notify();
+            }
+            let ignore = main.read(cx).desk.kept.ignore_panel_files;
+            if child.desk.kept.ignore_panel_files != ignore {
+                child.desk.kept.ignore_panel_files = ignore;
                 cx.notify();
             }
             let disabled = main.read(cx).desk.kept.disable_web_preview;

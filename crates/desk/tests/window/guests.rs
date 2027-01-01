@@ -476,3 +476,20 @@ fn the_splitter_remembers_the_tree_code_terminal_and_each_installed_tab(cx: &mut
     scene.press("guest-terminal");
     assert_eq!(scene.desk(|d| d.kept.panel.tab), None);
 }
+
+#[gpui::test]
+fn disabling_panel_file_requests_does_not_launch_an_external_program(cx: &mut TestAppContext) {
+    let mut scene = Scene::with(cx, Head::default());
+    let mut last = 0;
+    let message = |at| json!({"at":at, "what":"file", "row":{"path":"src/cart.rs"}});
+    super::reading::option(&mut scene, "panel file", "settings-panel-files");
+    let now = feed::now();
+    request(&mut scene, &mut last, message(now));
+    assert_eq!(scene.desk(|d| d.kept.panel.tab), None);
+    assert!(scene.cx.opened_url().is_none());
+    super::reading::option(&mut scene, "panel file", "settings-panel-files");
+    request(&mut scene, &mut last, message(now));
+    assert_eq!(scene.desk(|d| d.kept.panel.tab), None);
+    request(&mut scene, &mut last, message(now + 1));
+    assert_eq!(scene.desk(|d| d.kept.panel.tab), Some(Tab::Files));
+}
