@@ -559,3 +559,50 @@ fn a_long_unicode_answer_has_a_link_to_the_last_uncut_turn() {
     let full = run(&rig, CHAT, &["read", &id, "--answer"]).unwrap();
     assert!(full.contains("last word"));
 }
+
+#[test]
+fn returning_to_the_original_agent_then_visiting_a_child_keeps_one_report() {
+    let rig = Rig::new("switch-report", USUAL);
+    let mut view = idle(&rig);
+    let original = view.now().row().session.clone().unwrap();
+    for (agent, text) in [("codex", "review"), ("claude", "resume")] {
+        assert_eq!(
+            view.ask(Request::Pass {
+                chat: CHAT.into(),
+                message: Message {
+                    id: text.into(),
+                    text: text.into(),
+                    ..Default::default()
+                },
+                next: NextAgent {
+                    agent: agent.into(),
+                    ..Default::default()
+                },
+            }),
+            None
+        );
+        view.answered_by(text, agent);
+    }
+    assert_eq!(view.now().row().session.as_ref(), Some(&original));
+
+    let child = task(&rig, "ask");
+    view.till("child waiting for approval", |s| {
+        s.rows
+            .iter()
+            .any(|r| r.chat == child && r.status == Status::Blocked)
+    });
+    view.turn_to(&child);
+    view.till("child question", |s| s.head.asks.len() == 1);
+    view.answer(Answer::Allow);
+    view.answered("ask");
+    view.turn_to(CHAT);
+    let done = view.till("parent handled report", |s| {
+        !replies(s).is_empty() && s.head.status == Status::Idle
+    });
+    assert_eq!(done.row().session.as_ref(), Some(&original));
+    assert_eq!(replies(&done).len(), 1);
+    let report = talk::kit::Letter::parse(&replies(&done)[0].text).unwrap();
+    assert_eq!(report.chat, child.as_str());
+    assert!(!report.broken);
+    assert!(report.text.contains("Done: ask"));
+}

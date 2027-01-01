@@ -1099,7 +1099,17 @@ fn terminal_resume_survives_restart_and_merges_only_new_turns() {
     });
     assert_eq!(seen.texts(), ["Done: first", "Terminal reply"]);
     view.send("final", "continue", false);
-    view.answered("continue");
+    let done = view.answered("continue");
+    assert_eq!(
+        done.texts(),
+        ["Done: first", "Terminal reply", "Done: continue"]
+    );
+    assert_eq!(done.row().session.as_deref(), Some("shop"));
+    let mut other = rig.view();
+    other.watch();
+    let reopened = other.answered("continue");
+    assert_eq!(reopened.items, done.items);
+    assert!(reopened.row().live.is_none());
 }
 
 #[test]
