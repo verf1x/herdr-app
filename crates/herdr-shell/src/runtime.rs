@@ -587,7 +587,13 @@ fn relative_error_paths(message: &str) -> String {
         return message.to_owned();
     };
     let root = current_dir.to_string_lossy();
-    message.replace(&format!("{root}/"), "")
+    let message = message.replace(&format!("{root}/"), "");
+    if cfg!(windows) {
+        // Native paths use backslashes, while module diagnostics may use '/'.
+        message.replace(&format!("{root}\\"), "")
+    } else {
+        message
+    }
 }
 
 fn system_monospace_font() -> &'static str {
