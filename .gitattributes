@@ -1,2 +1,3 @@
 scripts/install-native text eol=lf
 scripts/desktop-offline text eol=lf
+scripts/kit-reference.sh text eol=lf
