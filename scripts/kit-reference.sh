@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run only trusted local builds. Arguments: APP CORE KITD KIT_MOD or DESK ENGINE.
+# Run only trusted local builds. Arguments: APP CORE KITD KIT_MOD, APP ENGINE CORE or DESK ENGINE.
 set -euo pipefail
 out=$(mktemp -d /var/tmp/desktop-reference.XXXXXXXX)
 echo "$out"
@@ -15,12 +15,19 @@ case $# in
         cp "$3" "$bin/herdr-kitd"
         cp -r "$4" "$out/kit"
         ;;
+    3)
+        mode=integrated
+        cp "$1" "$bin/herdr-app"
+        cp "$2" "$bin/herdr-native-engine"
+        ln -s "$(realpath "$3")" "$bin/herdr-core"
+        ln -s herdr-core "$bin/hc"
+        ;;
     2)
         mode=desk
         cp "$1" "$bin/herdr-native"
         cp "$2" "$bin/herdr-native-engine"
         ;;
-    *) echo "Expected APP CORE KITD KIT_MOD or DESK ENGINE" >&2; exit 2 ;;
+    *) echo "Expected APP CORE KITD KIT_MOD, APP ENGINE CORE or DESK ENGINE" >&2; exit 2 ;;
 esac
 cd "$out"
 # Exiting PID 1 tears down the entire private process tree, including daemons.
@@ -38,13 +45,16 @@ export DISPLAY=:$(cat display)
 mkdir -p "$HERDR_APP_HOME"
 if [[ $MODE == kit ]]; then
     echo '{"frame.welcomed":true}' >"$HERDR_APP_HOME/shared.json"
+    echo '{"interface":"classic"}' >"$HERDR_APP_HOME/settings.json"
     herdr-app >app.log 2>&1 &
     pid=$!
     for i in {1..100}; do herdr-app status >status.json 2>/dev/null && break; sleep .2; done
     herdr-kitd setup "$HOME/kit"
     herdr-app do layout.switch --name kit
 else
-    herdr-native >app.log 2>&1 &
+    program=herdr-native
+    if [[ $MODE == integrated ]]; then program=herdr-app; fi
+    "$program" >app.log 2>&1 &
     pid=$!
     for i in {1..200}; do grep -q 'native engine connected' app.log && break; sleep .1; done
     grep -q 'native engine connected' app.log || { cat app.log; exit 1; }

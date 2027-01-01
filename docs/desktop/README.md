@@ -1,10 +1,21 @@
 # Реестр сценариев переноса
 
-## Как проверить отдельное окно
+## Как проверить оба режима
 
-`just build-desktop` собирает окно, движок и программу обновления без установки.
-В каталоге сборки окно пока называется `herdr-native`. Обычная команда
-`just build` собирает классическое приложение.
+`just build` собирает `herdr-app` и движок, `just build-desktop` добавляет
+программу обновления. По умолчанию открывается Kit. В настройках можно
+выбрать классику со следующего запуска. Ключи `--native` и `--classic`
+задают режим одного запуска. Когда открыты оба окна, укажите режим перед
+командой `status`. Моды Kit хранят настройки в `kit-shared.json`. При первом
+запуске исходные значения берутся из `shared.json`.
+
+На Linux проверьте переключение в изолированном Xvfb. Передайте путь к
+приложению, каталог с исполняемым файлом hc и новый каталог для снимков.
+
+```sh
+bash scripts/test-desktop-modes "$APP" "$HC_DIR" .evidence/modes
+bash scripts/test-native-terminal --desktop
+```
 
 На Linux выполните `just check-desktop` в отдельном тестовом окружении.
 Команда собирает тестовый процесс `stand-in` и проверяет окно, движок и
@@ -30,8 +41,8 @@ Xvfb с xvfb-run, ImageMagick, ps и драйвер Vulkan. Скрипт про�
 ## Что входит в реестр
 
 Реестр содержит 1562 исходных ID в 32 разделах и 29 проверок по
-[решению владельца в #4][decision]. Фактический результат у каждой строки
-`not-run` – приложение по этому реестру ещё не проверяли.
+[решению владельца в #4][decision]. В исходном реестре у всех строк стоит
+`not-run`. Результаты проверок по ревизиям собраны в [карте переноса](https://github.com/verf1x/herdr-app/issues/9) и дочерних задачах.
 
 - [Исходная матрица](parity-baseline.jsonl) хранит одну запись на строку.
   `source` ведёт к точной строке Herdr Native. `kitCode` и `kitTest`
@@ -83,6 +94,7 @@ Xvfb с xvfb-run, ImageMagick, ps и драйвер Vulkan. Скрипт про�
 
 ```sh
 bash scripts/kit-reference.sh "$APP" "$CORE" "$KITD" "$KIT_MOD"
+bash scripts/kit-reference.sh "$APP" "$ENGINE" "$CORE"
 bash scripts/kit-reference.sh "$DESK" "$ENGINE"
 bash scripts/desktop-warm "$SCRATCH"
 ```

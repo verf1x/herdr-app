@@ -3,7 +3,7 @@
 set -euo pipefail
 base=$(realpath "${1:?pass the scratch directory printed by kit-reference.sh}")
 [[ $base == /var/tmp/desktop-reference.* && -f $base/processes.txt && -O $base ]] || exit 2
-if [[ -f $base/kit.json ]]; then
+if [[ -f $base/kit.json || -f $base/integrated.png ]]; then
     program=herdr-app
 else
     program=herdr-native
@@ -50,7 +50,7 @@ with open("warm.log", "w") as log:
     delay = round(1000 * (time.monotonic() - start))
     time.sleep(5)
     assert proc.poll() is None
-    if program == "herdr-app":
+    if Path("kit.json").is_file():
         status = json.loads(subprocess.check_output([program, "status"]))
         assert status["layout"] == "kit" and not status["errors"] and not status["overlays"]
     else:
