@@ -1020,6 +1020,7 @@ What's about the user, never a look:
   The theme picker overrides any layout and stays on that layout.
 - `colors`: theme color overrides (`{"accent":"#ff8800"}`), with the same
   precedence as fonts.
+- `interface`: `"kit"` (default) or `"classic"`. Restart the app to switch.
 - `appearance`: `"light"` or `"dark"` always; absent, the system's. A layout
   with a light and a dark theme shows the matching one.
 - `updates`: `"auto"` (default) checks hourly, downloads and stages app updates,

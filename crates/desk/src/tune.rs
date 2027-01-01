@@ -18,6 +18,11 @@ const WIDTH: f32 = 336.;
 /// Percents, for one press.
 const STEP: u32 = 5;
 
+const CLASSIC_INTERFACE: tr::Text = tr::Text {
+    en: "Use the classic interface after restart",
+    ru: "Классический интерфейс после перезапуска",
+};
+
 const PANEL_FILES: tr::Text = tr::Text {
     en: "Open panel file requests in Herdr",
     ru: "Открывать файлы по запросу панелей в Herdr",
@@ -318,6 +323,13 @@ impl Tune {
                 )
                 .on_click(cx.listener(move |tune, _, _, cx| {
                     tune.model.update(cx, |m, cx| match id {
+                        "settings-interface" => {
+                            if let Some(on) = m.classic_interface {
+                                m.set_classic_interface(!on);
+                                cx.emit(crate::Happened::ClassicInterface(!on));
+                                cx.notify();
+                            }
+                        }
                         "settings-undo-send" => {
                             m.desk.kept.undo_send = !m.desk.kept.undo_send;
                             m.save(cx);
@@ -439,6 +451,12 @@ impl Tune {
                             .child(control("settings-larger", 1, "+".into())),
                     )
                 },
+            )
+            .when_some(
+                self.model.read(cx).classic_interface.filter(|_| {
+                    filter.matches(&[CLASSIC_INTERFACE], &["Kit", "Classic"])
+                }),
+                |d, on| d.child(check(("settings-interface", CLASSIC_INTERFACE.get(), on))),
             )
             .when(filter.matches(&[tr::SEND_KEY], &["Enter"]), |d| {
                 d.child(send_key)

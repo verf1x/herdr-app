@@ -141,6 +141,7 @@ pub enum Happened {
     Language,
     Themes,
     Fonts,
+    ClassicInterface(bool),
     Zoom(f32),
     Give(serde_json::Value),
     Given(serde_json::Value),
@@ -272,6 +273,7 @@ pub struct Model {
     pub(crate) opening_folder: bool,
     /// Embedded by the host that owns the installed font catalogue.
     pub font_options: Option<gpui::AnyView>,
+    pub(crate) classic_interface: Option<bool>,
     acknowledged: ThreadFolders,
     revisions: ListRevisions,
     /// The side terminal's current directory while its tab is on screen.
@@ -448,6 +450,12 @@ struct Tokens {
 impl EventEmitter<Happened> for Model {}
 
 impl Model {
+    pub fn set_classic_interface(&mut self, on: bool) {
+        self.classic_interface = Some(on);
+    }
+}
+
+impl Model {
     /// `ask` tells the engine; `file` is where the choices of the person stay.
     pub fn new(
         ask: impl Fn(Request) -> u64 + 'static,
@@ -493,6 +501,7 @@ impl Model {
             updates: Default::default(),
             terminal: false,
             opening_folder: false,
+            classic_interface: None,
             font_options: None,
             acknowledged: ThreadFolders::default(),
             revisions: ListRevisions::default(),

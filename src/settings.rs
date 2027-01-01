@@ -839,6 +839,29 @@ fn read_updates_setting(path: &std::path::Path) -> Option<UpdateMode> {
     }
 }
 
+// Read separately so unrelated settings writes preserve the next launch choice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Interface {
+    #[default]
+    Kit,
+    Classic,
+}
+
+pub fn load_interface() -> Interface {
+    raw_setting("interface").unwrap_or_default()
+}
+
+fn interface_text(previous: &str, choice: Interface) -> std::io::Result<String> {
+    let mut raw = validated_person_map(previous)?;
+    raw.insert("interface".into(), serde_json::to_value(choice)?);
+    Ok(serde_json::to_string_pretty(&raw)? + "\n")
+}
+
+pub fn remember_interface(choice: Interface) -> std::io::Result<()> {
+    edit_person_file(&path(), |previous| interface_text(previous.unwrap_or("{}"), choice).map(Some))
+}
+
 fn raw_setting<T: serde::de::DeserializeOwned>(key: &str) -> Option<T> {
     let text = std::fs::read_to_string(path()).ok()?;
     let raw: serde_json::Value = serde_json::from_str(&text).ok()?;
@@ -1144,6 +1167,21 @@ pub const DEFAULT_FONT: &str = "JetBrains Mono";
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn interface_changes_preserve_other_settings() {
+        use super::*;
+        assert_eq!(Interface::default(), Interface::Kit);
+        let before = r#"{"zoom":1.5,"plugin":{"enabled":true}}"#;
+        let text = interface_text(before, Interface::Classic).unwrap();
+        let raw: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(raw, serde_json::json!({"interface":"classic","zoom":1.5,"plugin":{"enabled":true}}));
+        let person = parse_person(&text).unwrap();
+        let saved = person_text(&person, &text).unwrap();
+        let raw: serde_json::Value = serde_json::from_str(&saved).unwrap();
+        assert_eq!(raw["interface"], "classic");
+        assert!(interface_text("{", Interface::Kit).is_err());
+    }
+
     #[test]
     fn terminal_ligatures_default_off_and_can_be_enabled() {
         use super::*;

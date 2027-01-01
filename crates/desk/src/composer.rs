@@ -215,6 +215,7 @@ impl Composer {
                 | Happened::Language
                 | Happened::Themes
                 | Happened::Fonts
+                | Happened::ClassicInterface(_)
                 | Happened::Zoom(_)
                 | Happened::Give(_)
                 | Happened::Given(_)
