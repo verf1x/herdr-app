@@ -32,7 +32,12 @@ fn reply_timeout(cmd: &Value) -> Duration {
 }
 
 fn socket() -> PathBuf {
-    mods::app_dir().join("herdr-app.sock")
+    let profile = mods::app_dir();
+    #[cfg(all(windows, feature = "native"))]
+    if let Ok(path) = desk::window_control(&profile) {
+        return path;
+    }
+    profile.join("herdr-app.sock")
 }
 
 /// Serves the socket for this window. A live socket means another window owns this home.

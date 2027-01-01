@@ -16,6 +16,11 @@ mod guest;
 mod hints;
 mod launch;
 pub use client::wsl::current as wsl;
+
+#[cfg(windows)]
+pub fn window_control(profile: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
+    client::Home::window_control(profile)
+}
 pub use guest::{AgentTerminal, Console, Guest, Launch, Mount, PanelKeys, Visit, guests};
 pub use launch::{Host, engine_path, launch};
 mod jot;
