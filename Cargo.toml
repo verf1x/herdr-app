@@ -53,7 +53,6 @@ harness = false
 [[test]]
 name = "native_clipboard"
 path = "tests/native_clipboard.rs"
-required-features = ["native"]
 harness = false
 
 [dev-dependencies]
