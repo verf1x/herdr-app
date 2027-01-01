@@ -1675,7 +1675,7 @@ impl Composer {
                 )
                 .child(icon("chevron-down", 11., look.dim))
         };
-        let line = line.flex_wrap().h_auto().min_h(px(30.));
+        let line = line.flex_wrap().h_auto().min_h(px(34.)).pt(px(6.));
         line.child(on_button(
             folder_button,
             "folder",
@@ -1910,7 +1910,13 @@ impl Render for Composer {
         // A short window must still fit a line of input, Send and the
         // project selector below the title bar.
         let short = window.viewport_size().height < px(180.);
-        let (above, below) = if short { (2., 2.) } else { (12., 8.) };
+        let (above, below) = if short {
+            (2., 2.)
+        } else if self.model.read(cx).desk.page == Page::New {
+            (13., 9.)
+        } else {
+            (12., 8.)
+        };
         let tall = if !short && self.model.read(cx).desk.page == Page::New {
             44.
         } else {

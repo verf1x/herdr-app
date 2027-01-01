@@ -2101,5 +2101,7 @@ fn fresh_thread_matches_kit_at_reference_size(cx: &mut TestAppContext) {
     let field = scene.cx.debug_bounds("field: lit").unwrap();
     assert_eq!(field.size.width, px(736.));
     assert_eq!(field.left(), px(352.));
+    assert_eq!(field.top(), px(323.));
+    assert_eq!(field.size.height, px(106.));
     assert!(scene.sees("fresh-bar-title"));
 }
