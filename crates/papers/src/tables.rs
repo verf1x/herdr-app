@@ -252,7 +252,7 @@ pub fn tar(path: &Path) -> Result<Table, Why> {
     if told.is_err() || total == 1 {
         if let Some((name, size)) = alone(path) {
             (table, total) = (list(), 2);
-            table.push([name, size.to_string()]);
+            table.push([name, size]);
         } else {
             told?;
         }
@@ -261,17 +261,46 @@ pub fn tar(path: &Path) -> Result<Table, Why> {
     Ok(table)
 }
 
-/// `shop.log.gz` is one file: its size is written at its end.
-fn alone(path: &Path) -> Option<(String, u32)> {
-    let is_gz = path.extension()?.eq_ignore_ascii_case("gz");
-    let mut file = File::open(path).ok().filter(|_| is_gz)?;
-    let mut mark = [0; 2];
+/// Single compressed files carry no member list. Only gzip gives us the
+/// original size in a fixed position, so leave the other size cells blank.
+fn alone(path: &Path) -> Option<(String, String)> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    let stem = Path::new(path.file_stem()?);
+    if stem
+        .extension()
+        .is_some_and(|s| s.eq_ignore_ascii_case("tar"))
+    {
+        return None;
+    }
+    let mut file = File::open(path).ok()?;
+    let mut mark = [0; 10];
     file.read_exact(&mut mark).ok()?;
-    let mut size = [0; 4];
-    file.seek(SeekFrom::End(-4)).ok()?;
-    file.read_exact(&mut size).ok()?;
-    let name = path.file_stem()?.to_string_lossy().into_owned();
-    (mark == [0x1f, 0x8b]).then(|| (name, u32::from_le_bytes(size)))
+    let size = match ext.as_str() {
+        "gz" if mark.starts_with(&[0x1f, 0x8b]) => {
+            let mut size = [0; 4];
+            file.seek(SeekFrom::End(-4)).ok()?;
+            file.read_exact(&mut size).ok()?;
+            u32::from_le_bytes(size).to_string()
+        }
+        "bz2" if matches!(&mark[..4], [b'B', b'Z', b'h', b'1'..=b'9']) => {
+            // A data block or the end marker of an empty stream.
+            if &mark[4..] != b"1AY&SY" && &mark[4..] != b"\x17rE8P\x90" {
+                return None;
+            }
+            String::new()
+        }
+        "xz" if mark.starts_with(b"\xfd7zXZ\0") => {
+            let mut end = [0; 2];
+            file.seek(SeekFrom::End(-2)).ok()?;
+            file.read_exact(&mut end).ok()?;
+            if &end != b"YZ" {
+                return None;
+            }
+            String::new()
+        }
+        _ => return None,
+    };
+    Some((stem.to_string_lossy().into_owned(), size))
 }
 
 // Databases
@@ -697,6 +726,24 @@ mod tests {
         assert_eq!(rows(&table), [["name", "size"], ["shop.log", "5"]]);
         let no = put(&root, "a.gz", "no archive at all");
         assert_eq!(tar(&no).err(), Some(Why::Damaged));
+    }
+
+    #[test]
+    fn standalone_bzip2_and_xz_files_list_the_original_name() {
+        use base64::prelude::{BASE64_STANDARD, Engine as _};
+
+        let root = tempdir().unwrap();
+        // The text "hello" compressed directly, without a tar container.
+        let bz2 = "QlpoOTFBWSZTWRkxZT0AAACBAAJEoAAhmmgzTQczi7kinChIDJiynoA=";
+        let xz = "/Td6WFoAAATm1rRGAgAhARYAAAB0L+WjAQAEaGVsbG8AAAAAsTe52+XaHpsAAR0FuC2Arx+2830BAAAAAARZWg==";
+        for (name, data) in [("report.log.bz2", bz2), ("report.log.xz", xz)] {
+            let path = put(&root, name, BASE64_STANDARD.decode(data).unwrap());
+            let table = tar(&path).unwrap();
+            assert_eq!(rows(&table), [["name", "size"], ["report.log", ""]]);
+            assert_eq!(table.total, Some(2));
+            let broken = put(&root, name, "not compressed");
+            assert_eq!(tar(&broken).err(), Some(Why::Damaged));
+        }
     }
 
     #[test]
