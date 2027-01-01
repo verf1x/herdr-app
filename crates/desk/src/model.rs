@@ -2305,13 +2305,14 @@ impl Model {
 
     fn show_past(&mut self, past: Past, terminal_opened: Option<Time>, cx: &mut Context<Self>) {
         if !past.session.is_empty()
-            && let Some(page) = self
+            && let Some(key) = self
                 .desk
                 .consoles
                 .iter()
                 .find(|r| r.agent == past.agent && r.session.as_deref() == Some(&past.session))
+                .map(|r| r.chat.clone())
         {
-            return self.go(Page::Terminal(page.chat.clone()), cx);
+            return self.visit_console(&key, cx);
         }
         if terminal_opened.is_none()
             && let Some(chat) = past.chat
@@ -2598,16 +2599,23 @@ impl Model {
         self.desk.consoles.push(console.0);
         self.desk.reset_badge();
         if show {
-            let path = crate::projects::of(self.desk.consoles.last().unwrap()).to_owned();
-            self.desk.kept.list.fold(&path, true);
-            if self.desk.kept.list.shape.one {
-                self.desk.kept.list.one = Some(path);
-            }
-            self.go(Page::Terminal(key), cx);
+            self.visit_console(&key, cx);
         } else {
             self.save(cx);
             cx.notify();
         }
+    }
+
+    pub(crate) fn visit_console(&mut self, key: &str, cx: &mut Context<Self>) {
+        let Some(row) = self.desk.consoles.iter().find(|row| row.chat == key) else {
+            return;
+        };
+        let path = crate::projects::of(row).to_owned();
+        self.desk.kept.list.fold(&path, true);
+        if self.desk.kept.list.shape.one {
+            self.desk.kept.list.one = Some(path);
+        }
+        self.go(Page::Terminal(key.into()), cx);
     }
 
     pub fn console_activity(

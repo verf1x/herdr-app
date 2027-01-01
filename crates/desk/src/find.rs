@@ -327,29 +327,37 @@ impl Find {
         let projects = projects.into_iter();
         let projects = projects.filter(|p| sought.in_any(&[&p.name]));
         let projects = projects.take(PROJECTS).map(Found::Project);
-        let threads = threads(model, &sought).into_iter().map(|past| {
-            let row = desk
+        let terminals: Vec<_> = desk
+            .consoles
+            .iter()
+            .filter(|_| !words.is_empty())
+            .filter_map(|row| {
+                let title = desk.console_title(row);
+                sought
+                    .in_any(&[&title, &row.folder])
+                    .then_some((row, title))
+            })
+            .collect();
+        let threads = threads(model, &sought).into_iter().filter_map(|past| {
+            let console = desk
                 .consoles
                 .iter()
-                .find(|r| r.agent == past.agent && r.session.as_deref() == Some(&past.session))
-                .or_else(|| past.chat.as_ref().and_then(|c| desk.row(c)));
+                .find(|r| r.agent == past.agent && r.session.as_deref() == Some(&past.session));
+            if let Some(row) = console
+                && terminals
+                    .iter()
+                    .any(|(terminal, _)| terminal.chat == row.chat)
+            {
+                return None;
+            }
+            let row = console.or_else(|| past.chat.as_ref().and_then(|c| desk.row(c)));
             let mark = match row {
                 Some(row) => mark(row),
                 None if past.live.as_ref().is_some_and(|live| live.busy) => Some(Mark::Works),
                 None => None,
             };
-            Found::Thread(past, mark)
+            Some(Found::Thread(past, mark))
         });
-        let terminals = desk
-            .consoles
-            .iter()
-            .filter(|row| !words.is_empty() && row.session.is_none())
-            .filter_map(|row| {
-                let title = desk.console_title(row);
-                sought
-                    .in_any(&[&title, &row.folder])
-                    .then(|| Found::Terminal(row.chat.clone(), title, row.folder.clone()))
-            });
         let panels = match &self.source {
             Source::Threads(shell) if !words.is_empty() => shell.upgrade(),
             _ => None,
@@ -364,7 +372,9 @@ impl Find {
         });
         projects
             .chain(panels)
-            .chain(terminals)
+            .chain(terminals.iter().map(|(row, title)| {
+                Found::Terminal(row.chat.clone(), title.clone(), row.folder.clone())
+            }))
             .chain(threads)
             .collect()
     }
@@ -422,7 +432,7 @@ impl Find {
             }
             Found::Terminal(id, _, _) => {
                 over::close(&self.model, window, cx);
-                self.model.update(cx, |model, cx| model.go(Page::Terminal(id), cx));
+                self.model.update(cx, |model, cx| model.visit_console(&id, cx));
             }
             Found::Thread(past, _) => {
                 over::close(&self.model, window, cx);
@@ -486,11 +496,17 @@ impl Find {
                 String::new(),
                 None,
             ),
-            Found::Terminal(_, title, folder) => (
+            Found::Terminal(id, title, folder) => (
                 icon("terminal", 14., look.dim).into_any_element(),
                 title.clone(),
                 folder.clone(),
-                None,
+                self.model
+                    .read(cx)
+                    .desk
+                    .consoles
+                    .iter()
+                    .find(|row| &row.chat == id)
+                    .and_then(mark),
             ),
             Found::Thread(past, mark) => {
                 let live = if past.chat.as_deref().is_some_and(talk::snapshot::is_view) {
@@ -564,12 +580,12 @@ impl Find {
                 cx.listener(move |find, event: &gpui::MouseDownEvent, window, cx| {
                     window.prevent_default();
                     cx.stop_propagation();
-                    let Some(Found::Thread(past, _)) =
-                        find.found(cx).into_iter().find(|r| r.matches(&other))
-                    else {
-                        return;
+                    let model = find.model.read(cx);
+                    let lines = match find.found(cx).into_iter().find(|r| r.matches(&other)) {
+                        Some(Found::Thread(past, _)) => actions_for(model, &past),
+                        Some(Found::Terminal(id, ..)) => crate::side::console_actions(model, &id),
+                        _ => return,
                     };
-                    let lines = actions_for(find.model.read(cx), &past);
                     if !lines.is_empty() {
                         crate::menu::open(
                             &find.model,

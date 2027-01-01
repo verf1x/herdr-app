@@ -728,3 +728,57 @@ fn search_opens_a_plain_terminal_by_its_name(cx: &mut TestAppContext) {
         Page::Terminal("shell-id".into())
     );
 }
+
+#[gpui::test]
+fn search_lists_a_named_agent_terminal_once_and_reveals_its_project(cx: &mut TestAppContext) {
+    let own = Row {
+        agent: "codex".into(),
+        session: Some("shop-session".into()),
+        ..row("a", 12, Status::Idle)
+    };
+    let mut scene = Scene::new(cx, None, vec![own]);
+    change(&mut scene, |model, cx| {
+        model.attach_console(
+            Console::new("one".into(), "/w/shop".into(), 90),
+            None,
+            false,
+            cx,
+        );
+        model
+            .desk
+            .kept
+            .console_names
+            .insert("one".into(), "build watcher".into());
+        model.desk.kept.list.shape.one = true;
+        model.desk.kept.list.one = Some("/w/other".into());
+    });
+    let ticket = identify(&mut scene, agent(11, Status::Idle));
+    reply(&mut scene, ticket, "shop-session");
+
+    scene.press("search");
+    scene.write("build watcher");
+    scene.pass(220);
+    scene.hear(found(
+        "build watcher",
+        vec![Past {
+            agent: "codex".into(),
+            session: "shop-session".into(),
+            folder: "/w/shop".into(),
+            project: "/w/shop".into(),
+            title: "build watcher".into(),
+            ..Past::default()
+        }],
+        false,
+    ));
+    assert!(scene.sees("found-0"));
+    assert!(!scene.sees("found-1"));
+    scene.press("found-0");
+    assert_eq!(
+        scene.desk(|desk| desk.page.clone()),
+        Page::Terminal("one".into())
+    );
+    assert_eq!(
+        scene.desk(|desk| desk.kept.list.one.clone()).as_deref(),
+        Some("/w/shop")
+    );
+}
