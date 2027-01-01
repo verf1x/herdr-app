@@ -79,7 +79,7 @@ fn pack(bin: &Path, out: &Path, tag: &str, probe: bool) -> anyhow::Result<()> {
 #[ignore = "requires locally built release binaries"]
 fn build_desktop_candidate() -> anyhow::Result<()> {
     let bin = std::env::var("DESKTOP_BIN")?;
-    let tag = std::env::var("GITHUB_REF_NAME")?;
+    let tag = std::env::var("DESKTOP_CANDIDATE_TAG")?;
     pack(
         Path::new(&bin),
         &Path::new(&bin).join("candidate"),
