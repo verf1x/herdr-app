@@ -1156,4 +1156,7 @@ fn preview_switch_keeps_html_as_text_until_enabled(cx: &mut TestAppContext) {
     assert!(pages.sees("live-page"));
     toggle(&mut pages);
     assert!(!pages.sees("live-page"));
+    assert!(pages.calls().iter().any(|call| call == "closed"));
+    toggle(&mut pages);
+    assert_eq!(pages.count(), 2);
 }

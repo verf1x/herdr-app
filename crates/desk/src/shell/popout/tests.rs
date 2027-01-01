@@ -220,6 +220,18 @@ fn separate_windows(look: Look, cx: &mut TestAppContext) {
     respond(&q, "c", cx);
     let mut second = VisualTestContext::from_window(c.into(), cx);
     write(&mut second, "draft for c");
+    let detached = b.update(cx, |s, _, _| s.model.clone()).unwrap();
+    let sibling = c.update(cx, |s, _, _| s.model.clone()).unwrap();
+    detached.update(cx, |m, cx| m.toggle_web_preview(cx));
+    cx.run_until_parked();
+    for model in [&parent, &detached, &sibling] {
+        assert!(model.read_with(cx, |m, _| m.desk.kept.disable_web_preview));
+    }
+    parent.update(cx, |m, cx| m.toggle_web_preview(cx));
+    cx.run_until_parked();
+    for model in [&detached, &sibling] {
+        assert!(!model.read_with(cx, |m, _| m.desk.kept.disable_web_preview));
+    }
     parent.update(cx, |m, _| {
         m.desk.kept.list.share = 0.7;
         m.desk.kept.place = Some([17., 21., 1100., 700.]);
@@ -670,4 +682,14 @@ fn comparing_different_checkouts_opens_a_second_window(cx: &mut TestAppContext) 
     );
     assert_eq!(peers.borrow().len(), 1);
     let _ = window(&parent, "b", cx);
+}
+
+#[test]
+fn detached_chat_respects_disabled_web_previews() {
+    let saved = Kept {
+        disable_web_preview: true,
+        ..Default::default()
+    };
+    let child = WindowDraft::initial(&saved, &Row::default(), None);
+    assert!(child.disable_web_preview);
 }

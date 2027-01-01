@@ -173,6 +173,26 @@ impl Previews {
         page
     }
 
+    // Hiding a tab only pauses media. Disabling HTML must also stop
+    // scripts and any pending browser launch, including cached pages.
+    pub fn close_pages(&self, cx: &mut App) {
+        let mut views = self.0.borrow_mut();
+        let Views { pages, shown } = &mut *views;
+        pages.retain(|page| {
+            if page.read(cx).film.is_some() {
+                return true;
+            }
+            if shown.as_ref() == Some(&page.downgrade()) {
+                *shown = None;
+            }
+            page.update(cx, |live, _| {
+                live.rests = None;
+                live.close();
+            });
+            false
+        });
+    }
+
     pub fn look_at(&self, shown: Option<WeakEntity<Live>>, window: &Window, cx: &mut App) {
         let mut views = self.0.borrow_mut();
         if views.shown == shown {

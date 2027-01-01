@@ -330,11 +330,7 @@ impl Tune {
                         }
                         "settings-tree" => m.change_panel(|p| p.tree = !p.tree, cx),
                         "settings-long-answers" => m.toggle_long_answers(cx),
-                        "settings-web-preview" => {
-                            m.desk.kept.disable_web_preview = !m.desk.kept.disable_web_preview;
-                            m.save(cx);
-                            cx.notify();
-                        }
+                        "settings-web-preview" => m.toggle_web_preview(cx),
                         "settings-math" => m.toggle_math(cx),
                         "settings-markdown-drafts" => {
                             m.desk.kept.markdown_drafts = !m.desk.kept.markdown_drafts;

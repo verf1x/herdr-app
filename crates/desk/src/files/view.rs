@@ -243,6 +243,9 @@ impl FilesView {
         })
         .detach();
         cx.observe_in(&model, window, |view, _, window, cx| {
+            if view.model.read(cx).desk.kept.disable_web_preview {
+                view.previews.close_pages(cx);
+            }
             view.follow(window, cx);
         })
         .detach();

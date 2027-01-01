@@ -101,6 +101,7 @@ impl WindowDraft {
             agent: row.agent.clone(),
             folder: row.folder.clone(),
             language: saved.language.clone(),
+            disable_web_preview: saved.disable_web_preview,
             list_hidden: true,
             send_with_modifier: saved.send_with_modifier,
             undo_send: saved.undo_send,
@@ -428,6 +429,21 @@ fn focus(main: WindowHandle<Shell>, page: Page, cx: &mut App) {
 }
 
 impl Model {
+    pub(crate) fn toggle_web_preview(&mut self, cx: &mut Context<Self>) {
+        if let Some(owner) = &self.windows.owner {
+            if owner
+                .model
+                .update(cx, |main, cx| main.toggle_web_preview(cx))
+                .is_ok()
+            {
+                return;
+            }
+        }
+        self.desk.kept.disable_web_preview = !self.desk.kept.disable_web_preview;
+        self.save(cx);
+        cx.notify();
+    }
+
     pub(crate) fn save_window_draft(&mut self, cx: &mut Context<Self>) {
         let Some(owner) = &mut self.windows.owner else {
             return;
@@ -600,6 +616,14 @@ fn open(
             cx,
         );
         child.windows.owner = Some(owner);
+        cx.observe(model, |child, main, cx| {
+            let disabled = main.read(cx).desk.kept.disable_web_preview;
+            if child.desk.kept.disable_web_preview != disabled {
+                child.desk.kept.disable_web_preview = disabled;
+                cx.notify();
+            }
+        })
+        .detach();
         child.file_edits = edits;
         // Classify private workspaces without making this window a writer
         // of the main window's settings.
