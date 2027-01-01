@@ -1370,7 +1370,10 @@ impl Render for Shell {
         }
         self.fit_list(window, cx);
         let look = Look::of(cx);
-        let thread_tabs = self.thread_strip(look, cx);
+        // At the largest zoom reserve the remaining space for the composer.
+        let thread_tabs = (window.viewport_size().height >= px(180.))
+            .then(|| self.thread_strip(look, cx))
+            .flatten();
         let model = self.model.read(cx);
         let show_list = !model.desk.list_hidden();
         let show_panel = model.desk.kept.panel.tab.is_some();

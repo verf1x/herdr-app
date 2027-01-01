@@ -2554,7 +2554,11 @@ fn language_from_the_engine_changes_the_open_window_without_an_echo(cx: &mut Tes
             .iter()
             .any(|r| matches!(r, Request::Language { .. }))
     );
-    assert!(!updates.iter().any(|r| matches!(r, Request::PhoneTheme { .. })));
+    assert!(
+        !updates
+            .iter()
+            .any(|r| matches!(r, Request::PhoneTheme { .. }))
+    );
     scene.press("language-en");
     assert!(scene.asked.take().contains(&Request::Language {
         version: VERSION,
@@ -2660,4 +2664,31 @@ fn the_gear_and_the_settings_key_open_the_same_window(cx: &mut TestAppContext) {
 fn desktop_does_not_offer_phone_pairing(cx: &mut TestAppContext) {
     let mut scene = Scene::new(cx, None, vec![row("a", 1, Status::Idle)]);
     assert!(!scene.sees("phone"));
+}
+
+#[gpui::test]
+fn standalone_theme_switch_keeps_the_composer_and_keys(cx: &mut TestAppContext) {
+    let mut scene = Scene::three(cx);
+    scene.write("keep the draft");
+    scene.press("preferences");
+    scene.frame(240);
+    for (button, dark) in [
+        ("theme-glass", true),
+        ("theme-light", false),
+        ("theme-dark", true),
+    ] {
+        scene.press(button);
+        scene.frame(240);
+        assert_eq!(scene.cx.update(|_, cx| Look::of(cx).dark), dark);
+    }
+    scene.keys("escape");
+    assert_eq!(scene.field(), "keep the draft");
+    scene.asked();
+    scene.keys("cmd-k");
+    assert!(
+        scene
+            .asked()
+            .iter()
+            .any(|r| matches!(r, Request::Past { .. }))
+    );
 }
