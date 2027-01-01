@@ -7,7 +7,7 @@
 
 ## Read by `deliver`
 
-- Delivery route: open a focused PR to `master` for squash merge.
+- Delivery route: open a focused PR to `verf1x/herdr-app` (base `master`) for squash merge.
   Agents may implement, test, review, open PRs, address feedback and fix CI failures.
 - Delivery checks: run `just build` and `just check` before opening the PR.
 - Required CI: `test` must pass on the PR head, including dependencies and

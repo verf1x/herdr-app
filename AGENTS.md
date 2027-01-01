@@ -15,7 +15,7 @@ Write agent instructions and skills in English.
 
 ### Issue tracker
 
-Track issues and specs in GitHub Issues for herdrdev/herdr-app.
+Track issues and specs in GitHub Issues for verf1x/herdr-app.
 See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
@@ -28,7 +28,7 @@ Use one root glossary and one set of ADRs. See `docs/agents/domain.md`.
 
 ### Delivery
 
-Open a PR to `master`. Can approves. Agents never merge.
+Open a PR to `verf1x/herdr-app` (base `master`). Can approves. Agents never merge.
 See `docs/agents/project-settings.md`.
 
 ### Workplace
