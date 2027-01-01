@@ -134,14 +134,15 @@ fn offline_windows_install_verifies_before_switching_and_never_touches_herdr() -
 }
 
 #[test]
-#[ignore = "scripts/test-native-updates --built target/debug supplies two local Windows packages"]
+#[ignore = "requires local packages or DESKTOP_BIN and DESKTOP_CORE_DIR"]
 fn two_local_packages_switch_and_restore_the_installed_windows_commands() -> anyhow::Result<()> {
-    let packages = std::env::var_os("HERDR_DESKTOP_TEST_PACKAGES")
-        .map(PathBuf::from)
-        .ok_or_else(|| anyhow::anyhow!("missing local packages"))?
-        .canonicalize()?;
-    assert!(packages.starts_with(std::env::temp_dir().canonicalize()?));
-    exercise_install(Some(&packages))
+    if let Some(dir) = std::env::var_os("HERDR_DESKTOP_TEST_PACKAGES") {
+        let packages = PathBuf::from(dir).canonicalize()?;
+        assert!(packages.starts_with(std::env::temp_dir().canonicalize()?));
+        return exercise_install(Some(&packages));
+    }
+    let packages = crate::candidate::windows_update_fixtures()?;
+    exercise_install(Some(packages.path()))
 }
 
 fn installed_version(home: &Path, tag: &str) -> anyhow::Result<()> {

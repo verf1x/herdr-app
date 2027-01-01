@@ -78,6 +78,22 @@ fn pack(bin: &Path, core: &Path, out: &Path, tag: &str, probe: bool) -> anyhow::
     Ok(())
 }
 
+#[cfg(windows)]
+pub(super) fn windows_update_fixtures() -> anyhow::Result<tempfile::TempDir> {
+    let path = |key| {
+        std::env::var_os(key)
+            .map(std::path::PathBuf::from)
+            .ok_or_else(|| anyhow::anyhow!("missing {key}"))
+    };
+    let bin = path("DESKTOP_BIN")?;
+    let core = path("DESKTOP_CORE_DIR")?;
+    let dir = tempfile::tempdir()?;
+    for tag in ["v1.0.0", "v1.1.0"] {
+        pack(&bin, &core, &dir.path().join(tag), tag, true)?;
+    }
+    Ok(dir)
+}
+
 #[test]
 #[ignore = "requires locally built release binaries"]
 fn build_desktop_candidate() -> anyhow::Result<()> {
@@ -97,11 +113,7 @@ fn build_desktop_candidate() -> anyhow::Result<()> {
 #[test]
 fn candidate_matches_the_installer() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    for bin in [
-        "herdr-app",
-        "herdr-native-engine",
-        "herdr-desktop-launcher",
-    ] {
+    for bin in ["herdr-app", "herdr-native-engine", "herdr-desktop-launcher"] {
         fs::write(dir.path().join(layout::executable(bin)), bin)?;
     }
     let core = dir.path().join("core");

@@ -24,6 +24,22 @@ bash scripts/test-native-terminal --desktop
 Для реального окна используйте отдельный дисплей, временный домашний каталог
 и отдельные `HERDR_APP_HOME`, `HERDR_NATIVE_HOME` и `HC_SESSION`.
 
+На Windows после `just build-desktop` задайте `DESKTOP_BIN` и
+`DESKTOP_CORE_DIR` – абсолютные пути к каталогу сборки и каталогу
+с herdr-core.exe, ConPTY, лицензией и уведомлениями. Для проверки
+установки, обновления и отката выполните
+
+```powershell
+cargo test --locked -p refresh --lib windows::tests::two_local_packages_switch_and_restore_the_installed_windows_commands -- --ignored --exact
+```
+
+Тест упаковывает одни и те же бинарники с двумя номерами версии.
+Он использует временный профиль и подменяет сетевые ответы и проверку
+подписи. После каждого переключения тест запрашивает версию через
+установленную команду и проверяет, что после удаления остался черновик.
+Если задана `HERDR_DESKTOP_TEST_PACKAGES`, тест берёт готовые пакеты из
+её подкаталогов `v1.0.0` и `v1.1.0` во временном каталоге системы.
+
 Для проверки локального ZIP на Linux выполните
 `bash scripts/desktop-offline /путь/к/candidate .evidence/offline`.
 Укажите новый каталог для отчёта. Нужны Bash, bsdtar, bubblewrap,

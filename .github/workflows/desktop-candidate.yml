@@ -78,6 +78,9 @@ jobs:
           export DESKTOP_BIN="$GITHUB_WORKSPACE/target/release"
           export DESKTOP_CORE_DIR="$GITHUB_WORKSPACE/core-source/stage"
           cargo test --locked -p refresh --lib candidate::build_desktop_candidate -- --ignored --exact
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cargo test --locked -p refresh --lib windows::tests::two_local_packages_switch_and_restore_the_installed_windows_commands -- --ignored --exact
+          fi
           cd target/release/candidate
           sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
