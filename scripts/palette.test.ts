@@ -52,7 +52,7 @@ const values = {
   },
 };
 const body = source
-  .replace(/^import .*;\n/gm, "")
+  .replace(/^import .*;\r?\n/gm, "")
   .replace("export default class Palette", "class Palette")
   .replace("export async function modPalettes", "async function modPalettes");
 const { Palette, projectEntries, modPalettes, keyOf, formatShortcut } = new Function(...Object.keys(values), `${body}\nreturn { Palette, projectEntries, modPalettes, keyOf, formatShortcut };`)(...Object.values(values));
