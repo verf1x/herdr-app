@@ -52,6 +52,7 @@ pub struct Asset {
     pub resource: Option<String>,
     pub link: Option<String>,
     pub selected: Option<String>,
+    quote_chat: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -332,7 +333,7 @@ impl Asset {
         {
             choices.insert(index, Some(Preferred(editor)));
         }
-        choices
+        let mut lines: Vec<_> = choices
             .into_iter()
             .map(|verb| {
                 let Some(verb) = verb else { return Line::Rule };
@@ -348,7 +349,22 @@ impl Asset {
                 };
                 Line::pick(name, false, Do::Asset(Box::new(act))).with(icon)
             })
-            .collect()
+            .collect();
+        if let (Some(chat), Some(text)) = (&file.quote_chat, &file.selected)
+            && !text.trim().is_empty()
+            && model.can_append(chat)
+        {
+            lines.insert(
+                1,
+                Line::pick(
+                    tr::QUOTE_SELECTION.get(),
+                    false,
+                    Do::Quote(chat.clone(), text.clone()),
+                )
+                .with("message-square-plus"),
+            );
+        }
+        lines
     }
 
     pub fn menu(self, model: &Entity<Model>, at: Point<Pixels>, window: &mut Window, cx: &mut App) {

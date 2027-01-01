@@ -807,6 +807,25 @@ fn context(pages: &mut Pages, hit: &web::Hit) {
 }
 
 #[gpui::test]
+fn selected_page_text_reaches_the_agent_only_after_sending(cx: &mut TestAppContext) {
+    let mut pages = Pages::open(cx);
+    pages.shop();
+    let hit = web::Hit {
+        position: [0.5, 0.5],
+        selected: "Tea\nЦена".into(),
+        ..Default::default()
+    };
+    context(&mut pages, &hit);
+    assert!(pages.sees("asset-selected"));
+    pages.press("quote-selection");
+    assert_eq!(pages.field(), "> Tea\n> Цена\n\n");
+    assert!(pages.sent().is_empty());
+    pages.write("Explain");
+    pages.keys("enter");
+    assert_eq!(pages.sent(), [("> Tea\n> Цена\n\nExplain".into(), false)]);
+}
+
+#[gpui::test]
 fn the_page_menu_keeps_selected_text_link_and_original_image_address(cx: &mut TestAppContext) {
     let mut pages = Pages::open(cx);
     pages.shop();

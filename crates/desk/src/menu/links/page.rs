@@ -29,6 +29,7 @@ pub(crate) fn page(
     let mut asset = Asset {
         from: Some(super::Tab::Files),
         selected,
+        quote_chat: model.read(cx).desk.page.chat().map(str::to_owned),
         ..Default::default()
     };
     if hit.image && !matches!(media, Some(Leads::File(_))) {
@@ -73,6 +74,7 @@ pub(crate) fn page(
             if current.place.path == place.path && place.line.is_none() && place.suffix.is_empty() {
                 current.from = asset.from;
                 current.selected = asset.selected;
+                current.quote_chat = asset.quote_chat;
                 current.link = asset.link;
                 current.frame = asset.frame;
                 current.menu(model, at, window, cx);
@@ -94,6 +96,7 @@ pub(crate) fn page(
         }
         None => {
             current.selected = asset.selected;
+            current.quote_chat = asset.quote_chat;
             current.menu(model, at, window, cx);
         }
     }
