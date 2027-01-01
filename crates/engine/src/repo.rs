@@ -185,20 +185,29 @@ fn head(repo: Query<'_>) -> String {
     word(repo, &["rev-parse", "--verify", "-q", "HEAD"]).unwrap_or(EMPTY.into())
 }
 
+fn current_branch(repo: Query<'_>) -> Option<String> {
+    let name = word(repo, &["symbolic-ref", "-q", "HEAD"])?;
+    name.strip_prefix("refs/heads/").map(str::to_owned)
+}
+
 /// Where the commits of this branch start, and what it began from. On the
 /// default branch those are the ones not pushed. None: there are none.
 fn base(repo: Query<'_>) -> Option<(String, String)> {
     let head = word(repo, &["rev-parse", "HEAD"])?;
-    let own = word(repo, &["symbolic-ref", "--short", "-q", "HEAD"]);
+    let own = current_branch(repo);
     let own = own.and_then(|b| {
         let name = format!("branch.{b}.{BASE}");
         word(repo, &["config", "--get", &name])
     });
     // Short revision names resolve tags before branches. A stale tag must
     // never bring shared commits back into the branch diff.
-    let configured = own
-        .iter()
-        .flat_map(|name| ["heads", "remotes"].map(|kind| format!("refs/{kind}/{name}")));
+    let configured = own.into_iter().flat_map(|name| {
+        if name.starts_with("refs/heads/") || name.starts_with("refs/remotes/") {
+            vec![name]
+        } else {
+            vec![format!("refs/heads/{name}"), format!("refs/remotes/{name}")]
+        }
+    });
     let usual = [
         "refs/remotes/origin/HEAD",
         "refs/remotes/origin/main",
@@ -433,7 +442,7 @@ pub fn changes(root: &Path) -> Told<Changes> {
         });
         let list = s.spawn(|| repo.git(&["worktree", "list", "--porcelain", "-z"]));
         let log = s.spawn(|| repo.git(&log).unwrap_or_default());
-        let branch = word(repo, &["symbolic-ref", "--short", "-q", "HEAD"]);
+        let branch = current_branch(repo);
         let ended = "a thread that asks git does not panic";
         let commit = |line: &str| {
             let mut parts = line.splitn(3, '\x1f');
@@ -823,6 +832,13 @@ mod tests {
         save(tree, "d");
         let told = changes(tree).unwrap();
         assert_eq!((told.base.as_deref(), told.commits.len()), (Some("fix"), 1));
+        git(tree, &["config", "branch.more.kit-base", "refs/heads/fix"]).unwrap();
+        assert_eq!(changes(tree).unwrap().base.as_deref(), Some("fix"));
+        git(tree, &["config", "branch.more.kit-base", "fix"]).unwrap();
+        git(tree, &["tag", "more", "HEAD~1"]).unwrap();
+        let shadowed = changes(tree).unwrap();
+        assert_eq!(shadowed.branch.as_deref(), Some("more"));
+        assert_eq!(shadowed.base.as_deref(), Some("fix"));
         // The same line once more: as many came and went, and still another version.
         let was = told.done[0].version.clone();
         put(tree, "d", "2\n");
