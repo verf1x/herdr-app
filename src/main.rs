@@ -168,7 +168,8 @@ fn main() {
     match args.get(1).map(String::as_str) {
         // Already open on this home: that window comes to the front.
         None | Some("--classic") if args.len() <= 2 && control::raise_running() => return,
-        None | Some("--classic") if args.len() <= 2 => {}
+        None => {}
+        Some("--classic") if args.len() == 2 => {}
         Some("-h" | "--help" | "help") => return print!("{HELP}"),
         Some("--skill") => return print!("{}", include_str!("SKILL.md")),
         Some("-V" | "--version" | "version") => return println!("herdr-app {}", env!("CARGO_PKG_VERSION")),

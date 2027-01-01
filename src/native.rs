@@ -182,7 +182,7 @@ impl Loaded {
         let id = mods::prepare_load(&mods::Instance {
             name: name.into(),
             props,
-        });
+        }, None); // Installed panels are profile mods, never project code.
         let root = runtime.try_load(&dir, window, cx)?;
         let watch = runtime.watch(&root, window, cx).ok();
         Ok(CopyView {
@@ -1205,6 +1205,13 @@ mod tests {
         };
         assert!(cx.test_window(handle).simulate_accessibility(true));
         choose(cx, "settings-all");
+        let user_keys = fs::read(&profile).unwrap();
+        for choice in [settings::Interface::Classic, settings::Interface::Kit] {
+            choose(cx, "settings-interface");
+            assert_eq!(settings::load_interface(), choice);
+            assert_eq!(fs::read(&profile).unwrap(), user_keys);
+            assert_eq!(read(&settings::path())["keep"], "shop");
+        }
         choose(cx, "settings-tree");
         choose(cx, "settings-preview");
         model.read_with(cx, |m, _| {
