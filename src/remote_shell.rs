@@ -43,7 +43,6 @@ mod tests {
 
     impl Home {
         fn new() -> Self {
-            use std::os::unix::fs::PermissionsExt;
             static NEXT: AtomicUsize = AtomicUsize::new(0);
             let dir = std::env::temp_dir().join(format!("herdr-shell-{}-{} 'home", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
             std::fs::create_dir_all(dir.join("agent bin")).unwrap();
@@ -58,8 +57,7 @@ mod tests {
                 std::fs::write(dir.join(file), text).unwrap();
             }
             let agent = dir.join("agent bin/fixture_agent");
-            std::fs::write(&agent, "#!/bin/sh\nprintf '<%s>\\n' \"$HERDR_TEST_LOGIN\" \"$@\"\n").unwrap();
-            std::fs::set_permissions(agent, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::test_script::write(&agent, "#!/bin/sh\nprintf '<%s>\\n' \"$HERDR_TEST_LOGIN\" \"$@\"\n"); // herdr-native: a child writes it.
             Self(dir)
         }
 

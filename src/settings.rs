@@ -858,6 +858,25 @@ pub fn clear_wsl() -> std::io::Result<()> {
     })
 }
 
+#[cfg(feature = "native")]
+pub fn remember_native_zoom(zoom: f32) -> std::io::Result<()> {
+    edit_person_file(&path(), |previous| {
+        let mut raw = validated_person_map(previous.unwrap_or("{}"))?;
+        raw.insert("zoom".into(), serde_json::to_value(zoom)?);
+        Ok(Some(serde_json::to_string_pretty(&raw)? + "\n"))
+    })
+}
+
+#[cfg(feature = "native")]
+pub fn remember_native_theme(appearance: Appearance, theme: &crate::layout::ThemeChoice) -> std::io::Result<()> {
+    edit_person_file(&path(), |previous| {
+        let mut raw = validated_person_map(previous.unwrap_or("{}"))?;
+        raw.insert("appearance".into(), serde_json::to_value(appearance)?);
+        raw.insert("theme".into(), serde_json::to_value(theme)?);
+        Ok(Some(serde_json::to_string_pretty(&raw)? + "\n"))
+    })
+}
+
 pub fn remember_core(core: &str) -> std::io::Result<()> {
     edit_person_file(&path(), |previous| {
         let mut raw = validated_person_map(previous.unwrap_or("{}"))?;
@@ -960,6 +979,42 @@ pub fn set(s: Settings) -> bool {
         *c.borrow_mut() = (Rc::new(s), Rc::new(theme));
         true
     })
+}
+
+/// Reloading colours is independent of reconnecting Core, reloading fonts
+/// and changing the terminal. An incomplete save keeps the last good palette.
+#[cfg(feature = "native")]
+pub(crate) struct NativeTheme(Settings, Theme, bool);
+
+#[cfg(feature = "native")]
+impl NativeTheme {
+    pub fn read(person: &str, look: &crate::layout::Look, dark: bool) -> Option<Self> {
+        let next = Settings::compose(&parse_person(person).ok()?, look, dark);
+        if next.colors.values().any(|value| parse_hex(value).is_none()) {
+            return None;
+        }
+        let (p, mut colors) = palette(&next.theme).ok()?;
+        colors.extend(next.colors.clone());
+        Some(Self(next, resolve(&p, &colors), !is_light(p.background)))
+    }
+
+    pub fn install(self) -> Option<bool> {
+        let Self(fresh, theme, dark) = self;
+        CURRENT.with_borrow_mut(|(current, colors)| {
+            let mut next = (**current).clone();
+            next.theme = fresh.theme;
+            next.theme_light = fresh.theme_light;
+            next.theme_dark = fresh.theme_dark;
+            next.dark = fresh.dark;
+            next.colors = fresh.colors;
+            if **current == next && **colors == theme {
+                return None;
+            }
+            *current = Rc::new(next);
+            *colors = Rc::new(theme);
+            Some(dark)
+        })
+    }
 }
 
 /// The zoom a first start picks: the system's text size (GNOME's large text,

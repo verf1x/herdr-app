@@ -16,6 +16,10 @@ fn reply_timeout(cmd: &Value) -> Duration {
     if cmd.get("shot").is_some() {
         return Duration::from_secs(30);
     }
+    #[cfg(feature = "bench")]
+    if cmd.get("drive").is_some() {
+        return Duration::from_secs(120);
+    }
     if let Some(name) = cmd.get("do").and_then(Value::as_str) {
         let name = crate::keys::current(name);
         let action = name.split_once(':').map_or(name.as_str(), |(action, _)| action);

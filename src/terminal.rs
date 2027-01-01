@@ -209,6 +209,9 @@ pub struct TerminalView {
     /// The terminal's folder, for links to relative paths.
     pub cwd: Option<PathBuf>,
     pub link_handlers: Rc<RefCell<links::Handlers>>,
+    /// The host has no file viewer on a different machine. Apply this
+    /// before scanning or checking existence, even during hover.
+    pub remote_urls_only: bool,
     /// The link under the pointer while the link modifier is held.
     link: Option<LinkTarget>,
     link_cache: LinkCache,
@@ -415,6 +418,7 @@ impl TerminalView {
             selection_scroll: None,
             cwd: None,
             link_handlers: Rc::default(),
+            remote_urls_only: false,
             link: None,
             link_cache: LinkCache::default(),
             link_generation: Arc::new(AtomicU64::new(0)),
@@ -1001,6 +1005,16 @@ impl TerminalView {
         .detach();
     }
 
+    #[cfg(feature = "native")]
+    pub(crate) fn paste_agent_draft(&self, text: &str) -> bool {
+        if self.lost || self.ended.is_some() || self.grid.borrow().channel.is_none() {
+            return false;
+        }
+        let Some(bytes) = crate::native::agent_draft(&self.grid.borrow().vt, text) else { return false };
+        self.send(&bytes);
+        true
+    }
+
     /// Text as a paste; copied files (Finder, a clipboard manager's image) as
     /// if dropped; an image alone (a screenshot) as Ctrl+V pastes it.
     pub fn paste(&mut self, cx: &mut Context<Self>) {
@@ -1061,6 +1075,11 @@ impl TerminalView {
 
     pub fn selection(&self) -> Option<vt::SelectionPositions> {
         self.grid.borrow().vt.selection_positions()
+    }
+
+    #[cfg(feature = "native")]
+    pub(crate) fn selection_text(&self) -> Option<String> {
+        self.grid.borrow().vt.selection_text()
     }
 
     fn selection_changed(&mut self, cx: &mut Context<Self>) {
@@ -1308,6 +1327,17 @@ impl TerminalView {
         cx.notify();
     }
 
+    #[cfg(all(test, feature = "native"))]
+    pub(crate) fn fixture_text(&self, bytes: &[u8]) {
+        self.grid.borrow_mut().vt.write(bytes);
+    }
+
+    #[cfg(all(test, feature = "native"))]
+    pub(crate) fn fixture_position(&self, col: f32, row: f32) -> Point<Pixels> {
+        let g = self.grid.borrow();
+        point(g.origin.x + g.cell.width * (col + 0.25), g.origin.y + g.cell.height * (row + 0.5))
+    }
+
     pub fn text_rows(&self, from: u64, count: u64) -> vt::TextRows {
         self.grid.borrow().vt.text_rows(from, count)
     }
@@ -1381,12 +1411,19 @@ impl TerminalView {
         (terminal, LinkQuery { cwd: self.cwd.clone(), paths })
     }
 
+    fn inline_link(&self, path: &str, remote: bool) -> Option<links::Resolved> {
+        if remote && self.remote_urls_only {
+            return links::remote_url(path);
+        }
+        Some(links::resolve(path, self.cwd.as_deref(), remote))
+    }
+
     /// WSL filesystem checks spawn processes; render only collects candidates and
     /// reads a view-local result. Clicks reuse it when the query matches.
     fn link_at(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) -> Option<(LinkTarget, vt::Spans)> {
         let remote = self.address.contains('/');
         if remote || crate::wsl::active().is_none() {
-            return self.link_at_with(pos, |path| Some(links::resolve(path, self.cwd.as_deref(), remote)));
+            return self.link_at_with(pos, |path| self.inline_link(path, remote));
         }
         let (terminal, query) = self.link_query(pos);
         if query.paths.is_empty() { self.clear_link_query(); return terminal; }
@@ -1424,7 +1461,7 @@ impl TerminalView {
     fn click_link(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) -> bool {
         let remote = self.address.contains('/');
         if remote || crate::wsl::active().is_none() {
-            if let Some((target, _)) = self.link_at_with(pos, |path| Some(links::resolve(path, self.cwd.as_deref(), remote))) {
+            if let Some((target, _)) = self.link_at_with(pos, |path| self.inline_link(path, remote)) {
                 Self::open_link(target, cx);
                 return true;
             }
@@ -4565,6 +4602,25 @@ mod tests {
         cx.run_until_parked();
         cx.simulate_keystrokes("a l p h a");
         cx.run_until_parked();
+        // Search advances on a timer and pauses for hidden panes. This test
+        // mounts a terminal without the window that normally marks it shown.
+        for _ in 0..20 {
+            let ready = root.read_with(cx, |root, cx| {
+                let terminal = root.0.read(cx);
+                terminal.mark_shown();
+                terminal.grid.borrow().vt.search_progress().complete
+            });
+            if ready {
+                break;
+            }
+            cx.executor().advance_clock(std::time::Duration::from_millis(250));
+            cx.run_until_parked();
+        }
+        root.read_with(cx, |root, cx| {
+            let terminal = root.0.read(cx);
+            assert_eq!(terminal.search_query, "alpha");
+            assert!(terminal.grid.borrow().vt.search_progress().complete);
+        });
 
         let click = |cx: &mut gpui::VisualTestContext, selector: &'static str| {
             let at = cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} is laid out")).center();

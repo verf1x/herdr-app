@@ -1424,7 +1424,13 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
                 None => read_local(path),
             });
             Ok(async move {
-                let text = read.recv().await.map_err(|e| HostError::new(e.to_string()))?.map_err(HostError::new)?;
+                // herdr-native: like exec_future, do not register a GPUI test
+                // waker on the file worker. Keep the actual shared file read.
+                #[cfg(test)]
+                let result = read.recv_blocking();
+                #[cfg(not(test))]
+                let result = read.recv().await;
+                let text = result.map_err(|e| HostError::new(e.to_string()))?.map_err(HostError::new)?;
                 Ok(text.map(HostValue::from).unwrap_or(HostValue::Null))
             })
         })

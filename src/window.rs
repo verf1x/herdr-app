@@ -115,7 +115,7 @@ pub fn shell() -> String {
     std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into())
 }
 
-fn unix_agent_argv(sh: String, cmd: Vec<String>, login: bool) -> Vec<String> {
+pub(crate) fn unix_agent_argv(sh: String, cmd: Vec<String>, login: bool) -> Vec<String> {
     let name = std::path::Path::new(&sh).file_name().and_then(|s| s.to_str());
     if !matches!(name, Some("sh" | "bash" | "zsh" | "dash" | "ksh" | "fish")) {
         // Other shells cannot parse our wrapper: sh uses the same runtime PATH as the
@@ -846,6 +846,11 @@ impl AppWindow {
                                 }
                             };
                             let _ = reply.send(body);
+                            continue;
+                        }
+                        #[cfg(feature = "bench")]
+                        if let Some(steps) = cmd.get("drive") {
+                            let _ = reply.send(crate::drive::run(steps, cx).await);
                             continue;
                         }
                         Request::Control { cmd, reply }
@@ -6069,7 +6074,7 @@ fn remember_pane(history: &mut Vec<String>, id: &str) {
 
 /// Prefer the most recently focused pane along the nearest edge. Unvisited
 /// panes fall back to overlap and layout order, ignoring subpixel split noise.
-fn nearest(cur: Bounds<Pixels>, dir: &str, candidates: impl IntoIterator<Item = (String, Bounds<Pixels>)>, history: &[String]) -> Option<String> {
+pub(crate) fn nearest(cur: Bounds<Pixels>, dir: &str, candidates: impl IntoIterator<Item = (String, Bounds<Pixels>)>, history: &[String]) -> Option<String> {
     let overlap = |a0: Pixels, a1: Pixels, b0: Pixels, b1: Pixels| f32::from(a1.min(b1) - a0.max(b0)).max(0.0);
     let cmp = |a: f32, b: f32| if (a - b).abs() < 1.0 { std::cmp::Ordering::Equal } else { a.total_cmp(&b) };
     candidates
@@ -6238,7 +6243,7 @@ fn reconnect_wait(distro: Option<&str>, failures: u32) -> (Duration, Option<Stri
 }
 
 /// A failed implicit folder gets one retry in the machine's home, without local probes.
-fn run_following_folder(mut folder: String, follow: bool, on: Option<&str>, mut run: impl FnMut(Option<String>) -> anyhow::Result<String>) -> anyhow::Result<(String, String)> {
+pub(crate) fn run_following_folder(mut folder: String, follow: bool, on: Option<&str>, mut run: impl FnMut(Option<String>) -> anyhow::Result<String>) -> anyhow::Result<(String, String)> {
     let result = run(Some(folder.clone()).filter(|f| !f.is_empty()));
     let address = match result {
         // A missing folder and a missing program both report spawn_failed. The holder's
@@ -7192,14 +7197,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn other_shells_run_the_command_on_the_app_path_then_return_to_the_shell() {
-        use std::os::unix::fs::PermissionsExt;
         let temp = if cfg!(target_os = "linux") { std::path::PathBuf::from("/var/tmp") } else { std::env::temp_dir() };
         let dir = temp.join(format!("herdr-other-shell-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         // Stands in for nushell: it would fail on sh syntax, so it only records how it was started.
         let nu = dir.join("nu");
-        std::fs::write(&nu, "#!/bin/sh\nprintf 'shell:%s\\n' \"$@\"\n").unwrap();
-        std::fs::set_permissions(&nu, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script::write(&nu, "#!/bin/sh\nprintf 'shell:%s\\n' \"$@\"\n"); // herdr-native: a child writes it.
         let task = "a 'quoted' task; $(not-a-command)\nnext line";
         // `env` is found only on this PATH, not on the PATH the terminal starts with.
         let cmd = vec!["env".to_owned(), "printf".to_owned(), "[%s]\n".to_owned(), task.to_owned(), "".to_owned()];
