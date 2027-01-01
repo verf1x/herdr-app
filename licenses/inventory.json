@@ -25,7 +25,6 @@
     "vendor/gpui-pre/LICENSE-APACHE",
     "vendor/quickjs-jit-runtime/Cargo.toml",
     "vendor/quickjs-jit-runtime/LICENSE",
-    "vendor/zbus/Cargo.toml",
     "about.toml",
     "scripts/notices.ts",
     "scripts/notices.hbs",
@@ -43,13 +42,6 @@
     "vendor/ghostty/pkg/simdutf/vendor/simdutf.cpp"
   ],
   "components": [
-    {
-      "name": "zbus 5.19.0 with D-Bus header support from 6.9.0 (MIT)",
-      "source": "https://github.com/z-galaxy/zbus/tree/7518d73db4dbf830ec1c9c43865bf8aeae9a8ffd/zbus and https://github.com/z-galaxy/zbus/commit/89ab0aa37821aecc275c6e4d79ff9cd4bc3d857d",
-      "files": [
-        "vendor/zbus/LICENSE"
-      ]
-    },
     {
       "name": "Geist, Geist Mono, Inter, IBM Plex Sans and IBM Plex Mono (static faces)",
       "source": "https://github.com/KirillSachkov/herdr-kit/tree/2566b4ce7b71f0618f932f6798fbb02423a8b470/herdr/mods/kit/fonts",

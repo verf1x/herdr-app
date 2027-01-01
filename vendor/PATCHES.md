@@ -29,7 +29,6 @@ To upgrade a crate later, import the new pristine tarball and replay only the `f
 | `xim-ctext` | `vendor/xim-ctext` | `0.3.0` | 1 | Kept untouched (`zed-xim 0.4.0-zed` still pins `0.3.0`) |
 | `gpui-base` | `vendor/gpui-kit/crates/base` | `832cfdc0` (v0.11.0+) | 38 | Updated `1ccf011 -> 832cfdc0` (B1, B6, B7 dropped; B5 literal HTML; B13–B28, B30 preserve master input, focus, scroll, selection, slider, scrollbar, tab-stop, backspace, and caret behavior; B31 replaces `instant`; tested on Linux via `just test-base`) |
 | `gpui-fps` | `vendor/gpui-kit/crates/fps` | `832cfdc0` (v0.11.0+) | 0 | Updated `1ccf011 -> 832cfdc0` (pristine upstream, 0 patches) |
-| `zbus` | `vendor/zbus` | `5.19.0` | 1 | Z1 supports additional D-Bus fields and flags on the version needed for Linux accessibility and portals. |
 | `taffy` | *(deleted)* | `0.15.x` (crates.io) | 0 | Dropped — fix is upstream in `taffy 0.15.0` (used by `gpui-pre 0.3.14`) |
 
 ---
@@ -259,19 +258,11 @@ Base import commit: `chore(vendor): import gpui-kit base and fps at 832cfdc0`
 
 ---
 
-## 11. `zbus` (`vendor/zbus`, base `5.19.0`)
+## Dropped / Moved Patches (zbus 5.19.0 -> 5.19.3)
 
-Pristine import `26a6ca1` matches the crates.io archive for [zbus 5.19.0](https://github.com/z-galaxy/zbus/tree/7518d73db4dbf830ec1c9c43865bf8aeae9a8ffd/zbus) (MIT).
-
-**Z1** – [RUSTSEC-2026-0724](https://github.com/rustsec/advisory-db/blob/main/crates/zbus/RUSTSEC-2026-0724.md).
-Backport the field codes from [zbus 6.9.0](https://github.com/z-galaxy/zbus/commit/89ab0aa37821aecc275c6e4d79ff9cd4bc3d857d) (MIT).
-The 5.x reader already consumes and validates each variant. Keep that reader,
-ignore extensions after decoding them and keep code zero invalid. Decode
-the primary header's flag byte with the supported mask.
-
-`tests/dbus.rs` uses in-memory D-Bus headers on Unix. Remove the patch
-from both Cargo workspaces once the accessibility, portal and notification
-dependencies can all use a fixed release. Check both lockfiles for a second copy.
+Z1 is upstream in [5.19.3](https://github.com/z-galaxy/zbus/tree/c77278cb441464768990ae70164eb564ba3fad59/zbus/src/message).
+The reader handles unknown fields and masks unsupported flags. Both workspaces use the
+registry package. Keep the compatibility tests in `tests/dbus.rs`.
 
 ---
 

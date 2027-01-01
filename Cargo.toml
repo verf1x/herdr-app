@@ -1,6 +1,6 @@
 [workspace]
 members = ["crates/agents", "crates/client", "crates/desk", "crates/engine", "crates/feed", "crates/papers", "crates/phrases", "crates/refresh", "crates/ghostty-sys", "crates/herdr-shell", "crates/talk", "crates/web"]
-exclude = ["vendor/gpui-kit", "vendor/gpui-pre", "vendor/gpui-pre-wgpu", "vendor/gpui-pre-apple", "vendor/gpui-pre-linux", "vendor/gpui-pre-macos", "vendor/gpui-pre-windows", "vendor/quickjs-jit-runtime", "vendor/zed-xim", "vendor/xim-ctext", "vendor/zbus"]
+exclude = ["vendor/gpui-kit", "vendor/gpui-pre", "vendor/gpui-pre-wgpu", "vendor/gpui-pre-apple", "vendor/gpui-pre-linux", "vendor/gpui-pre-macos", "vendor/gpui-pre-windows", "vendor/quickjs-jit-runtime", "vendor/zed-xim", "vendor/xim-ctext"]
 resolver = "2"
 
 [workspace.package]
@@ -64,7 +64,7 @@ herdr-shell = { path = "crates/herdr-shell", features = ["render-test-support"] 
 client = { path = "crates/client" }
 
 [target.'cfg(unix)'.dev-dependencies]
-zbus = "5.19"
+zbus = "5.19.3"
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 gpui_wgpu = { package = "gpui-pre-wgpu", path = "vendor/gpui-pre-wgpu", features = ["test-support"] }
@@ -94,8 +94,6 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Wind
 winresource = "0.1"
 
 [patch.crates-io]
-# HERDR: support D-Bus header extensions on zbus 5.x. See vendor/PATCHES.md, Z1.
-zbus = { path = "vendor/zbus" }
 # HERDR: production frame capture without test-support dependencies.
 gpui-pre = { path = "vendor/gpui-pre" }
 gpui-pre-wgpu = { path = "vendor/gpui-pre-wgpu" }
