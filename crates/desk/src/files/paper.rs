@@ -320,6 +320,10 @@ impl Paper {
         }
     }
 
+    fn preview_page(&self, cx: &App) -> bool {
+        is_page(&self.doc.path) && !self.model.read(cx).desk.kept.disable_web_preview
+    }
+
     fn form(&self, cx: &App) -> Form {
         let source = self.model.read(cx).desk.markdown_source();
         let path = &self.doc.path;
@@ -328,11 +332,11 @@ impl Paper {
             Kind::Text if self.as_text => Form::Text,
             Kind::Text if is_markdown(path) && !source => Form::Page,
             Kind::Text | Kind::Other if is_drawing(path) => Form::Picture,
-            Kind::Text if is_page(path) => Form::Live,
+            Kind::Text if self.preview_page(cx) => Form::Live,
             Kind::Text if papers::look(&self.doc.full).is_some() => Form::Made,
             Kind::Text => Form::Text,
             Kind::Other if is_picture(path) => Form::Picture,
-            Kind::Other if is_page(path) => Form::Live,
+            Kind::Other if self.preview_page(cx) => Form::Live,
             Kind::Other => match papers::kind(&self.doc.full) {
                 Some(papers::Kind::Video) if !self.mute => Form::Live,
                 Some(_) => Form::Made,
@@ -1625,7 +1629,7 @@ impl Paper {
             _ if is_text && papers::look(&self.doc.full) == Some(papers::Kind::Sheet) => {
                 Some(("table-2", tr::TABLE.get()))
             }
-            _ if is_text && is_page(path) => Some(("globe", tr::PAGE.get())),
+            _ if is_text && self.preview_page(cx) => Some(("globe", tr::PAGE.get())),
             _ if is_text && is_diagram(path) => Some(("layers", tr::DIAGRAM.get())),
             _ if is_text && papers::look(&self.doc.full).is_some() => {
                 Some(("file-text", tr::DOCUMENT.get()))

@@ -18,6 +18,11 @@ const WIDTH: f32 = 336.;
 /// Percents, for one press.
 const STEP: u32 = 5;
 
+const WEB_PREVIEW: tr::Text = tr::Text {
+    en: "Preview local HTML pages in the app",
+    ru: "Предпросмотр локальных HTML-страниц в приложении",
+};
+
 pub(crate) fn open_settings(model: &Entity<Model>, window: &mut Window, cx: &mut gpui::App) {
     crate::over::open(
         model,
@@ -325,6 +330,11 @@ impl Tune {
                         }
                         "settings-tree" => m.change_panel(|p| p.tree = !p.tree, cx),
                         "settings-long-answers" => m.toggle_long_answers(cx),
+                        "settings-web-preview" => {
+                            m.desk.kept.disable_web_preview = !m.desk.kept.disable_web_preview;
+                            m.save(cx);
+                            cx.notify();
+                        }
                         "settings-math" => m.toggle_math(cx),
                         "settings-markdown-drafts" => {
                             m.desk.kept.markdown_drafts = !m.desk.kept.markdown_drafts;
@@ -524,6 +534,13 @@ impl Tune {
                     )))
                 },
             )
+            .when(filter.has(&[WEB_PREVIEW]), |d| {
+                d.child(check((
+                    "settings-web-preview",
+                    WEB_PREVIEW.get(),
+                    !self.model.read(cx).desk.kept.disable_web_preview,
+                )))
+            })
             .when(filter.has(&[tr::RENDER_MATH]), |d| {
                 d.child(check((
                     "settings-math",

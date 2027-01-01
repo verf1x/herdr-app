@@ -230,6 +230,8 @@ pub struct Kept {
     /// Begin reading the next long final answer at its first paragraph.
     pub hold_long_answers: bool,
     pub render_math: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) disable_web_preview: bool,
     #[serde(skip_serializing_if = "crate::menu::links::editor::Editor::system")]
     pub(crate) editor: crate::menu::links::editor::Editor,
     /// Style Markdown in place without replacing its source characters.

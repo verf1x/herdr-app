@@ -1,7 +1,7 @@
 //! Reading and composing choices belong to this window profile.
 use super::*;
 
-fn option(scene: &mut Scene, query: &str, id: &'static str) {
+pub(super) fn option(scene: &mut Scene, query: &str, id: &'static str) {
     scene.press("preferences");
     scene.press("search-settings");
     scene.write(query);

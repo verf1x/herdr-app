@@ -1691,3 +1691,17 @@ fn the_comment_list_replaces_the_selection_offer_and_jumps_to_the_saved_line(
             .all(|n| n.from == 2 && n.to == 2 && n.quote.contains("one();"))
     );
 }
+
+#[gpui::test]
+fn preview_switch_survives_reopening_the_window(cx: &mut TestAppContext) {
+    let home = TempDir::new().unwrap();
+    let kept = Some(home.path().join("window.json"));
+    let mut files = Files::on(cx, shop(), kept.clone());
+    super::reading::option(&mut files, "предпросмотр локальных", "settings-web-preview");
+    files.pass(1000);
+    let mut files = Files::on(cx, files._shop, kept);
+    files.write_out("shop.html", "<title>Shop</title>");
+    files.link("shop.html");
+    assert!(files.sees("paper-body"));
+    assert!(!files.sees("paper-drawn"));
+}

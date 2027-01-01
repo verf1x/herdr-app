@@ -411,6 +411,7 @@ fn a_page_that_fails_says_why(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_film_plays_or_is_told_in_frames(cx: &mut TestAppContext) {
     let mut pages = Pages::open(cx);
+    super::reading::option(&mut pages, "html", "settings-web-preview");
     let film = format!("{}/a.mp4", pages.root);
     let source = "testsrc=duration=5:size=320x180:rate=8";
     let made = Command::new("ffmpeg")
@@ -1126,4 +1127,33 @@ fn a_missing_browser_can_be_added_without_closing_the_file(cx: &mut TestAppConte
     assert_eq!(pages.count(), 2);
     pages.tell(Event::Shown);
     assert!(pages.sees("live-page"));
+}
+
+#[gpui::test]
+fn preview_switch_keeps_html_as_text_until_enabled(cx: &mut TestAppContext) {
+    let mut pages = Pages::open(cx);
+    let toggle = |pages: &mut Pages| {
+        super::reading::option(pages, "html", "settings-web-preview");
+    };
+    toggle(&mut pages);
+    pages.write_out("shop.html", "<title>Shop</title>");
+    pages.link("shop.html");
+    assert_eq!(pages.count(), 0);
+    assert!(!pages.sees("paper-drawn"));
+    pages.press("paper-out");
+    let path = format!("{}/shop.html", pages.root);
+    let url = pages.cx.opened_url().unwrap();
+    let local = feed::places::file_url(&path, "");
+    // A Windows browser sees Linux files through the WSL share.
+    assert!(
+        url == local
+            || (url.starts_with("file://wsl.localhost/")
+                && url.ends_with(&local["file://".len()..]))
+    );
+    toggle(&mut pages);
+    assert_eq!(pages.count(), 1);
+    pages.tell(Event::Shown);
+    assert!(pages.sees("live-page"));
+    toggle(&mut pages);
+    assert!(!pages.sees("live-page"));
 }

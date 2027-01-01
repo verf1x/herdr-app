@@ -7,7 +7,10 @@ The optional desktop preview runs as `herdr-native` with its sibling
 or the `desktop` subdirectory of an explicit `HERDR_APP_HOME`. Use a fresh
 profile for tests. In the standalone preview, Settings > Window theme
 offers System, Light, Dark and Stillglass. The choice is saved in
-`window.json` and applies to detached chats too. The classic window commands below target `herdr-app`.
+`window.json` and applies to detached chats too. Turn off
+“Preview local HTML pages in the app” in Settings to read HTML as source.
+External browsers and video playback remain available.
+The classic window commands below target `herdr-app`.
 
 If `AGENTS.local.md` is in this folder, read it too: the person's own notes
 on their setup (what they changed and how they like it). Herdr never writes
