@@ -6,6 +6,7 @@ mod edits;
 mod grid;
 mod leaves;
 mod live;
+mod manage;
 mod noise;
 mod paint;
 mod paper;

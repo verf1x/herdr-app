@@ -29,6 +29,7 @@ use std::rc::Rc;
 use std::time::Duration;
 use talk::How;
 use talk::wire::{Hit, Request};
+mod actions;
 mod drafts;
 
 actions!(
@@ -151,6 +152,7 @@ pub struct FilesView {
     trees: Trees,
     /// Moves on with the trees and what is found.
     stamp: u64,
+    action: Option<actions::Form>,
     search: Entity<InputState>,
     found: Found,
     grep: Option<Task<()>>,
@@ -294,6 +296,7 @@ impl FilesView {
             _close: close,
             trees: Trees::default(),
             stamp: 0,
+            action: None,
             search,
             found: Found::default(),
             grep: None,
@@ -322,6 +325,10 @@ impl FilesView {
     /// Browsing the tree alone leaves the keyboard in the composer.
     pub fn has_focus(&self, window: &Window, cx: &App) -> bool {
         self.remote.focused(window, cx)
+            || self
+                .action
+                .as_ref()
+                .is_some_and(|a| a.target.focus_handle(cx).is_focused(window))
             || self.search.focus_handle(cx).is_focused(window)
             || self.navigation.focused(window)
             || self.paper().is_some() && self.focus.contains_focused(window, cx)
@@ -379,6 +386,7 @@ impl FilesView {
             self.cancel_pending(cx);
             let (was, is_on) = (self.seen.take(), root.is_some());
             (self.slow, self.is_slow) = (None, false);
+            self.action = None;
             self.seen = root;
             self.show_drafts = false;
             if on && !is_on {
@@ -1202,7 +1210,11 @@ impl FilesView {
         let dragged = PathBuf::from(&whole);
         let drags = ExternalPaths([dragged.clone()].into_iter().collect());
         let pressed = line.clone();
-        row.on_drag(drags, |_, _, _, cx| cx.new(|_| Empty))
+        row.group(format!("entry-{n}"))
+            .when(matches!(line, Line::Leaf(_)), |row| {
+                row.child(self.manage_button(n, path.clone(), look, cx))
+            })
+            .on_drag(drags, |_, _, _, cx| cx.new(|_| Empty))
             .external_drag_payload(move |_: &ExternalPaths, _, _| {
                 let files = FileDragPaths::new([(dragged.clone(), is_folder)]);
                 Some(ExternalDragPayload::Files(files))
@@ -1403,6 +1415,7 @@ impl FilesView {
             .flex_col()
             .when(!short || drafts.is_none(), |d| d.child(title))
             .child(field)
+            .children(self.form(look, cx))
             .children(drafts)
             .child(body)
     }
