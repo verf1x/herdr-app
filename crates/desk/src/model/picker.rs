@@ -128,9 +128,7 @@ fn checked(
     if let Some(value) = fields.get("speed") {
         set.speed = match value {
             Value::Null => None,
-            Value::String(s) if s == "default" && reset_speed && !model.speeds.is_empty() => {
-                Some(s.clone())
-            }
+            Value::String(s) if s == "default" && reset_speed => Some(s.clone()),
             Value::String(s) if s != "default" && model.speeds.iter().any(|(id, _)| id == s) => {
                 Some(s.clone())
             }
@@ -142,6 +140,22 @@ fn checked(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn switching_away_from_fast_can_reset_a_model_without_speeds() {
+        let models = [Model_ {
+            id: "ordinary".into(),
+            ..Default::default()
+        }];
+        let old = Settings {
+            speed: Some("fast".into()),
+            ..Default::default()
+        };
+        let patch = json!({"model":"ordinary","speed":"default"});
+        let choice = checked(&models, None, true, old, &patch).unwrap();
+        assert_eq!(choice.model.as_deref(), Some("ordinary"));
+        assert_eq!(choice.speed.as_deref(), Some("default"));
+    }
 
     #[test]
     fn checks_the_target_model_before_changing_any_setting() {
