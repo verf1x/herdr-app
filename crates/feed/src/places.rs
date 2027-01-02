@@ -973,6 +973,16 @@ mod tests {
     }
 
     #[test]
+    fn windows_documents_in_chat_keep_the_drive_and_line_range() {
+        let text = r#"`C:\site\index.html` `D:/src/page.rs:4-7` `C:relative.html` `x://host/file`"#;
+        let shown = linked(text, |words| Some(resolve("E:/chat", &place(words).path)));
+        assert_eq!(
+            shown,
+            r#"[`C:\site\index.html`](<C:/site/index.html>) [`D:/src/page.rs:4-7`](<D:/src/page.rs:4-7>) `C:relative.html` `x://host/file`"#
+        );
+    }
+
+    #[test]
     fn a_dollar_is_no_formula() {
         let of = |text: &str| linked(text, |_| None).into_owned();
         assert_eq!(
