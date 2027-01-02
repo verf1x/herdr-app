@@ -211,6 +211,16 @@ class Guards(unittest.TestCase):
             call.ResumeThread("thread"),
         ])
 
+    def test_comparison_refuses_a_replaced_or_unresized_window(self):
+        from unittest.mock import Mock
+        user = Mock()
+        window = (17, 1196, 788)
+        smoke.resize_comparison(user, lambda: window)
+        self.assertEqual(user.SetWindowPos.call_args.args[4:6], (1196, 788))
+        for after in [(17, 1296, 828), (18, 1196, 788)]:
+            with self.assertRaises(RuntimeError):
+                smoke.resize_comparison(user, Mock(side_effect=[window, after]))
+
     def test_stale_handle_and_dead_owner_are_rejected(self):
         first = (17, 1000, 600)
         smoke.verify_window(first, (17, 800, 600), True)

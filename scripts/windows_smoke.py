@@ -312,6 +312,16 @@ def verify_window(expected, current, running):
             "Test window or process changed, refusing to act")
 
 
+COMPARISON_SIZE = (1196, 788)
+
+
+def resize_comparison(user, owned):
+    before = owned()
+    # Do not move, reorder or activate the window on its private desktop.
+    checked(user.SetWindowPos(w.HWND(before[0]), None, 0, 0, *COMPARISON_SIZE, 0x0016))
+    require(owned() == (before[0], *COMPARISON_SIZE), "Comparison window was replaced or not resized")
+
+
 def capture(user, hwnd, width, height, output):
     gdi = c.WinDLL("gdi32", use_last_error=True)
     for func in (user.GetDC, gdi.CreateCompatibleDC, gdi.CreateCompatibleBitmap, gdi.SelectObject):
@@ -392,7 +402,7 @@ def job_memory(kernel, job):
     return struct.unpack_from("<Q", usage)[0]
 
 
-def smoke(app, root, env, mode, output, kitd_sha256=None):
+def smoke(app, root, env, mode, output, kitd_sha256=None, compare=False):
     user = c.WinDLL("user32", use_last_error=True)
     kernel = c.WinDLL("kernel32", use_last_error=True)
     user.CreateDesktopW.restype = kernel.CreateJobObjectW.restype = w.HANDLE
@@ -412,8 +422,9 @@ def smoke(app, root, env, mode, output, kitd_sha256=None):
             core_version = probe_core(kernel, job, root, env, stack)
         start = time.monotonic_ns()
         proc, pid = launch(kernel, job, app, root, env, stack)
-        for _ in range(80):
-            require(kernel.WaitForSingleObject(proc, 250) == 258, "Window process exited early")
+        poll_ms = 25 if compare else 250
+        for _ in range(20000 // poll_ms):
+            require(kernel.WaitForSingleObject(proc, poll_ms) == 258, "Window process exited early")
             first = window_for(user, desktop, pid)
             if first:
                 visible = time.monotonic_ns()
@@ -426,11 +437,15 @@ def smoke(app, root, env, mode, output, kitd_sha256=None):
             verify_window(first, current, kernel.WaitForSingleObject(proc, 0) == 258)
             return current
 
+        if compare:
+            resize_comparison(user, owned)
         test_wait = 4
         time.sleep(test_wait)
         hwnd = w.HWND(owned()[0])
         require(not user.IsHungAppWindow(hwnd), "Window unresponsive")
         require((profile / "keys.json").read_bytes() == keys, "Edited keys were replaced")
+        if compare:
+            require(owned()[1:] == COMPARISON_SIZE, "Comparison dimensions changed")
         memory = job_memory(kernel, job)
         working_set = window_working_set(kernel, proc)
         before_status = time.monotonic_ns()
@@ -454,6 +469,8 @@ def smoke(app, root, env, mode, output, kitd_sha256=None):
         successful(kernel, proc, 5000)
     metrics = {
         "mode": mode,
+        "poll_ms": poll_ms,
+        "window_size": [width, height],
         "visible_ms": (visible - start) / 1_000_000,
         "status_elapsed_ms": (completed - start) / 1_000_000,
         "status_command_ms": (completed - before_status) / 1_000_000,
@@ -498,6 +515,7 @@ def main():
     parser.add_argument("app", type=Path, help="herdr-app.exe or bin/window.exe of an unpacked candidate")
     parser.add_argument("mode", choices=["kit", "classic", "kit-local", "classic-local", "reference"])
     parser.add_argument("--core", type=Path, help="directory with herdr-core.exe (required for herdr-app.exe)")
+    parser.add_argument("--compare", action="store_true", help="poll every 25 ms and resize after visibility for memory comparison")
     parser.add_argument("--kit-mod", type=Path, help="reference only: 123d489 herdr/mods/kit")
     parser.add_argument("--kitd", type=Path, help="reference only: trusted 123d489 herdr-kitd.exe")
     args = parser.parse_args()
@@ -521,7 +539,7 @@ def main():
                 if args.mode == "reference":
                     import windows_kit_reference as kit
                     digest = kit.prepare(env, args.kit_mod, args.kitd)
-                smoke(app, Path(scratch), env, args.mode, output, digest)
+                smoke(app, Path(scratch), env, args.mode, output, digest, args.compare)
             print('DESK-19: neighbor unchanged, no synthetic markers copied')
 
 
