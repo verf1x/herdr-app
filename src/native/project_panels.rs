@@ -13,9 +13,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-#[cfg(test)]
-mod tests;
-
 pub(super) const ID: &str = "@project-mods";
 
 pub(super) fn tab() -> Guest {
@@ -48,7 +45,9 @@ impl Overview {
             .filter(|(_, view)| view.repo == repo)
             .map(|(id, view)| (id, view.name))
             .collect();
-        let approved = records.get(&repo).and_then(|record| record.approved.clone());
+        let approved = records
+            .get(&repo)
+            .and_then(|record| record.approved.clone());
         Ok(Some(Self {
             repo,
             offer: offer.map(Arc::new),
@@ -85,7 +84,11 @@ impl Work {
                 offer.decide_current(home, cwd, allow)?;
                 Ok(Answer::Overview(Overview::read(home, cwd)?))
             }
-            Self::Open { repo, id, generation } => {
+            Self::Open {
+                repo,
+                id,
+                generation,
+            } => {
                 anyhow::ensure!(
                     project::main_checkout(cwd)?.as_deref() == Some(repo.as_str()),
                     "The current project changed"
@@ -134,6 +137,8 @@ impl Panel {
                 panel.epoch += 1;
                 panel.busy = false;
                 panel.loaded = None;
+                panel.cwd = None;
+                panel.overview = None;
                 return;
             }
             panel.sync(window, cx);
@@ -195,10 +200,10 @@ impl Panel {
                 match result {
                     Ok(Answer::Overview(overview)) => panel.overview = overview,
                     Ok(Answer::Open {
-                    id,
-                    generation,
-                    view,
-                }) => {
+                        id,
+                        generation,
+                        view,
+                    }) => {
                         let repo = view.repo.clone();
                         match mount(id, view, window, cx) {
                             Ok(loaded) => {
@@ -229,7 +234,8 @@ impl Panel {
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 let (home, repo, generation) = (home.clone(), repo.clone(), generation.clone());
-                let unchanged = cx.background_executor()
+                let unchanged = cx
+                    .background_executor()
                     .spawn(async move { project::generation_current(&home, &repo, &generation) })
                     .await;
                 let keep = panel.update_in(cx, |panel, window, cx| {
@@ -306,18 +312,24 @@ impl Render for Panel {
                 .flex()
                 .flex_col()
                 .size_full()
-                .child(button("project-mod-back", tr::BACK.get(), look).on_click(
-                    cx.listener(move |panel, _, window, cx| {
-                        if panel.epoch == epoch {
-                            panel.close(window, cx);
-                        }
-                    }),
-                ))
+                .child(
+                    button("project-mod-back", tr::BACK.get(), look).on_click(cx.listener(
+                        move |panel, _, window, cx| {
+                            if panel.epoch == epoch {
+                                panel.close(window, cx);
+                            }
+                        },
+                    )),
+                )
                 .child(div().flex_1().min_h_0().child(loaded.root.clone()))
                 .into_any_element()
         } else {
             self.overview.as_ref().map_or_else(
-                || div().child(tr::PROJECT_MODS_LOCAL_REPO.get()).into_any_element(),
+                || {
+                    div()
+                        .child(tr::PROJECT_MODS_LOCAL_REPO.get())
+                        .into_any_element()
+                },
                 |overview| overview_body(overview, epoch, self.busy, look, cx),
             )
         };
@@ -338,11 +350,18 @@ impl Render for Panel {
                     .child(message.clone())
             }))
             .when(self.busy, |d| d.child(feed::icons::spinner(14., look.dim)))
-            .when(!self.busy && self.loaded.is_none() && self.cwd.is_some(), |d| {
-                d.child(button("project-mod-refresh", tr::TOOLS_REFRESH.get(), look).on_click(
-                    cx.listener(move |panel, _, window, cx| panel.request(epoch, Work::Scan, window, cx)),
-                ))
-            })
+            .when(
+                !self.busy && self.loaded.is_none() && self.cwd.is_some(),
+                |d| {
+                    d.child(
+                        button("project-mod-refresh", tr::TOOLS_REFRESH.get(), look).on_click(
+                            cx.listener(move |panel, _, window, cx| {
+                                panel.request(epoch, Work::Scan, window, cx)
+                            }),
+                        ),
+                    )
+                },
+            )
             .child(body)
     }
 }
@@ -354,9 +373,13 @@ fn overview_body(
     look: Look,
     cx: &mut Context<Panel>,
 ) -> AnyElement {
-    let mut body = div().flex().flex_col().gap(px(8.)).child(div().child(overview.repo.clone()));
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .child(div().child(overview.repo.clone()));
     if let Some(offer) = &overview.offer {
-        let decision = |allow, selector, text| {
+        let decision = |allow, selector: &'static str, text| {
             let offer = offer.clone();
             button(selector, text, look)
                 .debug_selector(move || selector.into())
@@ -374,7 +397,9 @@ fn overview_body(
             .child(div().child(tr::PROJECT_MODS_RUN_PROGRAMS.get()))
             .when(!busy, |d| {
                 d.child(
-                    div().flex().gap(px(8.))
+                    div()
+                        .flex()
+                        .gap(px(8.))
                         .child(decision(false, "project-mod-decline", tr::DECLINE.get()))
                         .child(decision(true, "project-mod-approve", tr::ALLOW.get())),
                 )
@@ -386,15 +411,26 @@ fn overview_body(
             let id = id.clone();
             let generation = generation.clone();
             let selector = format!("project-mod-open-{title}");
-            div().child(button(SharedString::from(format!("project-mod-open-{id}")), title.clone(), look)
+            div().child(
+                button(
+                    SharedString::from(format!("project-mod-open-{id}")),
+                    title.clone(),
+                    look,
+                )
                 .debug_selector(move || selector.clone())
                 .on_click(cx.listener(move |panel, _, window, cx| {
-                    panel.request(epoch, Work::Open {
-                        repo: repo.clone(),
-                        id: id.clone(),
-                        generation: generation.clone(),
-                    }, window, cx);
-                })))
+                    panel.request(
+                        epoch,
+                        Work::Open {
+                            repo: repo.clone(),
+                            id: id.clone(),
+                            generation: generation.clone(),
+                        },
+                        window,
+                        cx,
+                    );
+                })),
+            )
         }));
     }
     if overview.offer.is_none() && overview.views.is_empty() {
@@ -402,3 +438,6 @@ fn overview_body(
     }
     body.into_any_element()
 }
+
+#[cfg(test)]
+mod tests;

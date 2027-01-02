@@ -15,8 +15,20 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
     let checkout = home.join("repo");
     let source = checkout.join(".herdr/mods/probe");
     std::fs::create_dir_all(&source).unwrap();
-    assert!(crate::spawn::command("git").arg("init").arg(&checkout).output().unwrap().status.success());
-    std::fs::write(source.join("main.js"), "throw new Error('opened without a click');").unwrap();
+    assert!(
+        crate::spawn::command("git")
+            .arg("init")
+            .arg(&checkout)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    std::fs::write(
+        source.join("main.js"),
+        "throw new Error('opened without a click');",
+    )
+    .unwrap();
 
     cx.update(|cx| {
         gpui_base::init(cx);
@@ -33,7 +45,9 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
         cx.update(|window, cx| window.draw(cx).clear(cx));
     };
     redraw(cx);
-    let button = cx.debug_bounds("project-mod-approve").expect("trust prompt");
+    let button = cx
+        .debug_bounds("project-mod-approve")
+        .expect("trust prompt");
     assert!(cx.debug_bounds("project-mod-open-probe").is_none());
     cx.simulate_click(button.center(), Modifiers::default());
     redraw(cx);
