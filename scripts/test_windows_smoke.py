@@ -78,7 +78,19 @@ class Measurements(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "JS Kit"):
                 self.check_measurements("herdr-app.exe", packaged=False, reference=True)
 
-    def check_measurements(self, binary, packaged, reference=False):
+    def test_reopen_checks_the_final_receipt_after_close_in_the_same_job(self):
+        with patch("windows_kit_reference.rendered", return_value=True) as rendered:
+            self.check_measurements("window.exe", packaged=True, reference=True, reopen=True)
+            self.assertEqual(rendered.call_count, 2)
+            self.assertEqual(rendered.call_args.kwargs["previous"], 1234)
+
+    def test_native_reopen_checks_the_engine_and_resizes_twice(self):
+        with patch.object(smoke, "wait_for_engine") as ready, patch.object(smoke, "resize_comparison") as resize:
+            self.check_measurements("herdr-app.exe", packaged=False, native=True, reopen=True)
+            self.assertEqual(ready.call_count, 2)
+            self.assertEqual(resize.call_count, 2)
+
+    def check_measurements(self, binary, packaged, reference=False, reopen=False, native=False):
         events = []
         kernel, user = Mock(), Mock()
         kernel.WaitForSingleObject.return_value = 258
@@ -87,8 +99,11 @@ class Measurements(unittest.TestCase):
         def launch(kernel, job, app, root, env, stack, *, args=(), stdout=None):
             events.append(args[0] if args else "app")
             self.assertEqual((job, stack), ("job", "stack"))
+            if not args and events.count("app") == 2:
+                self.assertEqual(events[-2], "closed")
+                self.assertEqual(json.loads((root / "settings.json").read_bytes())["saved"], True)
             if args == ("status",):
-                stdout.write_text(json.dumps({"layout": "kit" if reference else "main", "overlays": [], "errors": []}))
+                stdout.write_text(json.dumps({"layout": "kit" if reference or native else "main", "overlays": [], "errors": []}))
             if args == ("--version",):
                 self.assertEqual(app, root / "core/herdr-core.exe")
                 stdout.write_text("hc 0.1.23\n")
@@ -112,26 +127,45 @@ class Measurements(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             env = dict(HERDR_APP_HOME=tmp, HERDR_NATIVE_HOME=tmp, HC_SESSION="test",
-                       HERDR_CORE_DIRS=str(root / "core"))
+                       HERDR_CORE_DIRS=str(root / "core"), LOCALAPPDATA=tmp)
+
+            def success(kernel, proc, timeout):
+                if timeout == 5000:
+                    events.append("closed")
+                    settings = root / "settings.json"
+                    saved = json.loads(settings.read_bytes()) if settings.exists() else {}
+                    self.assertEqual(saved.get("interface"), None if native else "classic")
+                    settings.write_text(json.dumps({**saved, "saved": True}))
+                    (root / "shared.json").write_text('{"test.kit.rendered":{"session":"test","at":1234}}')
+
             private = nullcontext(("desktop", "job", "stack"))
             with (
                 patch.object(smoke.c, "WinDLL", create=True, side_effect=[user, kernel]),
-                patch.object(smoke, "isolated_job", return_value=private),
-                patch.object(smoke, "window_for", return_value=(7, 1180, 780)),
+                patch.object(smoke, "isolated_job", return_value=private) as job,
+                patch.object(smoke, "window_for", return_value=(7, *smoke.COMPARISON_SIZE)),
                 patch.object(smoke, "launch", side_effect=launch),
                 patch.object(smoke, "job_memory", side_effect=memory),
-                patch.object(smoke, "successful"),
-                patch.object(smoke, "capture"),
+                patch.object(smoke, "successful", side_effect=success),
+                patch.object(smoke, "capture") as capture,
                 patch("builtins.print"),
                 patch.object(smoke.time, "sleep", side_effect=lambda n: events.append(n)),
                 patch.object(smoke.time, "monotonic_ns", side_effect=[
-                    100_000_000, 350_000_000, 4_425_000_000, 4_500_000_000
+                    100_000_000, 350_000_000, 4_425_000_000, 4_500_000_000,
+                    5_000_000_000, 5_125_000_000, 9_125_000_000, 9_200_000_000,
                 ]),
             ):
-                mode = "reference" if reference else "classic"
-                smoke.smoke(root / binary, root, env, mode, root, "digest" if reference else None)
-                self.assertEqual(json.loads((root / "settings.json").read_bytes())["interface"], "classic")
-            self.assertEqual(events, (["--version"] if packaged else []) + ["app", 4, "memory", "working_set", "status"])
+                mode = "reference" if reference else "kit" if native else "classic"
+                smoke.smoke(root / binary, root, env, mode, root, "digest" if reference else None,
+                            compare=native, reopen=reopen)
+            job.assert_called_once()
+            cycle = ["app", 4, "memory", "working_set", "status", "closed"]
+            self.assertEqual(events, (["--version"] if packaged else []) + cycle * (2 if reopen else 1))
+            if reopen:
+                warm = json.loads((root / "reopen/metrics.json").read_bytes())
+                self.assertEqual(warm["visible_ms"], 125)
+                self.assertEqual(warm["launch"], "reopen")
+                self.assertEqual(capture.call_args.args[-1], root / "reopen/window.bmp")
+                self.assertTrue((root / "reopen-status.json").exists())
             metrics = json.loads((root / "metrics.json").read_text())
             self.assertEqual(metrics["mode"], mode)
             if reference:

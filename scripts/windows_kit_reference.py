@@ -132,7 +132,7 @@ export const BIN =""")
     if (this.name === "chat" && !this.reported && store.chatShown() &&
         this.part.engine.ws && this.part.engine.catalogSocket === this.part.engine.ws) {{
       this.reported = true;
-      reportDraw("{MARK}", {json.dumps(env["HC_SESSION"])});
+      reportDraw("{MARK}", {{session: {json.dumps(env["HC_SESSION"])}, at: Date.now()}});
     }}
     const side = SIDES[this.name];""")
     binary = home / ".local/bin/herdr-kitd.exe"
@@ -145,11 +145,21 @@ export const BIN =""")
     return hashlib.sha256(data).hexdigest()
 
 
-def rendered(env):
+def receipt(env):
+    shared = json.loads(read(Path(env["HERDR_APP_HOME"]) / "shared.json"))
+    mark = shared.get(MARK)
+    if isinstance(mark, dict) and mark.get("session") == env["HC_SESSION"]:
+        at = mark.get("at")
+        if type(at) is int and at > 0:
+            return at
+    return None
+
+
+def rendered(env, previous=None):
     try:
-        shared = json.loads(read(Path(env["HERDR_APP_HOME"]) / "shared.json"))
+        current = receipt(env)
         daemon = json.loads(read(Path(env["HERDR_KIT_STATE"]) / "daemon.json"))
     except (FileNotFoundError, json.JSONDecodeError):
         return False
-    return (shared.get(MARK) == env["HC_SESSION"] and
+    return (current is not None and current != previous and
             all(type(daemon.get(k)) is int and daemon[k] > 0 for k in ("pid", "host")))

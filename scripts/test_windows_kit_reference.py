@@ -60,4 +60,11 @@ class Reference(unittest.TestCase):
         shared.write_text(json.dumps({kit.MARK:"wrong"}))
         self.assertFalse(kit.rendered(self.env))
         shared.write_text(json.dumps({kit.MARK:self.env["HC_SESSION"]}))
+        self.assertFalse(kit.rendered(self.env))
+        def report(at):
+            shared.write_text(json.dumps({kit.MARK: {"session": self.env["HC_SESSION"], "at": at}}))
+        report(100)
         self.assertTrue(kit.rendered(self.env))
+        self.assertFalse(kit.rendered(self.env, previous=100))
+        report(200)
+        self.assertTrue(kit.rendered(self.env, previous=100))

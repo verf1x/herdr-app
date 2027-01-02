@@ -402,7 +402,7 @@ def job_memory(kernel, job):
     return struct.unpack_from("<Q", usage)[0]
 
 
-def smoke(app, root, env, mode, output, kitd_sha256=None, compare=False):
+def smoke(app, root, env, mode, output, kitd_sha256=None, compare=False, reopen=False):
     user = c.WinDLL("user32", use_last_error=True)
     kernel = c.WinDLL("kernel32", use_last_error=True)
     user.CreateDesktopW.restype = kernel.CreateJobObjectW.restype = w.HANDLE
@@ -416,10 +416,16 @@ def smoke(app, root, env, mode, output, kitd_sha256=None, compare=False):
         (profile / "settings.json").write_text('{"interface":"classic"}', encoding="utf8")
     keys = b'{"global":{"ctrl-shift-j":"space.new"}}'
     (profile / "keys.json").write_bytes(keys)
-    core_version = None
-    with isolated_job(kernel, user, env["HC_SESSION"]) as (desktop, job, stack):
-        if app.name == "window.exe":
-            core_version = probe_core(kernel, job, root, env, stack)
+
+    def measure(destination, *, second=False):
+        previous = None
+        if reference:
+            import windows_kit_reference as kit
+            if second:
+                # The first window may have redrawn after status. Read the
+                # final persisted receipt only once its process has exited.
+                previous = kit.receipt(env)
+                require(previous is not None, "Missing first JS Kit receipt")
         start = time.monotonic_ns()
         proc, pid = launch(kernel, job, app, root, env, stack)
         poll_ms = 25 if compare else 250
@@ -449,7 +455,7 @@ def smoke(app, root, env, mode, output, kitd_sha256=None, compare=False):
         memory = job_memory(kernel, job)
         working_set = window_working_set(kernel, proc)
         before_status = time.monotonic_ns()
-        status_file = root / "status.json"
+        status_file = root / ("reopen-status.json" if second else "status.json")
         status, _ = launch(kernel, job, app, root, env, stack, args=("status",), stdout=status_file)
         successful(kernel, status, 10000)
         completed = time.monotonic_ns()
@@ -457,35 +463,47 @@ def smoke(app, root, env, mode, output, kitd_sha256=None, compare=False):
         require(state["layout"] == ("main" if classic and not reference else "kit"), "Wrong layout")
         require(not state.get("errors"), "Window reported errors")
         if reference:
-            import windows_kit_reference as kit
-            require(state.get("errors") == [] and state.get("overlays") == [] and kit.rendered(env),
+            require(state.get("errors") == [] and state.get("overlays") == [] and kit.rendered(env, previous=previous),
                     "JS Kit chat did not render with the private engine or an overlay obscured it")
         elif not classic:
             wait_for_engine(native, Path(env["LOCALAPPDATA"]), owned)
         _, width, height = owned()
-        capture(user, hwnd, width, height, output / "window.bmp")
+        capture(user, hwnd, width, height, destination / "window.bmp")
         owned()
         checked(user.PostMessageW(hwnd, 0x10, 0, 0))  # WM_CLOSE
         successful(kernel, proc, 5000)
-    metrics = {
-        "mode": mode,
-        "poll_ms": poll_ms,
-        "window_size": [width, height],
-        "visible_ms": (visible - start) / 1_000_000,
-        "status_elapsed_ms": (completed - start) / 1_000_000,
-        "status_command_ms": (completed - before_status) / 1_000_000,
-        "test_wait_ms": test_wait * 1000,
-        "pre_status_job_memory_bytes": memory,
-        "pre_status_window_working_set_bytes": working_set,
-    }
-    if reference:
-        metrics.update(kitd_sha256=kitd_sha256, kit_mod_sha256=kit.MOD_SHA256, kit_mod_revision="123d489")
-    if core_version is not None:
-        metrics["core_version"] = core_version
-    encoded = json.dumps(metrics)
-    write_artifact(output / "metrics.json", (encoded + "\n").encode("utf8"))
-    print(encoded)
-    print(f"{mode}: {width}x{height}, {state['layout']}, closed normally. {output}")
+        metrics = {
+            "mode": mode,
+            "poll_ms": poll_ms,
+            "window_size": [width, height],
+            "visible_ms": (visible - start) / 1_000_000,
+            "status_elapsed_ms": (completed - start) / 1_000_000,
+            "status_command_ms": (completed - before_status) / 1_000_000,
+            "test_wait_ms": test_wait * 1000,
+            "pre_status_job_memory_bytes": memory,
+            "pre_status_window_working_set_bytes": working_set,
+        }
+        if reference:
+            metrics.update(kitd_sha256=kitd_sha256, kit_mod_sha256=kit.MOD_SHA256, kit_mod_revision="123d489")
+        if core_version is not None:
+            metrics["core_version"] = core_version
+        if reopen:
+            metrics["launch"] = "reopen" if second else "first"
+        encoded = json.dumps(metrics)
+        write_artifact(destination / "metrics.json", (encoded + "\n").encode("utf8"))
+        print(encoded)
+        print(f"{mode}: {width}x{height}, {state['layout']}, closed normally. {destination}")
+
+    core_version = None
+    with isolated_job(kernel, user, env["HC_SESSION"]) as (desktop, job, stack):
+        if app.name == "window.exe":
+            core_version = probe_core(kernel, job, root, env, stack)
+        measure(output)
+        if reopen:
+            destination = output / "reopen"
+            plain_directory(output)
+            destination.mkdir()
+            measure(destination, second=True)
 
 
 def cleanup_profile(directory):
@@ -515,6 +533,7 @@ def main():
     parser.add_argument("app", type=Path, help="herdr-app.exe or bin/window.exe of an unpacked candidate")
     parser.add_argument("mode", choices=["kit", "classic", "kit-local", "classic-local", "reference"])
     parser.add_argument("--core", type=Path, help="directory with herdr-core.exe (required for herdr-app.exe)")
+    parser.add_argument("--reopen", action="store_true", help="repeat after normal close with the same profile and job")
     parser.add_argument("--compare", action="store_true", help="poll every 25 ms and resize after visibility for memory comparison")
     parser.add_argument("--kit-mod", type=Path, help="reference only: 123d489 herdr/mods/kit")
     parser.add_argument("--kitd", type=Path, help="reference only: trusted 123d489 herdr-kitd.exe")
@@ -539,7 +558,7 @@ def main():
                 if args.mode == "reference":
                     import windows_kit_reference as kit
                     digest = kit.prepare(env, args.kit_mod, args.kitd)
-                smoke(app, Path(scratch), env, args.mode, output, digest, args.compare)
+                smoke(app, Path(scratch), env, args.mode, output, digest, args.compare, args.reopen)
             print('DESK-19: neighbor unchanged, no synthetic markers copied')
 
 
