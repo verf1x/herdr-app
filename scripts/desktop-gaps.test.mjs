@@ -55,3 +55,22 @@ test("priorities put failures first and count distinct rows per path", () => {
   assert.throws(() => gaps({ rows: [...rows, rows[0]] }));
   assert.throws(() => gaps({ rows: [row("X", [], "unknown")] }));
 });
+
+test("OS-only probes keep their coverage status and do not classify neighbouring tests", () => {
+  const pipe = "web/src/chromium/pipe.rs";
+  const paths = [
+    "web/tests/page.rs", "web/src/chromium/pipe/desktop.rs", "web/tests/support/pipe_peer.rs",
+    "client/tests/support/console.rs", "desk/tests/support/wsl_explorer.rs",
+    "desk/tests/system_access.rs", "desk/tests/system_access/probe.rs", "desk/tests/system_access/win.rs",
+    "scripts/test-native-windows.ps1", "scripts/test-native-wsl",
+  ];
+  const rows = paths.map(path => row(path, [check(path)]));
+  const windows = "a_new_windows_process_can_use_both_ends_of_the_browser_transport";
+  rows.push(row("windows", [{ ...check(pipe), test: windows }]), row("common", [check(pipe)]));
+  const report = gaps({ rows });
+  assert.equal(report.scopes["platform-specific"], paths.length + 1);
+  assert.equal(report.scopes.desktop, 1);
+  assert.equal(report.status.missing, rows.length);
+  assert.equal(report.rows.at(-1).scope, "desktop");
+  assert.equal(report.priorities.find(p => p.path === pipe).scope, "ambiguous");
+});

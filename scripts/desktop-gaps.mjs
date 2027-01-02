@@ -4,7 +4,24 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-function scopeOf(path) {
+// These paths hide their OS requirements behind a harness or a parent module.
+const platformOnly = new Set([
+  "web/tests/page.rs", // WebKit runs only on macOS.
+  "desk/tests/system_access.rs", // The accessibility probe runs on macOS and Windows.
+  "desk/tests/system_access/probe.rs",
+  "desk/tests/system_access/win.rs",
+  "web/src/chromium/pipe/desktop.rs",
+  "web/tests/support/pipe_peer.rs",
+  "client/tests/support/console.rs",
+  "desk/tests/support/wsl_explorer.rs",
+  "scripts/test-native-windows.ps1",
+  "scripts/test-native-wsl",
+]);
+
+function scopeOf(path, test) {
+  if (platformOnly.has(path)) return "platform-specific";
+  if (path === "web/src/chromium/pipe.rs" &&
+      test === "a_new_windows_process_can_use_both_ends_of_the_browser_transport") return "platform-specific";
   if (/(?:^|\/)(?:phone|mobile|ios|android)(?:\/|\.|$)|^scripts\/test-native-phone(?:-|$)/.test(path)) return "mobile";
   if (/(?:^|\/)(?:gpui-pre-)?(?:windows|wsl|linux|macos|mac|apple)(?:\/|\.|$)/.test(path)) return "platform-specific";
   if (/^(?:(?:\.\.\/)?(?:src\/native(?:\/|\.rs$)|tests\/native_clipboard\.rs$)|(?:desk|feed|web|papers)\/|bench\/window\/|scripts\/test-native-window$)/.test(path)) return "desktop";
@@ -14,7 +31,7 @@ function scopeOf(path) {
 function outstanding(row) {
   const sources = new Set(row.checks.map(c => c.path));
   const pending = row.checks.filter(c => c.status !== "matched").map(({ path, status, test }) => ({
-    path, status, test, scope: status === "ambiguous" || !path ? "ambiguous" : scopeOf(path),
+    path, status, test, scope: status === "ambiguous" || !path ? "ambiguous" : scopeOf(path, test),
   }));
   if (row.unsupported || !row.checks.length) {
     // Non-Rust scripts may be the only named source. Never attribute prose
@@ -58,6 +75,7 @@ export function gaps(input) {
       if (!check.path) continue;
       const key = check.status + ":" + check.path;
       const bucket = buckets.get(key) ?? { path: check.path, status: check.status, scope: check.scope, ids: [] };
+      if (bucket.scope !== check.scope) bucket.scope = "ambiguous";
       if (bucket.ids.at(-1) !== id) bucket.ids.push(id);
       buckets.set(key, bucket);
     }
