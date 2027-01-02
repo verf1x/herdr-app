@@ -1059,6 +1059,57 @@ mod tests {
         assert_eq!(notices.read_with(cx, |n, _| *n), 1);
     }
 
+    #[gpui::test]
+    fn a_queued_lookup_retires_a_link_after_the_file_is_removed(cx: &mut gpui::TestAppContext) {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("gone.js");
+        std::fs::write(&file, "").unwrap();
+        cx.update(gpui_base::init);
+        let feed = cx.new(|cx| {
+            let head = Head::default();
+            let rows = Rows::new(0, vec![], &head);
+            Feed::new(rows, head, folder.path().to_str().unwrap(), "Claude Code", cx)
+        });
+        cx.run_until_parked();
+
+        let source = "See `gone.js`.";
+        let render = |feed: &Feed| {
+            let bits = feed
+                .prose
+                .borrow_mut()
+                .bits("a", 0, source.len(), None, false, || source.into());
+            match &*bits {
+                [Bit::Words(words, _, _, _)] => words.to_string(),
+                _ => panic!("only words"),
+            }
+        };
+        feed.update(cx, |feed, cx| {
+            assert_eq!(render(feed), source);
+            feed.look_for_places(cx);
+        });
+        cx.run_until_parked();
+        feed.read_with(cx, |feed, _| {
+            assert!(render(feed).starts_with("See [`gone.js`](<"));
+        });
+
+        let notices = cx.new(|cx| {
+            cx.observe(&feed, |n: &mut usize, _, _| *n += 1).detach();
+            0
+        });
+        std::fs::remove_file(file).unwrap();
+        feed.update(cx, |feed, cx| {
+            // A second row queued this lookup before the first result arrived.
+            feed.prose.borrow_mut().places.asked.insert("gone.js".into());
+            feed.look_for_places(cx);
+        });
+        cx.run_until_parked();
+        feed.read_with(cx, |feed, _| {
+            assert_eq!(feed.prose.borrow().places.known.get("gone.js"), Some(&None));
+            assert_eq!(render(feed), source);
+        });
+        assert_eq!(notices.read_with(cx, |n, _| *n), 1);
+    }
+
     #[test]
     fn a_path_is_a_link_once_it_is_found() {
         let folder = tempfile::tempdir().unwrap();
