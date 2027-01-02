@@ -117,7 +117,8 @@ export default class Picker extends View {
     const all = by(agents(), "tab");
     const allPanes = panes();
     const perTab = by(allPanes, "tab");
-    const live = terminals().filter((x) => x.state === "live");
+    const reported = new Map(terminals().map((term) => [term.address, term]));
+    const live = [...reported.values()].filter((term) => term.state === "live");
     const children = by(live, "parent");
     const paned = new Set(allPanes.map((p) => p.terminal));
     const terms = new Map(live.map((x) => [x.address, x]));
@@ -138,18 +139,26 @@ export default class Picker extends View {
     const groups = spaces().map((w) => {
       const ctxs = [];
       for (const ctx of w.tabs) {
-        const mine = all.get(ctx.id) ?? [];
-        const own = perTab.get(ctx.id) ?? [];
+        const tabPanes = perTab.get(ctx.id) ?? [];
+        const split = tabPanes.filter(p => p.pane).length > 1;
+        const searchable = (address) => {
+          if (!address) return true;
+          const term = reported.get(address);
+          return term ? term.state === "live" : !split;
+        };
+        // Use the same live panes for direct results, tab hints and tab labels.
+        const own = tabPanes.filter(p => searchable(p.terminal));
+        const mine = (all.get(ctx.id) ?? []).filter(a => searchable(a.address));
         const name = label(ctx, own.find((p) => p.program?.agent) ?? own[0]);
         const who = mine.map((a) => a.program?.name ?? "agent").join(" · ");
         let team = 0;
         for (const a of mine) team += descendants(a.address, false).length;
-        if (words.length && own.filter(p => p.pane).length > 1) {
+        if (words.length && split) {
           const common = [w.name, ctx.named ? ctx.name : ""].join(" ");
           const commonWords = common.toLowerCase();
           const panes = own.flatMap((pane) => {
             const term = terms.get(pane.terminal);
-            if (!pane.pane || (pane.terminal && !term)) return [];
+            if (!pane.pane) return [];
             const title = pane.name || pane.title || pane.program?.name || pane.terminal;
             const cwd = pane.cwd || term?.cwd;
             const where = [cwd, pane.terminal].filter(Boolean).join(" · ");
@@ -236,6 +245,7 @@ export default class Picker extends View {
 
   render() {
     const t = theme();
+    const filter = this.filter;
     const rows = this.rows();
     const pickable = rows.filter((r) => r.kind !== "head");
     // Opens on where you are.
@@ -353,9 +363,11 @@ export default class Picker extends View {
         if (k === "down") this.at = (this.at + 1) % pickable.length;
         else if (k === "up") this.at = (this.at + pickable.length - 1) % pickable.length;
         else if (k === "d" && e.modifiers.control) {
-          if (sel?.kind === "ctx" && !sel.pane) {
+          const selected = pickable[this.at];
+          if (this.filter === filter && selected?.kind === "ctx" && !selected.pane &&
+            spaces().some(w => w.id === selected.w.id && w.tabs.some(tab => tab.id === selected.ctx.id))) {
             this.close();
-            run("tab.close", { id: sel.ctx.id });
+            run("tab.close", { id: selected.ctx.id });
           }
         } else return;
         this.shownPane = pickable[this.at]?.pane ? pickable[this.at] : null;
