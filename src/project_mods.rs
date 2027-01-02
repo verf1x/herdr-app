@@ -288,8 +288,9 @@ impl Offer {
             let dir = tmp.join(&id);
             fs::create_dir(&dir)?;
             let assets = format!(".projects/{repo}/{}/{id}", self.digest);
-            for (path, Captured { bytes, executable }) in &self.files {
+            for (path, captured) in &self.files {
                 let Ok(rel) = path.strip_prefix(name) else { continue };
+                let bytes = &captured.bytes;
                 let dest = dir.join(rel);
                 fs::create_dir_all(dest.parent().unwrap())?;
                 let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&dest)?;
@@ -314,7 +315,7 @@ impl Offer {
                     file.write_all(bytes)?;
                 }
                 #[cfg(unix)]
-                if *executable {
+                if captured.executable {
                     use std::os::unix::fs::PermissionsExt;
                     let mut permissions = file.metadata()?.permissions();
                     permissions.set_mode(permissions.mode() | 0o100);

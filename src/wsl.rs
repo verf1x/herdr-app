@@ -708,6 +708,7 @@ pub fn linux_path_if_active(path: &Path) -> Result<String, String> {
 mod tests {
     use super::*;
     // The cleanup assertion inventories this process's capture files.
+    #[cfg(unix)]
     static CAPTURE_TESTS: Mutex<()> = Mutex::new(());
 
     #[cfg(unix)]
