@@ -7668,10 +7668,10 @@ mod tests {
             this.close_overlay("hidden", window, cx);
             assert_eq!(this.copies[&slot].id, instance);
             this.handle(Request::FromProject {owner:id.clone(), generation:offer.digest.clone(), request:Box::new(Request::OpenOverlay {
-                id:"from-old-generation".into(), spec:json!({"kind":"window","mod":"heavy"})
+                id:"core-update-error".into(), spec:json!({"kind":"window","mod":"heavy"})
             })}, window, cx);
-            assert!(this.shown_overlays().any(|o| o.id == "from-old-generation" && o.project.as_ref() == Some(&id)));
-            let child = &this.copies["overlay:from-old-generation"];
+            assert!(this.shown_overlays().any(|o| o.id == "core-update-error" && o.project.as_ref() == Some(&id)));
+            let child = &this.copies["overlay:core-update-error"];
             assert_eq!(child.inst.name, "heavy");
             assert!(child.root.is_some());
             instance
@@ -7687,8 +7687,8 @@ mod tests {
             let views = crate::project_mods::views(&home, &records);
             for task in this.apply_projects(Some(repo), records, views, window, cx) { task.detach(); }
             assert_ne!(this.copies[&format!("overlay:mod-{id}")].id, instance);
-            assert!(!this.overlays.iter().any(|o| o.id == "from-old-generation"));
-            assert!(!this.copies.contains_key("overlay:from-old-generation"));
+            assert!(!this.overlays.iter().any(|o| o.id == "core-update-error"));
+            assert!(!this.copies.contains_key("overlay:core-update-error"));
             assert!(!this.overlays.iter().any(|o| o.id == "layout"));
             this.handle(queued, window, cx);
             assert!(!this.overlays.iter().any(|o| o.id == "queued-by-old-copy"));
