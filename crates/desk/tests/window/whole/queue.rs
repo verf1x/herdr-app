@@ -279,6 +279,8 @@ fn two_windows_share_the_queue_but_keep_their_own_project_tabs_and_draft(cx: &mu
     second.till("other project", |m, _| m.here().is_some_and(|o| o.chat == "away"));
     second.scene.frame(240);
     second.scene.write("private draft");
+    first.scene.frame(240);
+    look_at_the_card();
     first.scene.press("allow");
     first.done("claude", "follow up");
     second.till("shared chat finished in background", |m, _| {

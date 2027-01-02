@@ -6,6 +6,12 @@ mod resets;
 fn the_empty_sidebar_still_opens_limits_without_a_dangling_caption(cx: &mut TestAppContext) {
     let mut scene = Scene::starting(cx, None);
     scene.hear(vec![Word::Here]);
+    for id in ["claude", "codex"] {
+        let mut missing = agent(id);
+        missing.installed = false;
+        scene.hear(vec![Word::News(News::Agent(missing))]);
+    }
+    scene.frame(240);
     assert!(scene.sees("limits-caption: Limits"));
     scene.press("limits-line");
     assert!(scene.sees("limits"));
