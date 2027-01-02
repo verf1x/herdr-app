@@ -1400,8 +1400,12 @@ fn list_width(model: &Model, window: &Window, look: Look) -> f32 {
         .is_some()
         .then_some(crate::panel::LEAST)
         .unwrap_or(0.);
-    (side::width(model) + inset)
-        .min((f32::from(window.viewport_size().width) - 320. - panel_reserve).max(180.))
+    let room = f32::from(window.viewport_size().width) - crate::panel::TALK - panel_reserve;
+    if panel_reserve > 0. && room < 180. {
+        0.
+    } else {
+        (side::width(model) + inset).min(room.max(180.))
+    }
 }
 
 /// The width of the conversation and the panel together.
