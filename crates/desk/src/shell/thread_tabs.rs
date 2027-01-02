@@ -121,7 +121,12 @@ pub(crate) fn compact_chat(model: &Model, window: &Window, look: Look) -> bool {
         && (180.0..full).contains(&height)
         && !model.windows.single()
         && model.desk.open().is_some_and(|row| {
-            model.desk.kept.thread_tabs.groups.contains_key(checkout(row))
+            model
+                .desk
+                .kept
+                .thread_tabs
+                .groups
+                .contains_key(checkout(row))
         })
 }
 
@@ -140,14 +145,15 @@ impl Shell {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(4.))
+            .gap(px(if look.stillglass { 3. } else { 4. }))
             .px(px(8.))
             .h(px(STRIP_HEIGHT))
             .w_full()
             .overflow_x_scroll()
             .text_size(px(SMALL))
-            .border_b_1()
-            .border_color(look.border);
+            .when(!look.stillglass, |d| {
+                d.border_b_1().border_color(look.border)
+            });
         for (index, id) in group.ids.iter().enumerate() {
             let Some(row) = model.desk.row(id) else {
                 continue;
@@ -168,11 +174,13 @@ impl Shell {
                 .flex()
                 .items_center()
                 .flex_none()
-                .gap(px(6.))
-                .h(px(25.))
-                .max_w(px(210.))
                 .px(px(7.))
-                .rounded(px(6.))
+                .when(look.stillglass, |d| {
+                    d.gap(px(4.)).h(px(28.)).max_w(px(175.)).rounded(px(14.))
+                })
+                .when(!look.stillglass, |d| {
+                    d.gap(px(6.)).h(px(25.)).max_w(px(210.)).rounded(px(6.))
+                })
                 .cursor_pointer()
                 .aria_label(title.clone())
                 .aria_selected(active)

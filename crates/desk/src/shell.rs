@@ -256,6 +256,7 @@ pub struct Shell {
     /// Window resizes and a dragged splitter follow the hand without easing.
     viewport: Pixels,
     pulled: bool,
+    pub(crate) blur_applied: bool,
     /// The field (or another control) covered by the temporary thread list.
     drawer_back: Option<FocusHandle>,
 }
@@ -444,6 +445,7 @@ impl Shell {
             glides: None,
             viewport: window.viewport_size().width,
             pulled: false,
+            blur_applied: false,
             drawer_back: None,
         }
     }
@@ -761,11 +763,17 @@ impl Shell {
         let show_project = (model.remote_machine().is_none() && !model.panel_project().is_empty())
             || self.guest_visible("@project-mods", cx);
         // Keep the active tab reachable so it can still be closed after navigation.
-        let visible_guests = self.tabs.guests.iter().enumerate()
+        let visible_guests = self
+            .tabs
+            .guests
+            .iter()
+            .enumerate()
             .filter(|(_, g)| g.id != "@project-mods" || show_project);
         let guest_count = visible_guests.clone().count();
         let tabs = bar()
-            .when(look.stillglass, |bar| bar.relative().top(px(side::GLASS_TOP)))
+            .when(look.stillglass, |bar| {
+                bar.relative().top(px(side::GLASS_TOP))
+            })
             .flex_1()
             .min_w_0()
             .overflow_x_scroll()
@@ -1329,7 +1337,9 @@ impl Shell {
                 } else {
                     self.under(
                         column()
-                            .when(!thread_tabs::compact_chat(model, window, look), |d| d.pt(px(10.)))
+                            .when(!thread_tabs::compact_chat(model, window, look), |d| {
+                                d.pt(px(10.))
+                            })
                             .child(self.composer.clone()),
                         window,
                         model,
@@ -1412,6 +1422,7 @@ impl Render for Shell {
         }
         self.fit_list(window, cx);
         let look = Look::of(cx);
+        self.apply_window_blur(window, look);
         // At the largest zoom reserve the remaining space for the composer.
         let thread_tabs = (window.viewport_size().height >= px(180.))
             .then(|| self.thread_strip(look, cx))
@@ -1473,7 +1484,9 @@ impl Render for Shell {
                 .when(look.stillglass && !drawer, |d| {
                     d.pl(px(side::GLASS_LEFT)).py(px(side::GLASS_TOP))
                 })
-                .when(!look.stillglass, |d| d.border_r_1().border_color(look.border))
+                .when(!look.stillglass, |d| {
+                    d.border_r_1().border_color(look.border)
+                })
                 .child(side)
         });
         let away = match (&model.desk.engine, model.here()) {
@@ -1518,7 +1531,9 @@ impl Render for Shell {
             .track_focus(&self.focus)
             .size_full()
             .flex()
-            .bg(if start && !look.stillglass {
+            .bg(if self.blur_applied {
+                gpui::rgba(0x000000c7).into()
+            } else if start && !look.stillglass {
                 look.side
             } else {
                 look.back
@@ -1800,7 +1815,17 @@ impl Render for Shell {
                     .child(
                         div()
                             .debug_selector(|| "workspace-body".into())
-                            .when(start, |d| d.mr(px(8.)).mb(px(8.)))
+                            .when(look.stillglass, |d| {
+                                let right = spare.min(14.);
+                                d.mt(px(4.))
+                                    .mr(px(right))
+                                    .mb(px(12.))
+                                    .when(!show_list, |d| d.ml(px((spare - right).clamp(0., 14.))))
+                                    .rounded(px(11.))
+                                    .overflow_hidden()
+                                    .bg(look.back)
+                            })
+                            .when(start && !look.stillglass, |d| d.mr(px(8.)).mb(px(8.)))
                             .when(start && !look.stillglass, |d| {
                                 d.rounded(px(10.)).bg(look.back)
                             })
@@ -1813,7 +1838,8 @@ impl Render for Shell {
                                     let end = window.viewport_size().width;
                                     let wide = f32::from(end - event.event.position.x).round();
                                     shell.model.update(cx, |model, cx| {
-                                        let most = room(model, window, Look::of(cx)) - crate::panel::TALK;
+                                        let most =
+                                            room(model, window, Look::of(cx)) - crate::panel::TALK;
                                         let wide = wide.min(most).max(crate::panel::LEAST);
                                         let files = model.desk.kept.panel.tab == Some(Tab::Files);
                                         if model.desk.kept.panel.tab == Some(Tab::Guest)
@@ -1857,7 +1883,9 @@ impl Render for Shell {
                                             .flex_1()
                                             .min_h_0()
                                             .w_full()
-                                            .when(chat_open, |d| d.pr(px(chat_inset)))
+                                            .when(chat_open && !look.stillglass, |d| {
+                                                d.pr(px(chat_inset))
+                                            })
                                             .child(self.page(look, window, shift, cx)),
                                     ),
                             )

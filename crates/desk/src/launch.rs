@@ -52,7 +52,26 @@ pub(crate) fn desktop_look(appearance: WindowAppearance, cx: &gpui::App) -> Look
         .map_or_else(|| look(appearance), |desktop| desktop.0)
 }
 
+// GPUI starts each window opaque. Only Windows paints the Stillglass
+// frame with alpha, and changing the native backdrop on every draw is costly.
+fn backdrop_change(applied: &mut bool, look: Look) -> Option<gpui::WindowBackgroundAppearance> {
+    use gpui::WindowBackgroundAppearance::{Blurred, Opaque};
+
+    let blur = cfg!(windows) && look.stillglass;
+    if *applied == blur {
+        return None;
+    }
+    *applied = blur;
+    Some(if blur { Blurred } else { Opaque })
+}
+
 impl Shell {
+    pub(crate) fn apply_window_blur(&mut self, window: &gpui::Window, look: Look) {
+        if let Some(background) = backdrop_change(&mut self.blur_applied, look) {
+            window.set_background_appearance(background);
+        }
+    }
+
     /// Install once on the main window. Secondary thread windows share
     /// this appearance.
     pub fn follow_desktop(
@@ -368,6 +387,28 @@ pub(crate) fn look(appearance: WindowAppearance) -> Look {
         ),
     };
     if dark { Look::dark() } else { Look::light() }
+}
+
+#[test]
+fn stillglass_changes_the_windows_backdrop_once_per_window_and_theme() {
+    use gpui::WindowBackgroundAppearance::{Blurred, Opaque};
+
+    let glass = WindowTheme::Stillglass.resolve(Look::light());
+    let plain = WindowTheme::Dark.resolve(glass);
+    let mut main = false;
+    let mut popout = false;
+    assert_eq!(backdrop_change(&mut main, plain), None);
+    if cfg!(windows) {
+        assert_eq!(backdrop_change(&mut main, glass), Some(Blurred));
+        assert_eq!(backdrop_change(&mut main, glass), None);
+        assert_eq!(backdrop_change(&mut popout, glass), Some(Blurred));
+        assert_eq!(backdrop_change(&mut main, plain), Some(Opaque));
+        assert_eq!(backdrop_change(&mut main, plain), None);
+        assert_eq!(backdrop_change(&mut popout, plain), Some(Opaque));
+    } else {
+        assert_eq!(backdrop_change(&mut main, glass), None);
+        assert_eq!(backdrop_change(&mut main, plain), None);
+    }
 }
 
 #[test]

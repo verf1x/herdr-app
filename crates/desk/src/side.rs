@@ -477,7 +477,11 @@ impl Side {
                 .cursor_pointer()
                 .when(on, |d| d.bg(look.selected))
                 .when(!on, |d| d.hover(|s| s.bg(look.hover)))
-                .children(ink.badge(&p.path, ink.shape.mark))
+                .children(if look.stillglass && ink.shape.mark == Sign::Folder {
+                    Some(icon("folder", size.z(14.), look.muted).into_any_element())
+                } else {
+                    ink.badge(&p.path, ink.shape.mark)
+                })
                 .child(
                     div()
                         .flex()
@@ -628,6 +632,7 @@ impl Side {
         let words = branch.clone().unwrap_or_else(|| name(folder).to_owned());
         let kind = match main {
             true => tr::MAIN.get(),
+            false if look.stillglass => "worktree",
             false => "work tree",
         };
         let state = match mark {
@@ -669,10 +674,14 @@ impl Side {
             .h(px(size.y(30.)))
             .px(px(8.))
             .gap(px(size.z(9.)))
-            .rounded_t(px(9.))
             .cursor_pointer()
-            .when(*here, |d| d.bg(look.hover))
-            .when(!*here, |d| d.rounded_b(px(9.)).hover(|s| s.bg(look.hover)))
+            .when(checkout_box(look, *here), |d| {
+                d.rounded_t(px(9.)).bg(look.hover)
+            })
+            .when(!checkout_box(look, *here), |d| {
+                d.rounded(px(if look.stillglass { 8. } else { 9. }))
+                    .hover(|s| s.bg(look.hover))
+            })
             .child(
                 div()
                     .flex()
@@ -692,10 +701,13 @@ impl Side {
                 div()
                     .flex_none()
                     .px(px(5.))
-                    .rounded(px(5.))
-                    .border_1()
-                    .border_color(look.border)
-                    .text_size(px(size.z(10.5)))
+                    .when(look.stillglass, |d| {
+                        d.h(px(size.z(17.))).flex().items_center()
+                    })
+                    .when(!look.stillglass, |d| {
+                        d.rounded(px(5.)).border_1().border_color(look.border)
+                    })
+                    .text_size(px(size.z(if look.stillglass { 11.5 } else { 10.5 })))
                     .text_color(look.dim)
                     .child(kind),
             )
@@ -980,8 +992,10 @@ impl Side {
             })
             .min_w_0()
             .truncate()
-            .text_color(if calm { look.muted } else { look.text })
-            .when(urgent, |d| d.font_weight(FontWeight::MEDIUM))
+            .text_color(thread_title_color(look, here, calm))
+            .when(urgent || (look.stillglass && here), |d| {
+                d.font_weight(FontWeight::MEDIUM)
+            })
             .child(shown.clone());
         // Under the pointer the buttons take the place of the time; the mark stays.
         let time = || match elsewhere.filter(|_| nested) {
@@ -1274,14 +1288,14 @@ impl Side {
             }),
         );
         match boxed {
-            None => card.into_any_element(),
-            // The checkout with the thread on the screen is one box.
-            Some(last) => div()
+            // Outside Stillglass the checkout and its active thread share one surface.
+            Some(last) if checkout_box(look, true) => div()
                 .size_full()
                 .bg(look.hover)
                 .when(last, |d| d.rounded_b(px(9.)))
                 .child(card)
                 .into_any_element(),
+            _ => card.into_any_element(),
         }
     }
 
@@ -1451,15 +1465,21 @@ impl Side {
             .gap(px(9.))
             .h(px(30.))
             .px(px(9.))
-            .rounded(px(8.))
+            .rounded(px(if look.stillglass { 15. } else { 8. }))
             .bg(if look.stillglass {
-                gpui::rgb(0x171719).into()
+                gpui::rgb(0x17171a).into()
             } else {
                 look.hover
             })
             .text_color(look.dim)
             .cursor_pointer()
-            .hover(|s| s.text_color(look.text))
+            .hover(|s| {
+                if look.stillglass {
+                    s.bg(look.hover).text_color(look.text)
+                } else {
+                    s.text_color(look.text)
+                }
+            })
             .child(icon("search", 13., look.dim))
             .child(
                 div()
@@ -1499,7 +1519,8 @@ impl Side {
             look,
         )
         .debug_selector(|| "look-of-list".into())
-        .size(px(28.))
+        .size(px(if look.stillglass { 30. } else { 28. }))
+        .when(look.stillglass, |d| d.rounded(px(15.)))
         .when(is_open, |d| d.bg(look.selected))
         .aria_expanded(is_open)
         .on_press(move |window, cx| {
@@ -1527,7 +1548,9 @@ impl Side {
             .h(px(SEARCH))
             .px(px(8.))
             .pb(px(6.))
-            .when(look.stillglass, |d| d.h(px(GLASS_SEARCH)).px(px(11.)).pb(px(0.)))
+            .when(look.stillglass, |d| {
+                d.h(px(GLASS_SEARCH)).px(px(11.)).pb(px(0.))
+            })
             .child(field)
             .child(inbox)
             .child(tune)
@@ -1573,6 +1596,22 @@ impl Ink {
 
 /// The same line is shown on screen and read aloud. A question, an answer
 /// or the name of a job tells more than the branch.
+fn checkout_box(look: Look, current: bool) -> bool {
+    current && !look.stillglass
+}
+
+fn thread_title_color(look: Look, selected: bool, quiet: bool) -> gpui::Hsla {
+    if look.stillglass && selected {
+        gpui::rgb(0xf5f5f7).into()
+    } else if quiet {
+        look.muted
+    } else if look.stillglass {
+        gpui::rgb(0xc6c6ce).into()
+    } else {
+        look.text
+    }
+}
+
 fn saying(row: &Row, state: Option<Mark>, shape: Shape) -> Option<String> {
     let said = match state {
         _ if !shape.words => None,
@@ -2188,4 +2227,40 @@ pub(crate) fn thread_actions(model: &Model, menu_of: &str) -> Vec<menu::Line> {
     }
 
     lines
+}
+
+#[cfg(test)]
+mod stillglass_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_thread_owns_selection_in_a_stillglass_checkout() {
+        let classic = Look::dark();
+        let glass = Look {
+            stillglass: true,
+            ..classic
+        };
+        assert!(checkout_box(classic, true));
+        assert!(!checkout_box(classic, false));
+        assert!(!checkout_box(glass, true));
+    }
+
+    #[test]
+    fn stillglass_distinguishes_the_active_thread_from_quiet_and_regular_rows() {
+        let classic = Look::dark();
+        let glass = Look {
+            stillglass: true,
+            ..classic
+        };
+        assert_eq!(
+            thread_title_color(glass, true, false),
+            gpui::Hsla::from(gpui::rgb(0xf5f5f7))
+        );
+        assert_eq!(
+            thread_title_color(glass, false, false),
+            gpui::Hsla::from(gpui::rgb(0xc6c6ce))
+        );
+        assert_eq!(thread_title_color(glass, false, true), glass.muted);
+        assert_eq!(thread_title_color(classic, true, false), classic.text);
+    }
 }

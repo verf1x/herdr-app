@@ -32,16 +32,17 @@ fn colours(dark: bool) -> Look {
     let c = settings::color;
     // Win98 uses black for both terminal background and panel text.
     let win98 = settings::get().theme == "win98";
+    let stillglass = settings::get().theme == "stillglass";
     let (back, side) = if win98 {
         ("input", "surface")
-    } else if dark {
+    } else if dark && !stillglass {
         ("chrome", "background")
     } else {
         ("background", "chrome")
     };
     Look {
         dark,
-        stillglass: settings::get().theme == "stillglass",
+        stillglass,
         back: c(back),
         side: c(side),
         raised: c("raised"),
@@ -49,7 +50,7 @@ fn colours(dark: bool) -> Look {
         hover: c("hover"),
         selected: c(if win98 { "raised" } else { "selected" }),
         border: c("border"),
-        focus: c("ring"),
+        focus: c(if stillglass { "accent" } else { "ring" }),
         text: c("foreground"),
         muted: c("muted"),
         dim: c("dim"),
