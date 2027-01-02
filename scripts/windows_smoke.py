@@ -185,6 +185,23 @@ def successful(kernel, proc, timeout):
     require(code.value == 0, f"Test process exited with {code.value}")
 
 
+def wait_for_engine(native, local, owned):
+    deadline = time.monotonic() + 20
+    while True:
+        owned()
+        log = native / "engine.log"
+        if log.is_file():
+            require("Error:" not in log.read_text(encoding="utf8", errors="replace"),
+                    "Engine reported an error")
+        sockets = [native / "run", *local.glob(".hn-*")]
+        journal = native / "journal.db"
+        if (log.is_file() and journal.is_file() and journal.stat().st_size
+                and any((p / "engine").exists() for p in sockets)):
+            return
+        require(time.monotonic() < deadline, "Missing private log, journal or engine socket")
+        time.sleep(0.2)
+
+
 def smoke(app, root, env, mode, output):
     user = c.WinDLL("user32", use_last_error=True)
     kernel = c.WinDLL("kernel32", use_last_error=True)
@@ -222,11 +239,7 @@ def smoke(app, root, env, mode, output):
         require(state["layout"] == ("main" if classic else "kit"), "Wrong layout")
         require(not state.get("errors"), "Window reported errors")
         if not classic:
-            log = (native / "engine.log").read_text(encoding="utf8", errors="replace")
-            require("Error:" not in log, "Engine reported an error")
-            require((native / "journal.db").is_file(), "No private journal")
-            sockets = [native / "run", *Path(env["LOCALAPPDATA"]).glob(".hn-*")]
-            require(any((p / "engine").exists() for p in sockets), "No private engine socket")
+            wait_for_engine(native, Path(env["LOCALAPPDATA"]), owned)
         _, width, height = owned()
         capture(user, hwnd, width, height, output / "window.bmp")
         owned()

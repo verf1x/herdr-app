@@ -8,6 +8,27 @@ import windows_smoke as smoke
 
 
 class Guards(unittest.TestCase):
+    def test_engine_can_become_ready_after_the_window(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "engine.log").write_text("")
+            def start(_):
+                (root / "journal.db").write_bytes(b"journal")
+                (root / "run").mkdir()
+                (root / "run/engine").touch()
+            check = Mock()
+            with patch.object(smoke.time, "sleep", side_effect=start):
+                smoke.wait_for_engine(root, root, check)
+            self.assertGreaterEqual(check.call_count, 2)
+            (root / "engine.log").write_text("Error: startup failed")
+            with self.assertRaisesRegex(RuntimeError, "Engine reported"):
+                smoke.wait_for_engine(root, root, check)
+            (root / "engine.log").write_text("")
+            (root / "run/engine").unlink()
+            with patch.object(smoke.time, "monotonic", side_effect=[0, 30]):
+                with self.assertRaisesRegex(RuntimeError, "socket"):
+                    smoke.wait_for_engine(root, root, check)
+
     def test_cleanup_retries_only_temporary_sharing_violations(self):
         busy = PermissionError("db still mapped")
         busy.winerror = 32
