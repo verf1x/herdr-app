@@ -138,7 +138,7 @@ def measure(window):
 
         run("source", page("src/cart.rs"), "files", "files")
         run("markdown", page("README.md"), "files", "files")
-        run("changes", [["click", 1365, 24], ["wait", 650], ["click", 963, 159],
+        run("changes", [["click", 1178, 24], ["wait", 650], ["click", 963, 159],
                         ["wait", 420], ["move", 1250, 560], ["wheel", 5, 52]], "changes", "changes")
         window.shot("changes")
         return samples

@@ -110,6 +110,10 @@ class Window:
                         STAND_IN_HOME=str(self.home / "agent"),
                         HERDR_NATIVE_PREVIEW=str(BIN / "examples/stand-in"), HERDR_NATIVE_PERF="1",
                         HERDR_APP_NO_SOUND="1", HERDR_TELEMETRY="0", HERDR_APP_NO_UPDATE="1")
+        self.env["HERDR_CORE_SESSION"] = self.env["HC_SESSION"]
+        if (BIN / "core/hc").is_file():
+            self.env["HERDR_CORE_DIRS"] = str(BIN / "core")
+            self.env["PATH"] = str(BIN / "core") + os.pathsep + self.env["PATH"]
         seed = json.loads(sp.check_output([BIN / "examples/seed", self.home], env=self.env, timeout=40))
         write_appearance(self.home / "profile", theme)
         self.chat = seed["chat"]
