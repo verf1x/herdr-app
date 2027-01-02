@@ -57,6 +57,13 @@ fn the_next_agent_waits_for_a_permission_and_returns_to_the_same_chat(cx: &mut T
     look_at_the_card();
     r.scene.press("allow");
     r.done("codex", "site");
+    let retelling = rig.root.join("agent/retelling");
+    let context = std::fs::read_to_string(&retelling).unwrap();
+    assert!(
+        context.contains("Done: shop") && context.contains("Done: ask"),
+        "Codex did not receive the earlier Claude turns"
+    );
+    std::fs::remove_file(&retelling).unwrap();
     let second = r.current();
     assert_eq!(second.chat, first.chat);
     assert_eq!(second.folder, first.folder);
@@ -69,6 +76,13 @@ fn the_next_agent_waits_for_a_permission_and_returns_to_the_same_chat(cx: &mut T
     assert!(!r.scene.sees("context"));
     r.post("again");
     r.done("claude", "again");
+    let context = std::fs::read_to_string(&retelling).unwrap();
+    assert!(
+        context.contains("Done: site")
+            && !context.contains("Done: shop")
+            && !context.contains("Done: ask"),
+        "Claude did not receive only the turns it missed"
+    );
     let returned = r.current();
     assert_eq!(returned.settings.model, None);
     assert_eq!(returned.session, first.session);
@@ -83,6 +97,92 @@ fn the_next_agent_waits_for_a_permission_and_returns_to_the_same_chat(cx: &mut T
         ]
     );
     assert_eq!(r.scene.desk(|d| d.rows().len()), 1);
+}
+
+#[gpui::test]
+fn a_real_child_opens_from_its_question_and_report_and_returns_to_its_parent(
+    cx: &mut TestAppContext,
+) {
+    let rig = Rig::new("window-child-report", USUAL);
+    let mut observer = rig.view();
+    observer.begin(&rig, "claude");
+    observer.send("first", "parent work", false);
+    observer.answered("parent work");
+    let mut r = open(cx, &rig);
+    let created = std::process::Command::new(rig.home().path().join("bin/kit"))
+        .env_clear()
+        .env("HOME", rig.root.join("home"))
+        .env("HERDR_NATIVE_HOME", rig.home().path())
+        .env("HERDR_NATIVE_CHAT", CHAT)
+        .current_dir(rig.root.join("work"))
+        .args(["new", "--report", "--title", "Review", "ask"])
+        .output()
+        .unwrap();
+    assert!(created.status.success(), "kit could not start the child");
+    let output = String::from_utf8(created.stdout).unwrap();
+    let child = output.split_whitespace().next().unwrap();
+
+    r.till("child waiting for approval", |m, _| {
+        m.desk.row(child).is_some_and(|row| {
+            row.parent.as_deref() == Some(CHAT)
+                && row.status == Status::Blocked
+                && !row.child_asks.is_empty()
+        })
+    });
+    r.scene.frame(240);
+    assert_eq!(r.current().chat, CHAT);
+    assert!(r.scene.sees("child-title") && r.scene.sees("allow"));
+    r.scene.press("child-title");
+    r.till("child page", |m, _| {
+        m.here()
+            .is_some_and(|open| open.chat == child && !open.head.asks.is_empty())
+    });
+    r.scene.frame(240);
+    look_at_the_card();
+    r.scene.press("allow");
+    r.done("claude", "ask");
+    assert_eq!(r.current().chat, child);
+    r.scene.press("parent-thread");
+    r.till("parent receiving the report", |m, _| {
+        m.here()
+            .is_some_and(|open| open.chat == CHAT && !open.head.asks.is_empty())
+    });
+    // The stand-in also reacts to “ask” in the report's text.
+    r.scene.frame(240);
+    look_at_the_card();
+    r.scene.press("allow");
+    r.till("parent handled the report", |m, _| {
+        m.here().is_some_and(|open| {
+            open.chat == CHAT && open.head.status == Status::Idle && open.head.asks.is_empty()
+        })
+    });
+    r.scene.frame(240);
+    let report = r.scene.shell.read_with(&r.scene.cx, |shell, cx| {
+        let feed = shell.model.read(cx).here().unwrap().feed.read(cx);
+        let rows = feed.rows();
+        let mut reports = (rows.start()..rows.end())
+            .filter_map(|place| rows.item(place))
+            .filter_map(|item| match &item.body {
+                Body::User(said) => talk::kit::Letter::parse(&said.text)
+                    .filter(|letter| matches!(letter.kind, "report" | "reports"))
+                    .map(|letter| (&item.id, letter)),
+                _ => None,
+            });
+        let (id, letter) = reports.next().expect("the parent has no report");
+        assert!(reports.next().is_none(), "the parent received another report");
+        assert_eq!(letter.chat, child);
+        assert!(!letter.broken && letter.text.contains("Done: ask"));
+        id.clone()
+    });
+    r.scene.press(format!("letter-to-{report}").leak());
+    r.till("child from the journal", |m, _| {
+        m.here().is_some_and(|open| open.chat == child)
+    });
+    r.scene.frame(240);
+    r.scene.press("parent-thread");
+    r.till("parent from the child", |m, _| {
+        m.here().is_some_and(|open| open.chat == CHAT)
+    });
 }
 
 #[gpui::test]
