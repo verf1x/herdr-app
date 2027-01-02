@@ -850,6 +850,60 @@ fn enter_does_not_replace_a_disappeared_default_split(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn both_split_search_results_follow_the_shared_console_status(cx: &mut TestAppContext) {
+    use feed::lang::book as tr;
+
+    let mut scene = Scene::with(cx, Head::default());
+    split_search_fixture(&mut scene);
+    scene.adapter(true);
+    scene.press("search");
+    scene.write("watcher");
+    scene.frame(240);
+    assert!(scene.sees("found-0") && scene.sees("found-1") && !scene.sees("found-2"));
+
+    let check = |scene: &mut Scene, expected: &[&str]| {
+        scene.frame(30);
+        let data = scene.cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.debug_a11y_tree_json().expect("activated tree")
+        });
+        let tree: serde_json::Value = serde_json::from_str(&data).unwrap();
+        let nodes = tree["nodes"].as_object().unwrap();
+        let status_labels = [tr::WORKING.get(), tr::NEEDS_YOU.get(), tr::DONE.get()];
+        for title in ["watcher first", "watcher second"] {
+            let result = nodes
+                .values()
+                .find(|node| node["aria"]["role"] == "ListItem" && node["aria"]["label"] == title)
+                .unwrap_or_else(|| panic!("missing result {title}"));
+            let statuses: Vec<&str> = result["children"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|child| nodes.get(child.as_str()?))
+                .filter(|node| node["aria"]["role"] == "Image")
+                .filter_map(|node| node["aria"]["label"].as_str())
+                .filter(|label| status_labels.contains(label))
+                .collect();
+            assert_eq!(statuses, expected, "{title}");
+        }
+    };
+
+    for (status, expected) in [
+        (Status::Working, tr::WORKING),
+        (Status::Blocked, tr::NEEDS_YOU),
+        (Status::Idle, tr::DONE),
+    ] {
+        change(&mut scene, |model, cx| {
+            let agent = TerminalAgent { unread: status == Status::Idle, ..agent(11, status) };
+            model.console_agent("shell-id", Some(agent), cx);
+        });
+        check(&mut scene, &[expected.get()]);
+    }
+    change(&mut scene, |model, cx| model.console_agent("shell-id", None, cx));
+    check(&mut scene, &[]);
+}
+
+#[gpui::test]
 fn a_split_search_result_keeps_its_terminal_menu(cx: &mut TestAppContext) {
     let mut scene = Scene::with(cx, Head::default());
     let (_, selected) = split_search_fixture(&mut scene);
