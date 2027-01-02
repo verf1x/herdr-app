@@ -1503,7 +1503,6 @@ impl Render for Shell {
             if !already_hidden {
                 self.model.update(cx, |model, cx| {
                     model.desk.kept.list_hidden = true;
-                    model.save(cx);
                     cx.notify();
                 });
             }
@@ -1810,6 +1809,8 @@ impl Render for Shell {
                     }
                     if shell.auto_hidden_sidebar {
                         shell.auto_hide_suppressed = true;
+                        // A deliberate toggle supersedes the temporary auto-collapse.
+                        shell.auto_collapsed_list = false;
                     }
                     shell.model.update(cx, side::hide_list)
                 }),
