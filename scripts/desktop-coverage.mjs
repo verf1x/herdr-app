@@ -150,7 +150,7 @@ function indexLogs(logs) {
 
 function matchCheck(check, tests, leaves, origins) {
   const expectedSuite = check.path.startsWith("feed/src/") ? "unittests src/lib.rs (feed)"
-    : check.path === "feed/tests/window.rs" ? "tests/window.rs (window)"
+    : /^feed\/tests\/window(?:\/.*)?\.rs$/.test(check.path) ? "tests/window.rs (window)"
     : undefined;
   const qualified = check.test.includes("::");
   const candidates = qualified ? [check.test] : leaves.get(check.test) ?? [];

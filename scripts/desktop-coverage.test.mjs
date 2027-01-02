@@ -227,6 +227,14 @@ test("uses a trailing file reference for the named feed test", () => {
   assert.equal(report.rows[0].checks[2].path, "feed/src/rows/tests.rs");
 });
 
+test("does not count a feed window test from a different cargo binary", () => {
+  const report = analyze(baseline("CF-19"), row("CF-19",
+    "`feed/tests/window/actions.rs` `a_run_split_across_pages_keeps_one_header_and_its_inset_on_return`"),
+  [log("Running tests/actions.rs (/tmp/actions)\n" +
+    "test a_run_split_across_pages_keeps_one_header_and_its_inset_on_return ... ok")]);
+  assert.equal(report.rows[0].checks[0].status, "missing");
+});
+
 test("uses the expected feed suite before checking for ambiguous names", () => {
   const report = analyze(baseline("CF-58"), row("CF-58", "feed: `first`"),
     [log("Running unittests src/lib.rs (/tmp/feed)\ntest a::first ... ok\n" +
