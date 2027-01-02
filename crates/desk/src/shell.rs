@@ -758,6 +758,8 @@ impl Shell {
         let folder = row
             .or_else(|| model.desk.console())
             .map(|r| name(of(r)).to_owned());
+        let show_project = (model.remote_machine().is_none() && !model.panel_project().is_empty())
+            || self.guest_visible("@project-mods", cx);
         let tabs = bar()
             .when(look.stillglass, |bar| bar.relative().top(px(side::GLASS_TOP)))
             .flex_1()
@@ -854,9 +856,7 @@ impl Shell {
             .child(self.tab(Tab::Changes, window, look, cx))
             .children(self.tabs.guests.iter().enumerate().filter(|(_, g)| {
                 // Keep the active tab reachable so it can still be closed after navigation.
-                g.id != "@project-mods"
-                    || self.guest_visible(&g.id, cx)
-                    || (model.remote_machine().is_none() && !model.panel_project().is_empty())
+                g.id != "@project-mods" || show_project
             }).map(|(index, g)| {
                 let id = g.id.clone();
                 let selector = format!("guest-{id}");
