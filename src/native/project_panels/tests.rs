@@ -143,6 +143,14 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
     });
     redraw(cx);
     assert_eq!(draft(cx), "from probe");
+    // The path string stays the same, but the folder is no longer the
+    // checkout that owned this copy. Refresh must discard it without init.
+    std::fs::rename(checkout.join(".git"), checkout.join("old-git")).unwrap();
+    mods::request(mods::Request::Refresh);
+    redraw(cx);
+    assert!(cx.debug_bounds("project-mod-loaded").is_none());
+    assert_eq!(mods::shared("approved-probe"), Some(json!(1)));
+    std::fs::rename(checkout.join("old-git"), checkout.join(".git")).unwrap();
     model.update(cx, |m, cx| {
         m.desk.kept.folder.clear();
         cx.notify();

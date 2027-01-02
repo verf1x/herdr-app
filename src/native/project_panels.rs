@@ -107,7 +107,6 @@ impl Work {
 
 struct Mounted {
     root: Entity<ShellRoot>,
-
     runtime: Rc<ShellRuntime>,
     owner: String,
     copy: u64,
@@ -121,7 +120,7 @@ pub(super) struct Pending {
     cwd: String,
     owner: String,
     work: Work,
-    message: Option<Value>,
+    message: Option<(desk::Page, Value)>,
 }
 
 impl Pending {
@@ -179,7 +178,6 @@ impl Panel {
         panel
     }
 
-
     pub(super) fn pending(&self, request: &mods::Request, cx: &App) -> Option<Pending> {
         use mods::Request;
         let loaded = self.loaded.as_ref()?;
@@ -194,7 +192,7 @@ impl Panel {
         };
         let message = match request {
             Request::Run { name, args } if name == "kit.do" && args.get("picker").is_none() => {
-                Some(mods::shared("kit.do")?)
+                Some((self.model.read(cx).desk.page.clone(), mods::shared("kit.do")?))
             }
             Request::Changed if mods::snapshot_changed(loaded.copy) => None,
             Request::Refresh => None,
@@ -221,14 +219,21 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(loaded) = &self.loaded else { return };
-        if pending.owner != loaded.owner || current(self.model.read(cx)).as_ref() != Some(&pending.cwd) {
+        let Some(loaded) = &self.loaded else {
+            return;
+        };
+        if pending.owner != loaded.owner
+            || current(self.model.read(cx)).as_ref() != Some(&pending.cwd)
+        {
             return;
         }
         if !valid {
             self.close(window, cx);
-        } else if let Some(value) = pending.message {
-            self.model.update(cx, |m, cx| m.from_guest(value, last, cx));
+        } else if let Some((page, value)) = pending.message {
+            // Different chats can share a checkout while Git is checking it.
+            if self.model.read(cx).desk.page == page {
+                self.model.update(cx, |m, cx| m.from_guest(value, last, cx));
+            }
         } else {
             let _ = loaded.runtime.refresh(&loaded.root, cx);
         }
