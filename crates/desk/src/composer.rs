@@ -1082,7 +1082,7 @@ impl Composer {
                         composer.changed(cx);
                     }
                 }));
-            let called = acts::name(path).to_owned();
+            let called = acts::name(&feed::places::slash(path)).to_owned();
             let open = path.clone();
             let menu = path.clone();
             let chip = div()

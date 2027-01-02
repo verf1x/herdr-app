@@ -87,7 +87,7 @@ fn html_in_the_answer_and_in_an_attachment_can_leave_the_app(cx: &mut TestAppCon
     fs::write(dir.path().join("shop.htm"), "Shop").unwrap();
     let mut files = Files::on(cx, dir, None);
     words(&mut files, "[See the shop](shop.htm:5)");
-    let path = format!("{}/shop.htm", files.root);
+    let path = files.link_path("shop.htm");
     files.press_right("message-file-0");
     assert!(files.sees("asset-browser") && !files.sees("paper-name"));
     files.press("asset-path");
@@ -116,7 +116,7 @@ fn the_tree_the_viewer_and_the_changes_share_the_browser_action(cx: &mut TestApp
             Some(Box::new(web::frames::Frames::new(receive.clone(), |_| {})))
         })))
     });
-    let path = format!("{}/shop.Xhtm", files.root);
+    let path = files.native("shop.Xhtm");
     files.keys("cmd-shift-e");
     files.press_right("leaf-0");
     assert!(!files.sees("asset-browser"));
@@ -156,7 +156,7 @@ fn a_link_in_a_preview_uses_the_project_root_and_checks_again_at_the_press(
     )
     .unwrap();
     let mut files = Files::on(cx, dir, None);
-    let path = format!("{}/shop.xhtml", files.root);
+    let path = files.link_path("shop.xhtml");
     let source = format!("{}/src/notes.md", files.root);
     files.link(&source);
     right_on_link(&mut files, "part-1");
@@ -191,7 +191,7 @@ fn editor_and_file_links_in_a_document_keep_their_whole_path(cx: &mut TestAppCon
     }
     right_on_link(&mut files, "part-5");
     files.press("asset-path");
-    assert_eq!(read(&files), format!("{}/src/shop.html", files.root));
+    assert_eq!(read(&files), files.link_path("src/shop.html"));
 }
 
 #[gpui::test]
@@ -302,7 +302,7 @@ fn the_picture_and_its_link_in_a_page_keep_their_own_addresses(cx: &mut TestAppC
     files.press_right("shot-0");
     assert!(files.sees("asset-image") && files.sees("asset-follow"));
     files.press("asset-path");
-    assert_eq!(read(&files), format!("{}/src/tea.png", files.root));
+    assert_eq!(read(&files), files.link_path("src/tea.png"));
     files.press_right("shot-0");
     files.press("asset-linked");
     let link = feed::places::file_url(&format!("{}/src/cart.rs", files.root), "#L2-L3");

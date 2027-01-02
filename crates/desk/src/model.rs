@@ -2188,8 +2188,13 @@ impl Model {
                 }
             }
             FeedEvent::Change(path) => {
-                let root = self.root().map(|r| r + "/").unwrap_or_default();
-                match path.strip_prefix(&root).filter(|_| !root.is_empty()) {
+                // The feed resolves edits with Git separators, even for a native Windows checkout.
+                let relative = self.root().filter(|r| !r.is_empty()).and_then(|root| {
+                    let root = feed::places::slash(&root);
+                    path.strip_prefix(root.trim_end_matches('/'))?
+                        .strip_prefix('/')
+                });
+                match relative {
                     Some(path) => self.show_change(path.to_owned(), cx),
                     None => self.open_file(path, None, None, cx),
                 }

@@ -155,7 +155,7 @@ fn detecting_links_keeps_a_selection_and_comment_on_the_original_line(cx: &mut T
     files.press("asset-path");
     assert_eq!(
         files.cx.read_from_clipboard().and_then(|i| i.text()),
-        Some(format!("{}/src/cart.rs", files.root))
+        Some(files.link_path("src/cart.rs"))
     );
     files.cx.simulate_click(at, Modifiers::default());
     files.cx.run_until_parked();

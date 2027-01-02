@@ -242,10 +242,7 @@ fn choosing_an_application_can_be_cancelled_before_opening(cx: &mut TestAppConte
     files.press("asset-launch");
     assert_eq!(
         files.cx.opened_url(),
-        Some(format!(
-            "open {}",
-            crate::host_path(&format!("{}/notes.md", files.root))
-        ))
+        Some(format!("open {}", crate::host_path(&files.native("notes.md"))))
     );
 }
 
@@ -456,10 +453,7 @@ fn the_editor_choice_survives_restart_and_only_a_file_press_launches_it(cx: &mut
     files.press("asset-editor-zed");
     assert_eq!(
         files.cx.opened_url(),
-        Some(format!(
-            "open {}",
-            crate::host_path(&format!("{}/notes.md", files.root))
-        ))
+        Some(format!("open {}", crate::host_path(&files.native("notes.md"))))
     );
     select_editor(&mut files, "editor-system");
     files.press_right("leaf-1");

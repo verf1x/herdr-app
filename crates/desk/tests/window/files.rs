@@ -84,6 +84,17 @@ impl Files {
         self.hear(vec![Word::News(News::Moved { folder })]);
     }
 
+    // System actions use native separators, links and comments use Git paths.
+    fn native(&self, path: &str) -> String {
+        let mut full = PathBuf::from(&self.root);
+        full.extend(path.split('/'));
+        full.to_str().unwrap().to_owned()
+    }
+
+    fn link_path(&self, path: &str) -> String {
+        format!("{}/{path}", client::place::wire(self._shop.path()))
+    }
+
     fn on_disk(&self, path: &str) -> String {
         fs::read_to_string(format!("{}/{path}", self.root)).unwrap()
     }
@@ -784,7 +795,7 @@ fn an_outside_file_keeps_its_own_path_and_selected_lines_for_a_comment(cx: &mut 
     let notes = files.begun();
     let note = &notes[0];
     assert_eq!((note.from, note.to), (3, 4));
-    assert_eq!(note.path, file);
+    assert_eq!(note.path, client::place::wire(&path));
     assert_eq!(note.quote, "One\nTwo");
     files.press("paper-cards");
     assert!(files.sees("note-0"));
@@ -1031,7 +1042,7 @@ fn a_binary_file_offers_its_app_without_an_editor(cx: &mut TestAppContext) {
     files.press("paper-open");
     assert_eq!(
         files.cx.opened_url().unwrap(),
-        format!("open {}/z.bin", files.root)
+        format!("open {}", files.native("z.bin"))
     );
 }
 
@@ -1157,10 +1168,7 @@ fn a_file_is_opened_in_the_program_of_the_system(cx: &mut TestAppContext) {
     let told = |files: &Files| files.scene.cx.opened_url().unwrap();
     assert_eq!(
         told(&files),
-        format!(
-            "open {}",
-            crate::host_path(&format!("{}/src/cart.rs", files.root))
-        )
+        format!("open {}", crate::host_path(&files.native("src/cart.rs")))
     );
     let site = TempDir::new().unwrap();
     let site = site.path().to_string_lossy().into_owned();
