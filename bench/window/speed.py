@@ -3,6 +3,7 @@ from collections import Counter
 import json
 import os
 from pathlib import Path
+import subprocess
 import stat
 import time
 
@@ -74,6 +75,14 @@ def storage(root):
     return dict(logical_bytes=logical, allocated_bytes=allocated)
 
 
+def ocr(path):
+    result = subprocess.run(
+        ["tesseract", str(path), "stdout", "--psm", "6"],
+        check=True, capture_output=True, text=True, timeout=10,
+    )
+    return result.stdout.lower()
+
+
 def measure(window):
     # The window's tick is measured by the window, not by the input script.
     # Start on a fresh tick so the earlier film playback is not charged to it.
@@ -119,6 +128,8 @@ def measure(window):
                 window.out / "markdown-opened.png"
             ).read_bytes() == (window.out / "markdown-opened-baseline.png").read_bytes():
                 raise RuntimeError("markdown: opening README did not change the visible file")
+            if name == "markdown" and "order 1999" not in ocr(window.out / "markdown-opened.png"):
+                raise RuntimeError("markdown: README content was not visible")
             report.update(processes=system, exited_since_start=exited(before, after),
                           cpu_scope="present_at_end", storage=storage(window.home / "state"))
             samples[name] = report
@@ -144,7 +155,8 @@ def measure(window):
             return [["move", 1250, 530], ["key", "ctrl+Home"], ["wait", 120],
                     ["shot", f"{opened}-baseline"],
                     ["key", "ctrl+shift+o"], ["wait", 220], ["type", path], ["wait", 280],
-                    ["key", "Return"], ["wait", 500], ["shot", opened],
+                    ["key", "Return"], ["wait", 500], ["key", "ctrl+End"], ["wait", 120],
+                    ["shot", opened],
                     ["move", 1250, 530], ["wheel", 5, 48]]
 
         run("source", page("src/cart.rs", "source-opened"), "files", "files")

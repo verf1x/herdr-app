@@ -2,11 +2,18 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import speed
 
 
 class Measurements(unittest.TestCase):
+    def test_ocr_returns_document_text(self):
+        completed = type("Completed", (), {"stdout": "Order 1999\\n"})()
+        with patch.object(speed.subprocess, "run", return_value=completed) as run:
+            self.assertEqual(speed.ocr(Path("README.png")), "order 1999\\n")
+        run.assert_called_once()
+
     def test_only_the_journal_counts_towards_the_profile(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
