@@ -780,7 +780,20 @@ fn viewer_aliases_keep_the_calling_session_and_fall_back_to_the_real_program() {
             args.join("\n") + "\n"
         );
     }
+    let settings = rig.home().path().join("window.json");
+    std::fs::write(&settings, r#"{"ignore_viewer_commands":true}"#).unwrap();
+    for (name, args) in [
+        ("code", vec!["--goto", "order form.txt:2"]),
+        ("open", vec![file]),
+    ] {
+        let output = invoke(name, id, &args);
+        assert_eq!(output.status.code(), Some(23), "{output:?}");
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), args.join("\n") + "\n");
+    }
     assert_eq!(view.now().shown, files);
+    std::fs::write(settings, r#"{"ignore_panel_files":true}"#).unwrap();
+    assert!(invoke("code", id, &[file]).status.success());
+    view.till("viewer enabled again", |s| s.shown.len() == 2);
 }
 
 #[test]
