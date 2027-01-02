@@ -85,6 +85,10 @@ fn reselecting_the_next_agent_during_search_keeps_plan_access_and_the_chosen_mod
     assert!(scene.desk(|d| d.next_agent().is_some_and(|n| n.agent == "codex")));
     assert_eq!(scene.desk(|d| d.settings()), chosen);
     assert!(scene.sees("pick-model-m2"));
+    // The short menu closes on selection but keeps the same handover.
+    scene.press("choice: codex");
+    assert!(!scene.sees("popup: model"));
+    assert_eq!(scene.desk(|d| d.settings()), chosen);
     assert!(scene.sent().is_empty());
 }
 

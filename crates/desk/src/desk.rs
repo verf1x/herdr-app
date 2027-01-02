@@ -970,6 +970,9 @@ impl Desk {
         let chat = row.chat.clone();
         if agent == row.agent {
             self.kept.next.remove(&chat);
+        } else if self.next_agent().is_some_and(|next| next.agent == agent) {
+            // Rebuilding this handover could widen access back to the current agent's.
+            return;
         } else {
             let mut settings = row
                 .others
