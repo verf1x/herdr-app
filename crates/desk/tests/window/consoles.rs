@@ -843,7 +843,10 @@ fn enter_does_not_replace_a_disappeared_default_split(cx: &mut TestAppContext) {
     scene.frame(240);
     scene.keys("enter");
     assert_eq!(selected.take(), ["second"]);
-    assert_eq!(scene.desk(|desk| desk.page.clone()), Page::Terminal("shell-id".into()));
+    assert_eq!(
+        scene.desk(|desk| desk.page.clone()),
+        Page::Terminal("shell-id".into())
+    );
 }
 
 #[gpui::test]

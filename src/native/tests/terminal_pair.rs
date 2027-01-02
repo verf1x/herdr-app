@@ -241,7 +241,9 @@ fn reopening_one_window_restores_its_split_without_moving_the_other(cx: &mut Tes
     second.simulate_input("split-destination");
     second.executor().advance_clock(Duration::from_millis(250));
     second.run_until_parked();
-    assert!(b.read_with(&second, |m, _| m.over.as_ref().is_some_and(|o| o.of == "find")));
+    assert!(b.read_with(&second, |m, _| {
+        m.over.as_ref().is_some_and(|o| o.of == "find")
+    }));
     assert!(second.debug_bounds("found-0").is_none());
     second.simulate_keystrokes("escape");
     second.run_until_parked();

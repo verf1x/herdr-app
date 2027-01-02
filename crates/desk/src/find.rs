@@ -201,6 +201,7 @@ enum Source {
 
 pub struct Find {
     picked: Option<Target>,
+    shown_split: Option<gpui::EntityId>,
     source: Source,
     model: Entity<Model>,
     field: Entity<InputState>,
@@ -229,6 +230,7 @@ impl Find {
             if let InputEvent::Change = event {
                 find.at = 0;
                 find.picked = None;
+                find.shown_split = None;
                 find.scroll.scroll_to_item(0);
                 find.ask(cx);
                 cx.notify();
@@ -238,6 +240,7 @@ impl Find {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
         let mut find = Self {
             picked: None,
+            shown_split: None,
             source,
             model,
             field,
@@ -612,6 +615,7 @@ impl Find {
                     let lines = match find.found(cx).into_iter().find(|r| r.matches(&other)) {
                         Some(Found::Thread(past, _)) => actions_for(model, &past),
                         Some(Found::Terminal(id, ..)) => crate::side::console_actions(model, &id),
+                        Some(Found::Split(pane)) => crate::side::console_actions(model, &pane.page),
                         _ => return,
                     };
                     if !lines.is_empty() {
@@ -776,6 +780,12 @@ impl Render for Find {
         let room = window.viewport_size();
         let resized = self.room.replace(room) != Some(room);
         let found = self.found(cx);
+        // Preserve the implicit Enter target when a live pane disappears
+        // between this frame and the next keypress.
+        self.shown_split = match found.first() {
+            Some(Found::Split(pane)) => Some(pane.view),
+            _ => None,
+        };
         if let Some(target) = &self.picked {
             let at = found.iter().position(|row| row.matches(target));
             if let Some(at) = at {
@@ -866,7 +876,8 @@ impl Render for Find {
             .on_action(cx.listener(|find, _: &Down, _, cx| find.step(1, cx)))
             .on_action(
                 cx.listener(|find, _: &Take, window, cx| {
-                    find.take(find.picked.clone(), window, cx)
+                    let target = find.picked.clone().or_else(|| find.shown_split.map(Target::Split));
+                    find.take(target, window, cx)
                 }),
             )
             .child(
