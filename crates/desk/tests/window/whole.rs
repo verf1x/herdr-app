@@ -30,6 +30,15 @@ impl Real {
         rig: &Rig,
         start: impl Fn() -> anyhow::Result<()> + Send + 'static,
     ) -> Self {
+        Self::with_file(cx, rig, rig.root.join("window.json"), start)
+    }
+
+    fn with_file(
+        cx: &mut TestAppContext,
+        rig: &Rig,
+        file: PathBuf,
+        start: impl Fn() -> anyhow::Result<()> + Send + 'static,
+    ) -> Self {
         let (heard, words) = channel();
         let client = Rc::new(Client::window(rig.home(), start, move |word| {
             _ = heard.send(word)
@@ -39,7 +48,7 @@ impl Real {
             keys(None, cx);
             initial_look().install(cx);
         });
-        let (to, file) = (client.clone(), rig.root.join("window.json"));
+        let to = client.clone();
         let model = cx.new(|cx| Model::new(move |r| to.ask(r), Some(file), cx));
         let window = cx.add_window(|window, cx| Shell::new(model, window, cx));
         let shell = window.root(cx).unwrap();

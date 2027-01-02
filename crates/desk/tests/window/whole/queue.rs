@@ -215,3 +215,77 @@ fn a_new_thread_releases_one_message_when_the_chosen_thread_succeeds(cx: &mut Te
     assert_eq!(r.texts(), ["Done: review cart"]);
     assert!(!r.scene.sees("scheduled-draft"));
 }
+
+#[gpui::test]
+fn two_windows_share_the_queue_but_keep_their_own_project_tabs_and_draft(cx: &mut TestAppContext) {
+    let rig = Rig::new("window-shared", USUAL);
+    let mut observer = rig.view();
+    observer.begin(&rig, "claude");
+    let mut first = open(cx, &rig);
+    let other = rig.root.join("other");
+    std::fs::create_dir(&other).unwrap();
+    for (chat, folder) in [("sibling", rig.root.join("work")), ("away", other.clone())] {
+        assert_eq!(
+            observer.ask(Request::New {
+                chat: chat.into(),
+                agent: "claude".into(),
+                folder: folder.to_string_lossy().into_owned(),
+                settings: Settings::default(),
+            }),
+            None
+        );
+    }
+
+    let mut second = Real::with_file(cx, &rig, rig.root.join("second.json"), || Ok(()));
+    second.till("both projects", |m, _| {
+        m.desk.row("away").is_some() && m.desk.row("sibling").is_some()
+    });
+    second.scene.cx.simulate_resize(gpui::size(gpui::px(1180.), gpui::px(780.)));
+    for id in ["sibling", CHAT] {
+        second.scene.go(Page::Chat(id.into()));
+        second.till("selected chat", |m, _| m.here().is_some_and(|o| o.chat == id));
+    }
+    second.scene.frame(240);
+    assert!(second.scene.sees("thread-tab-1"));
+    assert!(!first.scene.sees("thread-tab-1"));
+
+    first.post("ask");
+    for window in [&mut first, &mut second] {
+        window.till("permission", |m, _| {
+            m.here().is_some_and(|o| o.head.asks.len() == 1)
+        });
+        window.scene.frame(240);
+        assert!(window.scene.sees("allow"));
+    }
+    second.post("follow up");
+    for window in [&mut first, &mut second] {
+        window.till("shared queue", |m, _| {
+            m.here().is_some_and(|o| {
+                o.head.queue.len() == 1 && o.head.queue[0].text == "follow up"
+            })
+        });
+    }
+
+    second.scene.go(Page::Chat("away".into()));
+    second.till("other project", |m, _| m.here().is_some_and(|o| o.chat == "away"));
+    second.scene.frame(240);
+    second.scene.write("private draft");
+    first.scene.press("allow");
+    first.done("claude", "follow up");
+    second.till("shared chat finished in background", |m, _| {
+        m.desk.row(CHAT).is_some_and(|r| r.status == Status::Idle)
+    });
+    assert_eq!(second.current().chat, "away");
+    let folder = second.scene.desk(|d| PathBuf::from(&d.kept.folder));
+    assert_eq!(folder.canonicalize().unwrap(), other.canonicalize().unwrap());
+    assert_eq!(second.scene.field(), "private draft");
+    assert!(!second.scene.sees("thread-tab-1"));
+    assert_eq!(first.current().chat, CHAT);
+    assert_eq!(first.texts(), ["Answer: yes", "Done: ask", "Done: follow up"]);
+
+    second.scene.go(Page::Chat(CHAT.into()));
+    second.done("claude", "follow up");
+    assert_eq!(second.texts(), first.texts());
+    assert!(second.scene.sees("thread-tab-1"));
+    assert!(!first.scene.sees("thread-tab-1"));
+}
