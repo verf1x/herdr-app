@@ -881,7 +881,7 @@ impl Render for Feed {
                         .debug_selector(|| "to-end".into())
                         // Do not let the row under this floating button take
                         // focus just before the history page is detached.
-                        .occlude()
+                        .block_mouse_except_scroll()
                         .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
                             window.prevent_default();
                             cx.stop_propagation();
