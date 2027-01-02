@@ -1624,3 +1624,98 @@ fn pasting_an_answer_in_a_thread_window_keeps_it_with_the_question(cx: &mut Test
     assert_eq!(fs::read_dir(folder).unwrap().count(), 0);
     desk.close(cx);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn disabling_interception_leaves_the_selected_external_editor_available() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = tempfile::tempdir().unwrap();
+    let bin = fixture.path().join(".local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    for name in ["code", "zed"] {
+        let path = bin.join(name);
+        fs::write(
+            &path,
+            "#!/bin/sh\nprintf '%s\\n' \"$#\" \"$1\" > \"$HOME/${0##*/}.args\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .env("HOME", fixture.path())
+        .env("HERDR_EDITOR_ACCEPTANCE_HOME", fixture.path())
+        .args([
+            "--exact",
+            "shell::popout::tests::files::selected_editor_with_interception_disabled",
+            "--ignored",
+            "--nocapture",
+        ])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[gpui::test]
+#[ignore = "private child with an isolated home and two test editors"]
+fn selected_editor_with_interception_disabled(cx: &mut TestAppContext) {
+    use std::time::{Duration, Instant};
+
+    let home = std::path::PathBuf::from(std::env::var_os("HERDR_EDITOR_ACCEPTANCE_HOME").unwrap());
+    assert_eq!(std::env::home_dir().as_deref(), Some(home.as_path()));
+    assert!(home.join(".local/bin/zed").is_file() && home.join(".local/bin/code").is_file());
+
+    let shop = tempfile::tempdir_in(&home).unwrap();
+    let target = shop.path().join("order details.md");
+    fs::write(&target, "# Order").unwrap();
+    let mut desk = Desktop::new(&home, shop.path(), 1, cx);
+    cx.update(|cx| cx.set_global(crate::menu::links::Desktop));
+    let view = &mut desk.top;
+
+    press(view, "preferences");
+    press(view, "search-settings");
+    write(view, "editor commands");
+    press(view, "settings-viewer-commands");
+    view.simulate_keystrokes("escape");
+    view.run_until_parked();
+
+    press(view, "preferences");
+    press(view, "search-settings");
+    write(view, "external editor");
+    press(view, "editor-zed");
+    view.simulate_keystrokes("escape");
+    view.run_until_parked();
+    let settings: serde_json::Value =
+        serde_json::from_slice(&fs::read(home.join("window.json")).unwrap()).unwrap();
+    assert_eq!(settings["ignore_viewer_commands"], true);
+    assert_eq!(settings["editor"], "zed");
+
+    let zed = home.join("zed.args");
+    let code = home.join("code.args");
+    assert!(!zed.exists() && !code.exists());
+    press(view, "files-tab");
+    click(view, "leaf-0", MouseButton::Right);
+    assert!(view.debug_bounds("asset-editor-code").is_none());
+    press(view, "asset-editor-zed");
+
+    let wanted = format!("1\n{}\n", target.display());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if fs::read_to_string(&zed).is_ok_and(|args| args == wanted) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "editor arguments: {:?}",
+            fs::read(&zed)
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!code.exists());
+}
