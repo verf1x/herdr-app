@@ -615,7 +615,9 @@ impl Find {
                     let lines = match find.found(cx).into_iter().find(|r| r.matches(&other)) {
                         Some(Found::Thread(past, _)) => actions_for(model, &past),
                         Some(Found::Terminal(id, ..)) => crate::side::console_actions(model, &id),
-                        Some(Found::Split(pane)) => crate::side::console_actions(model, &pane.page),
+                        Some(Found::Split(pane)) => {
+                            crate::side::console_actions_at(model, &pane.page, Some(&pane.folder))
+                        }
                         _ => return,
                     };
                     if !lines.is_empty() {

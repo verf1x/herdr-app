@@ -803,21 +803,21 @@ fn split_search_fixture(
         let selected = selected.clone();
         scene.shell.update(cx, |shell, _| {
             shell.split_search = Some(Box::new(move |_| {
-                let pane = |view, name| {
+                let pane = |view, name, folder| {
                     let selected = selected.clone();
                     desk::SplitPane {
                         page: "shell-id".into(),
                         view,
                         title: format!("watcher {name}"),
-                        folder: "/w/shop".into(),
+                        folder: folder.into(),
                         select: Box::new(move |_| selected.borrow_mut().push(name)),
                     }
                 };
                 let mut panes = Vec::new();
                 if present.get() {
-                    panes.push(pane(first.entity_id(), "first"));
+                    panes.push(pane(first.entity_id(), "first", "/w/shop"));
                 }
-                panes.push(pane(second.entity_id(), "second"));
+                panes.push(pane(second.entity_id(), "second", "/w/site"));
                 panes
             }));
         });
@@ -860,4 +860,20 @@ fn a_split_search_result_keeps_its_terminal_menu(cx: &mut TestAppContext) {
     scene.press("line-0");
     assert!(scene.sees("rename-field"));
     assert!(selected.borrow().is_empty());
+}
+
+#[gpui::test]
+fn a_split_search_menu_uses_the_selected_panes_folder_for_path_actions(cx: &mut TestAppContext) {
+    let mut scene = Scene::with(cx, Head::default());
+    split_search_fixture(&mut scene);
+    scene.press("search");
+    scene.write("watcher site");
+    scene.frame(240);
+    scene.press_right("found-0");
+    // This fixture has only rename, terminal-in-folder and copy-path actions.
+    scene.press("line-2");
+    assert_eq!(
+        scene.cx.read_from_clipboard().and_then(|item| item.text()).as_deref(),
+        Some("/w/site")
+    );
 }

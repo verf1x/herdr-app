@@ -1984,9 +1984,21 @@ fn notification_choice(model: &Model, row: &talk::wire::Row) -> menu::Line {
 }
 
 pub(crate) fn console_actions(model: &Model, key: &str) -> Vec<menu::Line> {
+    console_actions_at(model, key, None)
+}
+
+/// Build actions for a console, optionally using the working directory of a
+/// selected split pane. A split shares the page row with its siblings, but its
+/// cwd is independent and must be used for path actions.
+pub(crate) fn console_actions_at(
+    model: &Model,
+    key: &str,
+    folder: Option<&str>,
+) -> Vec<menu::Line> {
     let Some(row) = model.desk.consoles.iter().find(|r| r.chat == key) else {
         return vec![];
     };
+    let path = folder.unwrap_or(&row.line);
     let mut items = Vec::new();
     let mut add = |words, act, icon| items.push(menu::Line::pick(words, false, act).with(icon));
     let chat = model.original_chat(key);
@@ -2031,15 +2043,15 @@ pub(crate) fn console_actions(model: &Model, key: &str) -> Vec<menu::Line> {
     {
         add(unread, Do::Unread(r.chat.clone()), "check");
     }
-    if !key.contains('/') && std::path::Path::new(&row.line).is_absolute() {
+    if !key.contains('/') && std::path::Path::new(path).is_absolute() {
         add(
             tr::TERMINAL_IN_THIS_FOLDER.get(),
-            Do::Launch(crate::Launch::In(row.line.clone().into())),
+            Do::Launch(crate::Launch::In(path.to_owned().into())),
             "terminal",
         );
     }
     if !key.contains('/') {
-        add(tr::COPY_PATH.get(), Do::Clipboard(row.line.clone()), "copy");
+        add(tr::COPY_PATH.get(), Do::Clipboard(path.to_owned()), "copy");
     }
     if let Some(session) = &row.session {
         add(
