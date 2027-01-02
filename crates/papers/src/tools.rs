@@ -597,18 +597,32 @@ mod tests {
         let source = "testsrc=duration=5:size=320x180:rate=8";
         let make = ["-v", "error", "-f", "lavfi", "-i", source].map(OsStr::new);
         // Not every computer has it, and then there are no frames either.
-        if lines("ffmpeg", &[&make[..], &[path.as_ref()]].concat(), |_| ()) == Err(Why::Nothing) {
-            return;
+        match lines("ffmpeg", &[&make[..], &[path.as_ref()]].concat(), |_| ()) {
+            Err(Why::Nothing) => return,
+            result => result.unwrap(),
         }
+        // Some installations ship ffmpeg alone. Check the probe independently:
+        // a failure to read this valid movie with ffprobe must still fail the test.
+        let missing_probe = match run("ffprobe", &[OsStr::new("-version")]) {
+            Err(Why::Nothing) => true,
+            Ok(_) => false,
+            Err(why) => panic!("ffprobe -version failed: {why:?}"),
+        };
         let film = film(&path, root.path()).unwrap();
         let shots = ["film.png", "sheet.png"].map(|n| root.path().join(n));
-        assert_eq!(film.shots, shots);
         let size = |path| fs::read(path).unwrap()[16..24].to_owned();
         assert_eq!(size(&shots[0]), [0, 0, 1, 64, 0, 0, 0, 180]);
-        // Three columns and four rows with six pixels between neighbours.
-        let pixels = [1452u32.to_be_bytes(), 1098u32.to_be_bytes()].concat();
-        assert_eq!(size(&shots[1]), pixels);
-        assert!(film.seconds.is_some_and(|s| (4.9..5.2).contains(&s)));
+        // afinfo may still report a duration without ffprobe on macOS.
+        if missing_probe && film.seconds.is_none() {
+            assert_eq!(film.shots, shots[..1]);
+            assert!(!shots[1].exists());
+        } else {
+            assert!(film.seconds.is_some_and(|s| (4.9..5.2).contains(&s)));
+            assert_eq!(film.shots, shots);
+            // Three columns and four rows with six pixels between neighbours.
+            let pixels = [1452u32.to_be_bytes(), 1098u32.to_be_bytes()].concat();
+            assert_eq!(size(&shots[1]), pixels);
+        }
         // A text playlist with a movie extension cannot borrow a nearby file.
         let playlist = root.path().join("list.mkv");
         fs::write(
