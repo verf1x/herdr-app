@@ -56,7 +56,7 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
         r#"import {View, div} from 'gpui-kit';
            import {setShared, shared, run} from 'herdr';
            export default class Probe extends View {
-             init() {
+             init(_props, cx) {
                setShared("approved-probe", (shared("approved-probe") ?? 0) + 1);
                const at = shared("probe-stamp") ?? Date.now() + 2000;
                if (shared("probe-stamp")) {
@@ -70,9 +70,13 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
                run("kit.do");
                setShared("kit.do", {what:"words",row:{text:"second project message"},at:at+1});
                run("kit.do");
+               cx.timer.after(400, () => {
+                 setShared("kit.do", {what:"words",row:{text:"mailbox changed without run"},at:at+2});
+               });
              }
              render() {
                setShared("probe-result", shared("probe-input") ?? "initial");
+               setShared("probe-mailbox-rendered", shared("kit.do")?.row?.text ?? null);
                return div().child("Approved project view");
              }
            }"#,
@@ -147,7 +151,16 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
         first < second && !both.contains("profile message"),
         "{both}"
     );
+    assert_eq!(mods::shared("kit.do"), Some(profile_message.clone()));
+    assert_eq!(mods::shared("probe-mailbox-rendered"), Some(json!("second project message")));
+    cx.executor().advance_clock(Duration::from_millis(400));
+    redraw(cx);
+    assert_eq!(
+        mods::shared("probe-mailbox-rendered"),
+        Some(json!("mailbox changed without run"))
+    );
     assert_eq!(mods::shared("kit.do"), Some(profile_message));
+    assert_eq!(draft(cx), both);
     mods::set_shared("probe-input".into(), json!("updated"));
     redraw(cx);
     assert_eq!(mods::shared("probe-result"), Some(json!("updated")));
