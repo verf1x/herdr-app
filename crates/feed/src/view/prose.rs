@@ -452,14 +452,22 @@ impl Feed {
         cx.spawn(async move |feed, cx| {
             let found = found.await;
             let _ = feed.update(cx, |feed, cx| {
-                let places = &mut feed.prose.borrow_mut().places;
-                places.looks = false;
-                if found.iter().any(|f| f.1.is_some()) {
-                    places.found += 1;
+                let linked = found.iter().any(|f| f.1.is_some());
+                {
+                    let places = &mut feed.prose.borrow_mut().places;
+                    places.looks = false;
+                    if linked {
+                        places.found += 1;
+                    }
+                    places.known.extend(found);
                 }
-                places.known.extend(found);
-                feed.views.invalidate();
-                cx.notify();
+                // A miss leaves the displayed text unchanged. Drain requests
+                // from later rows without waiting for another frame.
+                feed.look_for_places(cx);
+                if linked {
+                    feed.views.invalidate();
+                    cx.notify();
+                }
             });
         })
         .detach();
