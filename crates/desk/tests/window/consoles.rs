@@ -803,7 +803,7 @@ fn split_search_fixture(
         let selected = selected.clone();
         scene.shell.update(cx, |shell, _| {
             shell.split_search = Some(Box::new(move |_| {
-                let pane = |view, name, folder| {
+                let pane = |view, name, folder: &str| {
                     let selected = selected.clone();
                     desk::SplitPane {
                         page: "shell-id".into(),
