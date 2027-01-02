@@ -1976,12 +1976,12 @@ impl Render for Composer {
         // A short window must still fit a line of input, Send and the
         // project selector below the title bar.
         let short = window.viewport_size().height < px(180.);
-        let chat = !short && !look.stillglass && self.model.read(cx).desk.open().is_some();
+        let chat_spacing = !short && !look.stillglass && self.model.read(cx).desk.open().is_some();
         let (above, below) = if short {
             (2., 2.)
         } else if self.model.read(cx).desk.page == Page::New {
             (13., 9.)
-        } else if chat {
+        } else if chat_spacing {
             // Keep the 22px line for chips and multiline drafts. Kit uses 21px plus 5px below.
             (13., 4.)
         } else {
@@ -2124,7 +2124,7 @@ impl Render for Composer {
                 )
                 .child(
                     self.controls(look, cx)
-                        .when(chat, |row| row.min_h(px(44.)).pb(px(4.))),
+                        .when(chat_spacing, |row| row.min_h(px(44.)).pb(px(4.))),
                 );
         div()
             .w_full()
