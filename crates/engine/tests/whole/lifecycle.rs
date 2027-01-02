@@ -3,6 +3,34 @@
 use super::*;
 use std::fs;
 
+#[test]
+fn the_first_cli_installed_after_startup_can_answer_without_a_restart() {
+    let name = format!("hn-{}-first-cli", uuid::Uuid::new_v4().simple());
+    let rig = Rig::with_setup(std::env::temp_dir().join(name), USUAL, |root| {
+        // Keep both stand-ins outside the isolated home until after Hello.
+        fs::rename(root.join("home/.local/bin"), root.join("offline")).unwrap();
+        fs::create_dir(root.join("home/.local/bin")).unwrap();
+    });
+    let mut view = rig.view();
+    assert!(!view.agents("codex").installed);
+    assert!(view.now().agents.iter().all(|a| !a.installed));
+
+    fs::rename(
+        rig.root.join("offline/codex"),
+        rig.root.join("home/.local/bin/codex"),
+    )
+    .unwrap();
+    // Opening the agent picker refreshes the catalogue on the same connection.
+    assert_eq!(view.ask(Request::Agents), None);
+    assert!(view.agents("codex").installed);
+    assert!(!view.agents("claude").installed);
+    assert!(!rig.root.join("agent/pid").exists());
+
+    view.begin(&rig, "codex");
+    view.send("1", "shop", true);
+    assert_eq!(view.answered_by("shop", "codex").texts(), ["Done: shop"]);
+}
+
 fn streaming(rig: &Rig) -> View {
     let mut site = rig.view();
     assert_eq!(
