@@ -418,7 +418,7 @@ impl AppWindow {
             for id in gone { self.model.remove_pane(&id); }
             self.save();
         }
-        for id in close { self.close_overlay(&id, window, cx); }
+        for id in close { self.close_panel_overlay(&id, window, cx); }
         if !old.is_empty() || !changed.is_empty() { self.sync(window, cx); }
         closing
     }

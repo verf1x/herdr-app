@@ -4730,6 +4730,12 @@ impl AppWindow {
             cx.notify();
             return;
         }
+        self.close_panel_overlay(id, window, cx);
+    }
+
+    // Project teardown targets an actual overlay, even if its ID also names
+    // a system notification. Do not consume the notification's action.
+    fn close_panel_overlay(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(k) = self.overlays.iter().find(|o| o.id == id).and_then(|o| o.key.clone()) {
             movable::forget(&self.layout_name, &k);
         }
