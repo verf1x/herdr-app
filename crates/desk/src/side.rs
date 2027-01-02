@@ -1867,6 +1867,7 @@ impl Render for Side {
         };
         div()
             .id("side")
+            .debug_selector(|| "desk-sidebar".into())
             .size_full()
             .flex()
             .flex_col()
