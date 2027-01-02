@@ -69,6 +69,7 @@ labels! {
     MOVE_OR_RENAME: "Move or rename", "Переместить или переименовать";
     CLOSE_AFFECTED_FILE_DRAFTS: "Close affected files and resolve their drafts first.", "Сначала закройте затронутые файлы и разберите их черновики.";
     CLASSIC_INTERFACE_AFTER_RESTART: "Use the classic interface after restart", "Классический интерфейс после перезапуска";
+    OPEN_VIEWER_COMMANDS: "Intercept agent editor commands in Herdr", "Перехватывать команды агента для открытия файлов",
     OPEN_PANEL_FILE_REQUESTS: "Open panel file requests in Herdr", "Открывать файлы по запросу панелей в Herdr";
     PREVIEW_LOCAL_HTML_PAGES: "Preview local HTML pages in the app", "Предпросмотр локальных HTML-страниц в приложении";
     CONTINUE_CHATS_IN_TERMINAL: "Continue chats in a terminal", "Продолжать чаты в терминале";

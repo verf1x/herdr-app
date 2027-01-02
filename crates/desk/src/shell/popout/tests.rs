@@ -205,7 +205,6 @@ fn viewer_commands_have_a_saved_switch_shared_with_detached_chats(cx: &mut TestA
         serde_json::from_slice::<serde_json::Value>(&std::fs::read(&path).unwrap()).unwrap()
     };
     toggle(&mut top);
-    parent.update(cx, |m, _| m.save_now());
     assert_eq!(saved()["ignore_viewer_commands"], true);
     assert!(saved().get("ignore_panel_files").is_none());
 
@@ -220,7 +219,6 @@ fn viewer_commands_have_a_saved_switch_shared_with_detached_chats(cx: &mut TestA
     assert_eq!(child_settings(cx)["ignore_viewer_commands"], true);
     activate(main, cx);
     toggle(&mut top);
-    parent.update(cx, |m, _| m.save_now());
     assert!(saved().get("ignore_viewer_commands").is_none());
     assert!(child_settings(cx).get("ignore_viewer_commands").is_none());
 }

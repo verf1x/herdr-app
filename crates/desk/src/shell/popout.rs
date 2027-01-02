@@ -104,6 +104,7 @@ impl WindowDraft {
             disable_web_preview: saved.disable_web_preview,
             disable_terminal_resume: saved.disable_terminal_resume,
             ignore_panel_files: saved.ignore_panel_files,
+            ignore_viewer_commands: saved.ignore_viewer_commands,
             window_theme: saved.window_theme,
             list_hidden: true,
             send_with_modifier: saved.send_with_modifier,
@@ -443,8 +444,14 @@ impl Model {
         {
             return;
         }
+        let ignored = self.desk.kept.ignore_viewer_commands;
         update(&mut self.desk.kept);
-        self.save(cx);
+        if ignored != self.desk.kept.ignore_viewer_commands {
+            // Viewer aliases read the profile on every invocation, even in running sessions.
+            self.save_and_report(cx);
+        } else {
+            self.save(cx);
+        }
         cx.notify();
     }
 
@@ -462,6 +469,10 @@ impl Model {
 
     pub(crate) fn toggle_terminal_resume(&mut self, cx: &mut Context<Self>) {
         self.change_preference(|k| k.disable_terminal_resume = !k.disable_terminal_resume, cx);
+    }
+
+    pub(crate) fn toggle_viewer_commands(&mut self, cx: &mut Context<Self>) {
+        self.change_preference(|k| k.ignore_viewer_commands = !k.ignore_viewer_commands, cx);
     }
 
     pub(crate) fn toggle_panel_files(&mut self, cx: &mut Context<Self>) {
@@ -644,6 +655,11 @@ fn open(
             let theme = main.read(cx).desk.kept.window_theme;
             if child.desk.kept.window_theme != theme {
                 child.desk.kept.window_theme = theme;
+                cx.notify();
+            }
+            let ignore = main.read(cx).desk.kept.ignore_viewer_commands;
+            if child.desk.kept.ignore_viewer_commands != ignore {
+                child.desk.kept.ignore_viewer_commands = ignore;
                 cx.notify();
             }
             let ignore = main.read(cx).desk.kept.ignore_panel_files;

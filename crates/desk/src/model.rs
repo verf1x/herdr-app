@@ -688,19 +688,21 @@ impl Model {
         }
         self.saves = Some(cx.spawn(async move |model, cx| {
             cx.background_executor().timer(REST).await;
-            let _ = model.update(cx, |model, cx| {
-                let previous = model.save_error.take();
-                model.save_now();
-                if previous != model.save_error {
-                    if let Some(reason) = model.save_error.clone() {
-                        model.diagnostic(tr::SAVE_WINDOW_FAILED.get(), reason, cx);
-                    } else if let Some(previous) = previous {
-                        model.unsay(&previous);
-                    }
-                    cx.notify();
-                }
-            });
+            let _ = model.update(cx, |model, cx| model.save_and_report(cx));
         }));
+    }
+
+    pub(crate) fn save_and_report(&mut self, cx: &mut Context<Self>) {
+        let previous = self.save_error.take();
+        self.save_now();
+        if previous != self.save_error {
+            if let Some(reason) = self.save_error.clone() {
+                self.diagnostic(tr::SAVE_WINDOW_FAILED.get(), reason, cx);
+            } else if let Some(previous) = previous {
+                self.unsay(&previous);
+            }
+            cx.notify();
+        }
     }
 
     pub fn save_now(&mut self) {

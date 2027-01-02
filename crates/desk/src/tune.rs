@@ -333,6 +333,7 @@ impl Tune {
                         "settings-tree" => m.change_panel(|p| p.tree = !p.tree, cx),
                         "settings-long-answers" => m.toggle_long_answers(cx),
                         "settings-panel-files" => m.toggle_panel_files(cx),
+                        "settings-viewer-commands" => m.toggle_viewer_commands(cx),
                         "settings-web-preview" => m.toggle_web_preview(cx),
                         "settings-terminal-resume" => m.toggle_terminal_resume(cx),
                         "settings-math" => m.toggle_math(cx),
@@ -551,6 +552,13 @@ impl Tune {
                     "settings-panel-files",
                     tr::OPEN_PANEL_FILE_REQUESTS.get(),
                     !self.model.read(cx).desk.kept.ignore_panel_files,
+                )))
+            })
+            .when(filter.has(&[tr::OPEN_VIEWER_COMMANDS]), |d| {
+                d.child(check((
+                    "settings-viewer-commands",
+                    tr::OPEN_VIEWER_COMMANDS.get(),
+                    !self.model.read(cx).desk.kept.ignore_viewer_commands,
                 )))
             })
             .when(filter.has(&[tr::PREVIEW_LOCAL_HTML_PAGES]), |d| {
