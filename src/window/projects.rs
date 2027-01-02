@@ -407,7 +407,10 @@ impl AppWindow {
             Some(Content::Mod {name, ..}) if removed(name) => Some(n.id.clone()),
             _ => None,
         }).collect();
-        let close: Vec<_> = self.overlays.iter().filter(|o| o.project.as_ref().is_some_and(removed)
+        // The owner's own copy reloads below. Child overlays and layouts
+        // were created by the previous version and still carry its approval.
+        let close: Vec<_> = self.overlays.iter().filter(|o| o.project.as_ref().is_some_and(|owner|
+            removed(owner) || (changed.contains(owner) && o.instance.as_ref().is_none_or(|inst| &inst.name != owner)))
             || o.instance.as_ref().is_some_and(|inst| removed(&inst.name))).map(|o| o.id.clone()).collect();
         let slots: Vec<_> = self.copies.iter().filter(|(_, c)| changed.contains(&c.inst.name) || removed(&c.inst.name)).map(|(s, _)| s.clone()).collect();
         let closing = slots.iter().filter_map(|s| self.close_copy(s, window, cx)).collect();

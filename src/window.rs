@@ -7689,6 +7689,7 @@ mod tests {
             assert_ne!(this.copies[&format!("overlay:mod-{id}")].id, instance);
             assert!(!this.overlays.iter().any(|o| o.id == "from-old-generation"));
             assert!(!this.copies.contains_key("overlay:from-old-generation"));
+            assert!(!this.overlays.iter().any(|o| o.id == "layout"));
             this.handle(queued, window, cx);
             assert!(!this.overlays.iter().any(|o| o.id == "queued-by-old-copy"));
             this.handle(Request::FromProject {owner:id.clone(), generation:update.digest.clone(), request:Box::new(Request::OpenOverlay {
