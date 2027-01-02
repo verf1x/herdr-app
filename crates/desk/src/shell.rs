@@ -1762,9 +1762,8 @@ impl Render for Shell {
                     .child(
                         div()
                             .debug_selector(|| "workspace-body".into())
-                            .when(start, |d| d.bg(look.back))
-                            .when(start && show_panel, |d| {
-                                d.mr(px(8.)).mb(px(8.)).rounded(px(10.))
+                            .when(start, |d| {
+                                d.mr(px(8.)).mb(px(8.)).rounded(px(10.)).bg(look.back)
                             })
                             .flex_1()
                             .min_h_0()

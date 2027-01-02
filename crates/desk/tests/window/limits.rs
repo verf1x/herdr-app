@@ -21,11 +21,12 @@ fn the_empty_sidebar_still_opens_limits_without_a_dangling_caption(cx: &mut Test
 }
 
 #[gpui::test]
-fn the_start_page_fills_the_window_and_search_shows_its_key_on_hover(cx: &mut TestAppContext) {
+fn the_start_page_keeps_kit_insets_and_search_shows_its_key_on_hover(cx: &mut TestAppContext) {
     let mut scene = Scene::new(cx, None, vec![]);
     let room = scene.cx.update(|w, _| w.viewport_size());
     let body = scene.cx.debug_bounds("workspace-body").unwrap();
-    assert_eq!((body.right(), body.bottom()), (room.width, room.height));
+    assert_eq!(room.width - body.right(), gpui::px(8.));
+    assert_eq!(room.height - body.bottom(), gpui::px(8.));
     let search = scene.cx.debug_bounds("search").unwrap().center();
     let inbox = scene.cx.debug_bounds("inbox").unwrap().center();
     for (point, shown) in [(inbox, false), (search, true), (inbox, false)] {
