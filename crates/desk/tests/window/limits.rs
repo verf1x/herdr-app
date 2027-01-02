@@ -458,7 +458,6 @@ fn dragging_the_sidebar_keeps_the_width_without_the_glass_inset(cx: &mut TestApp
     scene.cx.simulate_resize(size(px(490.), px(780.)));
     scene.frame(240);
     assert!(!scene.sees("pull-sidebar"));
-    assert!(scene.desk(|d| d.kept.list_hidden));
 }
 
 #[gpui::test]
@@ -470,4 +469,5 @@ fn the_sidebar_grip_hides_when_a_panel_would_leave_no_chat_room(cx: &mut TestApp
     scene.press("files-tab");
     scene.frame(240);
     assert!(!scene.sees("pull-sidebar"));
+    assert!(scene.desk(|d| d.kept.list_hidden));
 }

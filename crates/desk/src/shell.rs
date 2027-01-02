@@ -261,6 +261,8 @@ pub struct Shell {
     sidebar_grab: f32,
     /// Bounds fixed for the duration of a sidebar drag.
     sidebar_bounds: Option<(f32, f32)>,
+    auto_hidden_sidebar: bool,
+    auto_hide_suppressed: bool,
     pub(crate) blur_applied: bool,
     /// The field (or another control) covered by the temporary thread list.
     drawer_back: Option<FocusHandle>,
@@ -452,6 +454,8 @@ impl Shell {
             pulled: false,
             sidebar_grab: 0.,
             sidebar_bounds: None,
+            auto_hidden_sidebar: false,
+            auto_hide_suppressed: false,
             blur_applied: false,
             drawer_back: None,
         }
@@ -1457,15 +1461,23 @@ impl Render for Shell {
         let thread_tabs = (window.viewport_size().height >= px(180.))
             .then(|| self.thread_strip(look, cx))
             .flatten();
+        let panel_open = self.model.read(cx).desk.kept.panel.tab.is_some();
+        if !panel_open {
+            self.auto_hidden_sidebar = false;
+            self.auto_hide_suppressed = false;
+        }
         let auto_hide_list = {
             let model = self.model.read(cx);
-            model.desk.kept.panel.tab.is_some()
-                && !model.desk.list_hidden()
+            panel_open
+                && !self.auto_hidden_sidebar
+                && !self.auto_hide_suppressed
+                && !model.desk.kept.list_hidden
                 && f32::from(window.viewport_size().width)
                     - crate::panel::TALK * 2.
                     < 180.
         };
         if auto_hide_list {
+            self.auto_hidden_sidebar = true;
             self.model.update(cx, |model, cx| {
                 model.desk.kept.list_hidden = true;
                 model.save(cx);
@@ -1763,7 +1775,12 @@ impl Render for Shell {
                 crate::model::resume::open(&shell.model, window, cx)
             }))
             .on_action(
-                cx.listener(|shell, _: &ToggleList, _, cx| shell.model.update(cx, side::hide_list)),
+                cx.listener(|shell, _: &ToggleList, _, cx| {
+                    if shell.auto_hidden_sidebar {
+                        shell.auto_hide_suppressed = true;
+                    }
+                    shell.model.update(cx, side::hide_list)
+                }),
             )
             .on_action(cx.listener(|shell, _: &ToField, _, cx| {
                 shell.model.update(cx, |_, cx| cx.emit(Happened::Field))
