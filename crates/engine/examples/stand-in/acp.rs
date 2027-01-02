@@ -1,5 +1,24 @@
 use super::*;
 
+fn cursor_owner(terminal: bool) -> Option<std::fs::File> {
+    let file = match std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open(home().join("cursor-owner.lock"))
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => panic!("cannot open the test ownership lock: {error}"),
+    };
+    let role = if terminal { "terminal" } else { "chat" };
+    add(
+        &home().join("cursor-owners"),
+        &format!("{role} {}", std::process::id()),
+    );
+    file.try_lock().expect("two Cursor owners ran at once");
+    Some(file)
+}
+
 pub fn run(row: &agents::AcpRow) {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let setup = std::fs::read_to_string(home().join("acp-environment")).ok();
@@ -8,7 +27,19 @@ pub fn run(row: &agents::AcpRow) {
         println!("OpenCode {version}");
         return;
     }
-    if row.id == "cursor" && args == ["--resume", "shop"] {
+    let terminal = row.id == "cursor" && args == ["--resume", "shop"];
+    // The guard owns the lock until this process leaves either path.
+    let ownership = if row.id == "cursor"
+        && (terminal || std::env::var_os("HERDR_NATIVE_CHAT").is_some())
+    {
+        cursor_owner(terminal)
+    } else {
+        None
+    };
+    if terminal {
+        if ownership.is_some() {
+            std::fs::write(home().join("cli-pid"), std::process::id().to_string()).unwrap();
+        }
         std::fs::write(home().join("cli-open"), "shop").unwrap();
         let _ = std::io::stdin().read_line(&mut String::new());
         std::fs::write(home().join("cli-returned"), "shop").unwrap();

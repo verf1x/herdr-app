@@ -160,6 +160,10 @@ fn with_limits(agent: &str, limits: &'static str) -> (Rig, View) {
         &format!("{agent}-{:?}", std::thread::current().id()),
         limits,
     );
+    with_agent(rig, agent)
+}
+
+fn with_agent(rig: Rig, agent: &str) -> (Rig, View) {
     let row = agents::Agent::find(agent).unwrap().acp().unwrap();
     rig.install_acp(
         row.dirs.iter().find_map(|s| s.strip_prefix("~/")).unwrap(),
@@ -1025,7 +1029,14 @@ fn search_import_and_resume_an_external_session_without_duplicating_its_history(
 
 #[test]
 fn terminal_resume_survives_restart_and_merges_only_new_turns() {
-    let (mut rig, mut view) = setup("cursor");
+    let root = std::env::temp_dir().join(format!(
+        "hn-{}-cursor-ownership",
+        &uuid::Uuid::new_v4().simple().to_string()[..10]
+    ));
+    let rig = Rig::with_setup(root, USUAL, |root| {
+        std::fs::File::create(root.join("agent/cursor-owner.lock")).unwrap();
+    });
+    let (mut rig, mut view) = with_agent(rig, "cursor");
     let root = rig.root.clone();
     let command = |session: &str| {
         let mut cmd = Rig::command(&root, USUAL);
@@ -1046,11 +1057,26 @@ fn terminal_resume_survives_restart_and_merges_only_new_turns() {
     assert!(!command("shop").output().unwrap().status.success());
     view.send("history-2", "first", false);
     view.answered("first");
+    let agent = rig.root.join("agent");
+    let greetings = || {
+        std::fs::read_to_string(agent.join("greetings"))
+            .unwrap()
+            .lines()
+            .map(|line| line.parse::<i32>().unwrap())
+            .collect::<Vec<_>>()
+    };
+    let initial = greetings();
+    let [previous] = initial.as_slice() else {
+        panic!("expected exactly one initial Cursor greeting");
+    };
+    let previous = *previous;
     assert!(!command("other").output().unwrap().status.success());
     let mut cli = command("shop").spawn().unwrap();
     view.till("terminal owns chat", |s| {
         s.row().live.as_ref().is_some_and(|l| l.app == "cli")
     });
+    let terminal = rig.pid("cli-pid");
+    assert_ne!(terminal, cli.id() as i32);
     let deny = |view: &mut View| {
         assert_eq!(
             view.ask(Request::Send {
@@ -1076,6 +1102,7 @@ fn terminal_resume_survives_restart_and_merges_only_new_turns() {
     let mut view = rig.view();
     view.watch();
     deny(&mut view);
+    assert_eq!(greetings(), [previous]);
     drop(cli.stdin.take());
     assert!(cli.wait().unwrap().success());
     let seen = view.till("only new turns", |s| {
@@ -1100,6 +1127,15 @@ fn terminal_resume_survives_restart_and_merges_only_new_turns() {
     assert_eq!(seen.texts(), ["Done: first", "Terminal reply"]);
     view.send("final", "continue", false);
     let done = view.answered("continue");
+    let after = greetings();
+    let [before, current] = after.as_slice() else {
+        panic!("expected exactly two Cursor greetings");
+    };
+    assert_eq!(*before, previous);
+    assert_eq!(
+        std::fs::read_to_string(agent.join("cursor-owners")).unwrap(),
+        format!("chat {previous}\nterminal {terminal}\nchat {current}\n")
+    );
     assert_eq!(
         done.texts(),
         ["Done: first", "Terminal reply", "Done: continue"]
