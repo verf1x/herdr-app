@@ -349,3 +349,43 @@ fn releasing_an_ordered_paragraph_leaves_its_cached_neighbour_alone(cx: &mut Tes
     );
     assert_eq!(count.read_with(&cx, |n, _| n.0), before);
 }
+
+#[gpui::test]
+fn the_default_list_keeps_twenty_pixels_per_wheel_line(cx: &mut TestAppContext) {
+    let list = ListState::new(100, ListAlignment::Top, px(200.));
+    let root = cx.add_window(|_, _| Sample {
+        list: list.clone(),
+        frames: Default::default(),
+    });
+    let mut cx = VisualTestContext::from_window(root.into(), cx);
+    rest(&mut cx);
+    cx.simulate_event(ScrollEvent {
+        position: point(px(120.), px(140.)),
+        delta: ScrollDelta::Lines(point(0., -3.)),
+        ..Default::default()
+    });
+    rest(&mut cx);
+    assert_eq!(list.scroll_px_offset_for_scrollbar().y, px(-60.));
+}
+
+#[gpui::test]
+fn chat_wheel_lines_match_kit_and_pixel_scroll_stays_exact(cx: &mut TestAppContext) {
+    let answer = over(text("a", &"Reading synthetic history.\n".repeat(120)));
+    let mut scene = Scene::new(cx, Path::new("/w/shop"), vec![said("u", "go"), answer]);
+    let size = scene.cx.update(|w, _| w.viewport_size());
+    let position = point(size.width / 2., size.height / 2.);
+    let list = scene.feed.read_with(&scene.cx, |f, _| f.list().clone());
+    let start = list.scroll_px_offset_for_scrollbar().y;
+    let mut scroll = |delta| {
+        scene.cx.simulate_event(ScrollEvent {
+            position,
+            delta,
+            ..Default::default()
+        });
+        scene.rest();
+        list.scroll_px_offset_for_scrollbar().y - start
+    };
+    assert_eq!(scroll(ScrollDelta::Lines(point(0., 3.))), px(63.));
+    assert_eq!(scroll(ScrollDelta::Pixels(point(px(0.), px(60.)))), px(123.));
+    assert_eq!(scroll(ScrollDelta::Lines(point(0., -3.))), px(60.));
+}
