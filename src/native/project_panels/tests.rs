@@ -58,7 +58,10 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
            export default class Probe extends View {
              init() {
                setShared("approved-probe", (shared("approved-probe") ?? 0) + 1);
-               setShared("kit.do", {what:"words",row:{text:"from probe"},at:Date.now()});
+               const at = Date.now();
+               setShared("kit.do", {what:"words",row:{text:"first project message"},at});
+               run("kit.do");
+               setShared("kit.do", {what:"words",row:{text:"second project message"},at:at+1});
                run("kit.do");
              }
              render() {
@@ -117,6 +120,8 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("project-mod-loaded").is_none());
     assert!(cx.debug_bounds("project-mod-error").is_none());
     assert_eq!(mods::shared("approved-probe"), None);
+    let profile_message = json!({"what":"words","row":{"text":"profile message"},"at":feed::now()});
+    mods::set_shared("kit.do".into(), profile_message.clone());
     let open = cx.debug_bounds("project-mod-open-probe").unwrap();
     let point = open.center().map(|p| p * crate::settings::zoom());
     cx.simulate_click(point, Modifiers::default());
@@ -124,7 +129,11 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("project-mod-loaded").is_some());
     let draft =
         |cx: &VisualTestContext| shell.read_with(cx, |s, cx| s.composer.read(cx).draft(cx).text);
-    assert_eq!(draft(cx), "from probe");
+    let both = draft(cx);
+    let first = both.find("first project message").expect("first queued request");
+    let second = both.find("second project message").expect("second queued request");
+    assert!(first < second && !both.contains("profile message"), "{both}");
+    assert_eq!(mods::shared("kit.do"), Some(profile_message));
     mods::set_shared("probe-input".into(), json!("updated"));
     redraw(cx);
     assert_eq!(mods::shared("probe-result"), Some(json!("updated")));
@@ -141,7 +150,7 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
         }),
     });
     redraw(cx);
-    assert_eq!(draft(cx), "from probe");
+    assert_eq!(draft(cx), both);
     model.update(cx, |m, cx| {
         m.desk.kept.folder.clear();
         cx.notify();
