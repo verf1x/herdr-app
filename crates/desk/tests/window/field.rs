@@ -2127,6 +2127,31 @@ fn open_chat_matches_kit_column_and_keeps_narrow_gutters(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn the_open_chat_keeps_kit_footer_spacing_as_the_draft_grows(cx: &mut TestAppContext) {
+    let mut scene = Scene::with(cx, Head::default());
+    let check = |scene: &mut Scene, lines: usize| {
+        scene.frame(300);
+        let body = scene.cx.debug_bounds("workspace-body").unwrap();
+        let field = scene.cx.debug_bounds("field: lit").unwrap();
+        let footer = scene.cx.debug_bounds("agent-place").unwrap();
+        let send = scene.cx.debug_bounds("send").unwrap();
+        assert_eq!(field.size.height, px(85. + (lines - 1) as f32 * 22.));
+        assert_eq!(field.bottom() - send.center().y, px(25.));
+        assert_eq!(footer.top() - field.bottom(), px(4.));
+        assert_eq!(footer.size.height, px(28.));
+        assert_eq!(body.bottom() - footer.bottom(), px(12.));
+    };
+    scene.cx.simulate_resize(size(px(1180.), px(780.)));
+    check(&mut scene, 1);
+    scene.write("one");
+    scene.keys("shift-enter");
+    scene.write("two");
+    scene.cx.simulate_resize(size(px(740.), px(600.)));
+    check(&mut scene, 2);
+    assert_eq!(scene.field(), "one\ntwo");
+}
+
+#[gpui::test]
 fn fresh_thread_matches_kit_at_reference_size(cx: &mut TestAppContext) {
     let mut scene = Scene::new(cx, None, vec![]);
     scene.cx.simulate_resize(size(px(1180.), px(780.)));
