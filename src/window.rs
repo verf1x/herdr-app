@@ -7678,6 +7678,56 @@ mod tests {
     }
 
     #[test]
+    fn kit_removal_blocks_classic_project_mods() {
+        in_own_process("project_removal_from_kit");
+    }
+
+    #[gpui::test]
+    fn project_removal_from_kit(cx: &mut gpui::TestAppContext) {
+        if !running_alone("project_removal_from_kit") { return; }
+        use super::{Request, Tab};
+        use crate::project_mods as project;
+        use serde_json::json;
+        let home = crate::mods::app_dir();
+        let checkout = home.join("repo");
+        let dir = checkout.join(".herdr/mods/probe");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(crate::spawn::command("git").arg("init").arg(&checkout).status().unwrap().success());
+        std::fs::write(dir.join("main.js"), heavy_mod(0, 1)).unwrap();
+        let cwd = checkout.to_str().unwrap();
+        let repo = project::main_checkout(cwd).unwrap().unwrap();
+        let offer = project::offer(&repo, &Default::default()).unwrap().unwrap();
+        let (records, _) = offer.decide(&home, true).unwrap();
+        let id = project::views(&home, &records).into_keys().next().unwrap();
+        let (view, cx) = open_heavy(cx, 1);
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            this.model.add_space("s", "", cwd, Tab::new("tb", "", "shell", "t1"));
+            this.cwds.insert("t1".into(), cwd.into());
+            this.track_projects(window, cx, true);
+        }));
+        cx.run_until_parked();
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            assert_eq!(this.project_palette(window, cx)[0]["id"], id);
+            this.run("mod.open", json!({"name":id}), window, cx);
+            assert!(this.copies.contains_key(&format!("overlay:mod-{id}")));
+        }));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        let removal = project::offer(&repo, &records[&repo]).unwrap().unwrap();
+        removal.decide_current(&home, cwd, true).unwrap();
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            this.handle(Request::FromProject {owner:id.clone(), request:Box::new(Request::OpenOverlay {
+                id:"revoked".into(), spec:json!({"kind":"window","mod":"heavy"})
+            })}, window, cx);
+            assert!(!this.overlays.iter().any(|o| o.id == "revoked"));
+            this.close_overlay(&format!("mod-{id}"), window, cx);
+            let denied = this.run_as("mod.open", json!({"name":id}), false, window, cx);
+            assert!(denied.get("error").is_some());
+            assert!(!this.copies.contains_key(&format!("overlay:mod-{id}")));
+        }));
+    }
+
+    #[test]
     fn initial_options_preserve_saved_clicks() {
         in_own_process("saved_clicks_with_options");
     }
