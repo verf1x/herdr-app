@@ -493,3 +493,50 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod kit_tests {
+    use super::*;
+
+    #[test]
+    fn kit_requires_the_current_project_and_the_approved_bytes() -> Result<()> {
+        let home = crate::test_tmp().join(format!("herdr-project-trust-{}", std::process::id()));
+        fs::create_dir(&home)?;
+        struct Scratch(PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let _scratch = Scratch(home.clone());
+        let checkout = home.join("repo");
+        let source = checkout.join(".herdr/mods/probe");
+        fs::create_dir_all(&source)?;
+        let git = crate::spawn::command("git").arg("init").arg(&checkout).output()?;
+        ensure!(git.status.success(), "git init failed");
+        let cwd = checkout.to_str().context("test checkout")?;
+        let repo = main_checkout(cwd)?.context("test repository")?;
+        fs::write(source.join("main.js"), "export default 1;")?;
+        let pending = offer(&repo, &Record::default())?.context("pending offer")?;
+        let id = mod_id(&repo, "probe");
+
+        assert!(approved_view(&home, &repo, &id, &pending.digest).is_err());
+        pending.decide_current(&home, cwd, false)?;
+        assert!(approved_view(&home, &repo, &id, &pending.digest).is_err());
+
+        fs::write(source.join("main.js"), "export default 2;")?;
+        let next = offer(&repo, &records(&home)?[&repo])?.context("next offer")?;
+        assert!(pending.decide_current(&home, cwd, true).is_err());
+        assert!(next.decide_current(&home, home.to_str().unwrap(), true).is_err());
+        next.decide_current(&home, cwd, true)?;
+        assert!(approved_view(&home, &repo, &id, &pending.digest).is_err());
+
+        let view = approved_view(&home, &repo, &id, &next.digest)?;
+        assert_eq!(view.repo, repo);
+        assert!(view.dir.starts_with(home.join("mods/.projects")));
+
+        fs::write(view.dir.join("main.js"), "export default 3;")?;
+        assert!(approved_view(&home, &repo, &id, &next.digest).is_err());
+        Ok(())
+    }
+}
