@@ -152,22 +152,30 @@ fn an_acp_agent_without_steering_keeps_the_queue_when_stopped(cx: &mut TestAppCo
     r.scene.keys("cmd-enter");
     // Deliver individual packets so the queue update and receipt need not share a frame.
     let deadline = Instant::now() + Duration::from_secs(40);
-    while !r.scene.model(|m| m.here().is_some_and(|o| {
-        o.head.queue.iter().any(|m| !m.now && m.text == "site")
-    })) {
-        let word = r.words.recv_timeout(deadline.saturating_duration_since(Instant::now())).unwrap();
+    loop {
+        let wait = deadline.saturating_duration_since(Instant::now());
+        assert!(!wait.is_zero(), "waiting for queue and Stop");
+        let word = r.words.recv_timeout(wait).expect("waiting for queue and Stop");
         r.scene.hear(vec![word]);
+        let queued = r.scene.model(|m| {
+            m.here()
+                .is_some_and(|o| o.head.queue.iter().any(|m| !m.now && m.text == "site"))
+        });
+        // The outer send button exists but ignores clicks until the receipt.
+        if queued && r.scene.sees("send-stop") {
+            break;
+        }
     }
     r.scene.frame(230);
     assert!(r.scene.sees("queued-0"));
-    assert!(r.scene.sees("send-stop"), "stop not ready, pending={}", r.scene.sees("send-pending"));
-    r.scene.press("send");
+    r.scene.press("send-stop");
     r.till("waiting for person", |m, _| {
         m.here()
             .is_some_and(|o| o.head.status == Status::Idle && o.head.queue.len() == 1)
             && m.desk.open().is_some_and(|r| r.ended == Ended::Stopped)
     });
     r.scene.frame(230);
+    assert!(rig.root.join("agent/cancels").is_file());
     r.scene.press("now-0");
     r.done("kimi", "site");
     assert!(!rig.root.join("agent/steered").exists());
