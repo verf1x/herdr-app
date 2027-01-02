@@ -133,6 +133,7 @@ pub(super) struct Panel {
     model: Entity<Model>,
     home: PathBuf,
     cwd: Option<String>,
+    page: desk::Page,
     epoch: u64,
     busy: bool,
     overview: Option<Overview>,
@@ -165,6 +166,7 @@ impl Panel {
         })
         .detach();
         let mut panel = Self {
+            page: model.read(cx).desk.page.clone(),
             model,
             home,
             cwd: None,
@@ -182,7 +184,9 @@ impl Panel {
         use mods::Request;
         let loaded = self.loaded.as_ref()?;
         let cwd = self.cwd.clone()?;
-        if current(self.model.read(cx)).as_ref() != Some(&cwd) {
+        if self.model.read(cx).desk.page != self.page
+            || current(self.model.read(cx)).as_ref() != Some(&cwd)
+        {
             return None;
         }
         let request = match request {
@@ -244,9 +248,11 @@ impl Panel {
 
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let cwd = current(self.model.read(cx));
-        if self.cwd == cwd {
+        let page = &self.model.read(cx).desk.page;
+        if self.cwd == cwd && self.page == *page {
             return;
         }
+        self.page = page.clone();
         self.cwd = cwd;
         self.epoch += 1;
         self.busy = false;
@@ -258,7 +264,11 @@ impl Panel {
     }
 
     fn request(&mut self, epoch: u64, work: Work, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || epoch != self.epoch || current(self.model.read(cx)) != self.cwd {
+        if self.busy
+            || epoch != self.epoch
+            || self.model.read(cx).desk.page != self.page
+            || current(self.model.read(cx)) != self.cwd
+        {
             return;
         }
         let Some(cwd) = self.cwd.clone() else {
@@ -359,7 +369,11 @@ fn mount(
     // Reopening the same approved bytes must invalidate delayed requests.
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    let owner = format!("{id}:{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let owner = format!(
+        "{}{id}:{}",
+        mods::KIT_VIEW_OWNER,
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
     let copy = mods::prepare_load(
         &mods::Instance {
             name: id.clone(),

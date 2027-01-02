@@ -1401,12 +1401,15 @@ fn settings_frame_declarations() -> String {
 }
 
 /// Internal argument on a project Run, populated only by the host.
+pub(crate) const KIT_VIEW_OWNER: &str = "kit-panel:";
 pub(crate) const PROJECT_KIT_MESSAGE: &str = "_project_kit_message";
 
 fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
     // The reserved Kit mailbox belongs to the project copy that sends its
     // Run request. All other shared keys retain profile-wide semantics.
-    let project_message = project.is_some().then(|| Rc::new(RefCell::new(None::<Value>)));
+    let project_message = project.as_deref()
+        .is_some_and(|owner| owner.starts_with(KIT_VIEW_OWNER))
+        .then(|| Rc::new(RefCell::new(None::<Value>)));
     let outgoing = project_message.clone();
     let incoming = project_message.clone();
     let send = move |req| match &project {

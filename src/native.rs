@@ -648,6 +648,29 @@ impl desk::Host for Panels {
             .and_then(|v| v["at"].as_u64())
             .filter(|&at| at.saturating_sub(feed::now()) <= 5_000)
             .unwrap_or(0);
+        // Project verification touches Git and disk. Keep its ordering independent
+        // of the profile's notification, command and refresh queue.
+        let (checks, jobs) = async_channel::unbounded::<project_panels::Pending>();
+        let panels = loaded.clone();
+        let mut project_last = 0;
+        cx.spawn_in(window, async move |shell, cx| {
+            while let Ok(pending) = jobs.recv().await {
+                let (pending, valid) = cx.background_executor().spawn(async move {
+                    let valid = pending.valid();
+                    (pending, valid)
+                }).await;
+                if shell.update_in(cx, |s, window, cx| {
+                    let active = panels.borrow().project.as_ref().and_then(|p| p.upgrade());
+                    if s.guest_visible(project_panels::ID, cx) && let Some(panel) = active {
+                        panel.update(cx, |p, cx| {
+                            p.deliver(pending, valid, &mut project_last, window, cx)
+                        });
+                    }
+                }).is_err() {
+                    break;
+                }
+            }
+        }).detach();
         cx.spawn_in(window, async move |shell, cx| {
             while let Ok(request) = rx.recv().await {
                 let project = loaded.borrow().project.clone();
@@ -658,17 +681,7 @@ impl desk::Host for Panels {
                             .flatten()
                     })
                 {
-                    let (pending, valid) = cx.background_executor().spawn(async move {
-                        let valid = pending.valid();
-                        (pending, valid)
-                    }).await;
-                    let _ = shell.update_in(cx, |s, window, cx| {
-                        if s.guest_visible(project_panels::ID, cx)
-                            && let Some(panel) = loaded.borrow().project.as_ref().and_then(|p| p.upgrade())
-                        {
-                            panel.update(cx, |p, cx| p.deliver(pending, valid, &mut last, window, cx));
-                        }
-                    });
+                    let _ = checks.try_send(pending);
                 }
                 if shell
                     .update_in(cx, |s, window, cx| match request {

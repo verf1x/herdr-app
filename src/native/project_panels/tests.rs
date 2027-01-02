@@ -130,9 +130,16 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
     let draft =
         |cx: &VisualTestContext| shell.read_with(cx, |s, cx| s.composer.read(cx).draft(cx).text);
     let both = draft(cx);
-    let first = both.find("first project message").expect("first queued request");
-    let second = both.find("second project message").expect("second queued request");
-    assert!(first < second && !both.contains("profile message"), "{both}");
+    let first = both
+        .find("first project message")
+        .expect("first queued request");
+    let second = both
+        .find("second project message")
+        .expect("second queued request");
+    assert!(
+        first < second && !both.contains("profile message"),
+        "{both}"
+    );
     assert_eq!(mods::shared("kit.do"), Some(profile_message));
     mods::set_shared("probe-input".into(), json!("updated"));
     redraw(cx);
@@ -183,7 +190,10 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
     });
     redraw(cx);
     let open = cx.debug_bounds("project-mod-open-probe").unwrap();
-    cx.simulate_click(open.center().map(|p| p * crate::settings::zoom()), Modifiers::default());
+    cx.simulate_click(
+        open.center().map(|p| p * crate::settings::zoom()),
+        Modifiers::default(),
+    );
     redraw(cx);
     assert!(cx.debug_bounds("project-mod-loaded").is_some());
     // The path string stays the same, but the folder is no longer the
