@@ -202,6 +202,7 @@ impl Feed {
                 .child(words.to_owned())
         });
         // One on its way can only be taken back from the queue.
+        let can_rewrite = self.goes_back && !said.mid && said.turn.is_some();
         let mut acts = (said.reached != Reached::Sent).then(|| {
             let words = said.text.clone();
             let tip = tr::COPY.get();
@@ -209,21 +210,20 @@ impl Feed {
                 let key: SharedString = format!("{id}-said").into();
                 self.copy_button(key, tip, look, cx, move |_| words.clone())
             });
-            let anew =
-                (self.goes_back && !said.mid && said.turn.is_some()).then(|| {
-                    let message = Message {
-                        id: id.to_owned(),
-                        text: said.text.clone(),
-                        files: said.files.clone(),
-                        now: false,
-                    };
-                    let tip = tr::EDIT_AND_START_FROM_HERE.get();
-                    button(named(id, "rewrite"), "pencil", tip, look)
-                        .debug_selector(|| format!("rewrite-{}", message.id))
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            cx.emit(FeedEvent::Rewrite(message.clone()))
-                        }))
-                });
+            let anew = can_rewrite.then(|| {
+                let message = Message {
+                    id: id.to_owned(),
+                    text: said.text.clone(),
+                    files: said.files.clone(),
+                    now: false,
+                };
+                let tip = tr::EDIT_AND_START_FROM_HERE.get();
+                button(named(id, "rewrite"), "pencil", tip, look)
+                    .debug_selector(|| format!("rewrite-{}", message.id))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(FeedEvent::Rewrite(message.clone()))
+                    }))
+            });
             div()
                 .flex()
                 .gap(px(2.))
@@ -262,9 +262,15 @@ impl Feed {
             })
             .when(!said.text.is_empty(), |d| {
                 let words = self.told(id, id, &said.text, whole, cx);
+                // Allow space for the actual buttons and the gap beside them.
+                let reserve = acts.as_ref().map_or(0., |_| if can_rewrite { 60. } else { 32. });
                 let bubble = div()
                     .debug_selector(|| format!("bubble-{id}"))
-                    .min_w(px(bubble_floor(f32::from(self.size.width), &said.text)))
+                    .min_w(px(bubble_floor(
+                        f32::from(self.size.width),
+                        &said.text,
+                        reserve,
+                    )))
                     .max_w(relative(0.82))
                     .px(px(14.))
                     .py(px(9.))
@@ -296,10 +302,9 @@ impl Feed {
 
 /// Markdown may report the width it wrapped to before the window grew.
 /// Measure from the source line, independently of the files above it.
-/// Reserve two 26px buttons, their 2px gap and 6px before the bubble.
-fn bubble_floor(width: f32, text: &str) -> f32 {
+fn bubble_floor(width: f32, text: &str, reserve: f32) -> f32 {
     let room = width.min(WIDTH) - 2. * SIDE;
-    let cap = (room * 0.82).min(room - 60.).max(0.);
+    let cap = (room * 0.82).min(room - reserve).max(0.);
     let mut longest = 0;
     for line in text.lines() {
         let n = line.trim().chars().take(100).count();
@@ -335,18 +340,19 @@ mod tests {
     #[test]
     fn a_wrapped_message_grows_with_the_column() {
         let words = "доставка ".repeat(70);
-        let narrow = bubble_floor(345., &words);
-        let wide = bubble_floor(768., &words);
+        let narrow = bubble_floor(345., &words, 60.);
+        let wide = bubble_floor(768., &words, 60.);
         assert!(wide > 2. * narrow);
-        assert_eq!(wide, bubble_floor(1800., &format!("Site\n{words}")));
-        assert_eq!(narrow, bubble_floor(345., &words));
-        assert_eq!(bubble_floor(0., "OK"), 0.);
-        assert_eq!(bubble_floor(760., &"OK\n".repeat(12)), 40.);
+        assert_eq!(wide, bubble_floor(1800., &format!("Site\n{words}"), 60.));
+        assert_eq!(narrow, bubble_floor(345., &words, 60.));
+        assert_eq!(bubble_floor(0., "OK", 60.), 0.);
+        assert_eq!(bubble_floor(760., &"OK\n".repeat(12), 60.), 40.);
     }
     #[test]
     fn a_pending_message_uses_the_full_narrow_bubble_cap() {
         let words = "delivery plan ".repeat(8);
-        assert_eq!(bubble_floor(280., &words), (280. - 2. * SIDE) * 0.82);
+        assert_eq!(bubble_floor(280., &words, 0.), (280. - 2. * SIDE) * 0.82);
+        assert_eq!(bubble_floor(280., &words, 60.), 188.);
     }
 
     #[test]
