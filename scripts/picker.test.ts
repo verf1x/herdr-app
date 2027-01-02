@@ -363,3 +363,32 @@ test("picker can find and focus either live pane of a split tab", () => {
   expect(commands).toEqual([]);
   expect(closed).toBe(before);
 });
+
+test("picker ignores a completed split pane in both search and the tab label", () => {
+  const view = picker(0);
+  testSpaces = [{
+    id: "ops", name: "Ops", status: "working",
+    tabs: [{ id: "build", name: "1", named: false }],
+  }];
+  testPanes = [
+    { tab: "build", pane: "left", terminal: "t1", title: "bash", program: { name: "bash" } },
+    { tab: "build", pane: "right", terminal: "t2", title: "Archived cobalt", name: "Retired ruby",
+      program: { name: "Codex", key: "codex", agent: true } },
+  ];
+  testTerms = [
+    { address: "t1", state: "live" },
+    { address: "t2", state: "finished", title: "Archived cobalt" },
+  ];
+  expect(find(view.render(), "pk-build").nodes[1].nodes).toEqual(["bash"]);
+
+  for (const needle of ["archived cobalt", "retired ruby"]) {
+    const tree = search(view, needle);
+    expect(find(tree, "pk-build")).toBeUndefined();
+    expect(find(tree, "pk-pane-right")).toBeUndefined();
+    commands.length = 0;
+    tree.calls.on_key_down[0]({ key: "d", modifiers: { control: true } }, cx);
+    expect(commands).toEqual([]);
+  }
+
+  expect(find(search(view, "bash"), "pk-pane-left")).toBeDefined();
+});
