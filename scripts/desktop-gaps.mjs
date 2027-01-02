@@ -20,6 +20,10 @@ const platformOnly = new Set([
 
 function scopeOf(path, test) {
   if (platformOnly.has(path)) return "platform-specific";
+  if (path === "papers/src/tools.rs" &&
+      test === "what_macos_knows_is_made_into_what_the_window_does") return "platform-specific";
+  if (path === "desk/tests/window/files.rs" &&
+      test === "a_new_picture_supersedes_the_old_only_when_it_is_ready") return "platform-specific";
   if (path === "web/src/chromium/pipe.rs" &&
       test === "a_new_windows_process_can_use_both_ends_of_the_browser_transport") return "platform-specific";
   if (/(?:^|\/)(?:phone|mobile|ios|android)(?:\/|\.|$)|^scripts\/test-native-phone(?:-|$)/.test(path)) return "mobile";

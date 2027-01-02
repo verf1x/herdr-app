@@ -74,3 +74,21 @@ test("OS-only probes keep their coverage status and do not classify neighbouring
   assert.equal(report.rows.at(-1).scope, "desktop");
   assert.equal(report.priorities.find(p => p.path === pipe).scope, "ambiguous");
 });
+
+test("only the named macOS conversion and image checks depend on the platform", () => {
+  const papers = "papers/src/tools.rs";
+  const files = "desk/tests/window/files.rs";
+  const convert = "what_macos_knows_is_made_into_what_the_window_does";
+  const picture = "a_new_picture_supersedes_the_old_only_when_it_is_ready";
+  const report = gaps({ rows: [
+    row("FI-58", [{ ...check(papers), test: convert }], "partial"),
+    row("FI-59", [{ ...check(files), test: picture }], "partial"),
+    row("FI-77", [{ ...check(papers), test: convert }], "partial"),
+    row("A", [check(papers)]),
+    row("B", [check(files)]),
+    row("C", [{ ...check(files), test: convert }]),
+  ] });
+  assert.deepEqual(report.rows.map(r => r.scope),
+    ["platform-specific", "platform-specific", "platform-specific", "desktop", "desktop", "desktop"]);
+  assert.equal(report.status.partial, 3);
+});
