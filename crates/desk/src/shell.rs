@@ -1476,9 +1476,18 @@ impl Render for Shell {
             .flatten();
         let panel_open = self.model.read(cx).desk.kept.panel.tab.is_some();
         if !panel_open {
+            let restore_list = self.auto_collapsed_list
+                && self.model.read(cx).desk.kept.list_hidden;
             self.auto_hidden_sidebar = false;
             self.auto_collapsed_list = false;
             self.auto_hide_suppressed = false;
+            if restore_list {
+                self.model.update(cx, |model, cx| {
+                    model.desk.kept.list_hidden = false;
+                    model.save(cx);
+                    cx.notify();
+                });
+            }
         }
         let narrow_panel = f32::from(window.viewport_size().width)
             - 180.
@@ -1792,8 +1801,8 @@ impl Render for Shell {
             .on_action(
                 cx.listener(|shell, _: &ToggleList, window, cx| {
                     let narrow_panel = f32::from(window.viewport_size().width)
-                        - crate::panel::TALK * 2.
-                        < 180.;
+                        - 180.
+                        < crate::panel::TALK + crate::panel::LEAST;
                     if narrow_panel {
                         if let Some(tab) = shell.model.read(cx).desk.kept.panel.tab {
                             shell.turn_panel(tab, window, cx);
