@@ -123,12 +123,12 @@ fn one_fresh_watch_after_eviction_and_a_missing_return_page(cx: &mut TestAppCont
 fn a_closed_busy_tab_can_be_found_after_restoring_the_window(cx: &mut TestAppContext) {
     let rig = Rig::new("busy-tab", USUAL);
     let mut observer = rig.view();
-    observer.begin(&rig, "claude");
+    observer.begin(&rig, "codex");
     create(&mut observer, &rig, "site");
     let mut first = open(cx, &rig);
     drop(observer);
     first.post("shop");
-    first.done("claude", "shop");
+    first.done("codex", "shop");
     let session = first.current().session.unwrap();
     first.scene.press("row-site");
     first.till("second chat", |m, _| {
@@ -136,10 +136,16 @@ fn a_closed_busy_tab_can_be_found_after_restoring_the_window(cx: &mut TestAppCon
     });
     first.scene.frame(240);
     first.scene.press("row-c1");
-    first.done("claude", "shop");
+    first.done("codex", "shop");
+    let agent = rig.root.join("agent");
+    let hold = agent.join("block-setup");
+    std::fs::write(&hold, "turn/start").unwrap();
     first.post("hold stream");
-    first.till("waiting for agent", |_, text| text == "Working");
-    let pid = rig.agent();
+    let pid = rig.pid("blocked-pid");
+    first.till("busy before closing", |m, _| {
+        m.desk.open().is_some_and(|row| row.status == Status::Working)
+    });
+    let turn = first.current().turn;
     first.scene.press("close-thread-tab-0");
     first.till("remaining tab", |m, _| {
         m.here().is_some_and(|o| o.chat == "site")
@@ -154,6 +160,14 @@ fn a_closed_busy_tab_can_be_found_after_restoring_the_window(cx: &mut TestAppCon
     drop(first);
     cx.run_until_parked();
     assert!(cx.update(|cx| cx.windows().is_empty()));
+
+    // Let the same agent receive this turn while no window is connected.
+    let log = agent.join(&session);
+    assert_eq!(std::fs::read_to_string(&log).unwrap().lines().collect::<Vec<_>>(), ["shop"]);
+    std::fs::remove_file(hold).unwrap();
+    rig::until("message received without a window", || {
+        std::fs::read_to_string(&log).is_ok_and(|s| s.lines().any(|line| line == "hold stream"))
+    });
 
     let mut r = Real::new(cx, &rig, || Ok(()));
     r.scene
@@ -176,6 +190,7 @@ fn a_closed_busy_tab_can_be_found_after_restoring_the_window(cx: &mut TestAppCon
     r.scene.frame(240);
     assert!(r.scene.sees("thread-tab-1"));
     assert_eq!(rig.agent(), pid);
+    assert_eq!(r.current().turn, turn);
     assert_eq!(r.current().session.as_ref(), Some(&session));
 
     r.scene.press("send");
