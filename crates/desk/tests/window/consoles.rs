@@ -476,7 +476,15 @@ fn a_new_child_or_unread_thread_cannot_be_marked_unread(cx: &mut TestAppContext)
 #[gpui::test]
 fn a_remote_project_never_becomes_a_local_checkout(cx: &mut TestAppContext) {
     use desk::Launch;
-    let mut scene = Scene::with(cx, Head::default());
+    // The local entry needs an absolute host path. The remote still speaks Unix.
+    let dir = tempfile::tempdir().unwrap();
+    let mut chat = row("a", 1, Status::Idle);
+    chat.folder = client::place::wire(dir.path());
+    chat.project = chat.folder.clone();
+    let mut scene = Scene::new(cx, None, vec![chat]);
+    scene.go(Page::Chat("a".into()));
+    scene.tell("a", Head::default());
+    scene.asked.take();
     let launches = super::pages::record_launches(&mut scene);
     let local = scene.desk(|d| d.kept.folder.clone());
     scene.frame(240);
@@ -630,7 +638,7 @@ fn the_files_and_changes_follow_the_active_pane_but_not_a_background_terminal(
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = |name: &str| dir.path().join(name);
-    let at = |name: &str| path(name).to_string_lossy().to_string();
+    let at = |name: &str| client::place::wire(&path(name));
     for folder in ["shop", "site", "other"] {
         let root = path(folder);
         std::fs::create_dir_all(root.join(".git")).unwrap();
@@ -783,6 +791,9 @@ fn search_lists_a_named_agent_terminal_once_and_reveals_its_project(cx: &mut Tes
     );
 }
 
+// Local menu actions require absolute paths, including a drive on Windows.
+const SPLIT_SITE: &str = if cfg!(windows) { "C:/w/site" } else { "/w/site" };
+
 fn split_search_fixture(
     scene: &mut Scene,
 ) -> (Rc<std::cell::Cell<bool>>, Rc<RefCell<Vec<&'static str>>>) {
@@ -817,7 +828,7 @@ fn split_search_fixture(
                 if present.get() {
                     panes.push(pane(first.entity_id(), "first", "/w/shop"));
                 }
-                panes.push(pane(second.entity_id(), "second", "/w/site"));
+                panes.push(pane(second.entity_id(), "second", SPLIT_SITE));
                 panes
             }));
         });
@@ -928,6 +939,6 @@ fn a_split_search_menu_uses_the_selected_panes_folder_for_path_actions(cx: &mut 
     scene.press("line-2");
     assert_eq!(
         scene.cx.read_from_clipboard().and_then(|item| item.text()).as_deref(),
-        Some("/w/site")
+        Some(SPLIT_SITE)
     );
 }
