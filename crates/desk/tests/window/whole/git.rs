@@ -64,7 +64,7 @@ fn an_inline_git_comment_reaches_the_agent_with_its_context(cx: &mut TestAppCont
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
     let [first, second] = requests.as_slice() else {
-        panic!("expected exactly two Claude user requests: {input}");
+        panic!("expected two Claude user requests, got {}", requests.len());
     };
     for (request, expected, occurrences) in [(first, prompt.as_str(), 1), (second, "Continue", 0)] {
         let texts: Vec<_> = request["message"]["content"]
@@ -73,14 +73,15 @@ fn an_inline_git_comment_reaches_the_agent_with_its_context(cx: &mut TestAppCont
             .iter()
             .filter_map(|block| block["text"].as_str())
             .collect();
-        assert!(texts.contains(&expected), "{texts:?}");
+        assert!(texts.contains(&expected), "missing expected prompt in {} text blocks", texts.len());
         assert_eq!(
             texts
                 .iter()
                 .map(|text| text.matches(comment).count())
                 .sum::<usize>(),
             occurrences,
-            "{texts:?}"
+            "unexpected number of inline comments across {} text blocks",
+            texts.len()
         );
     }
 }
