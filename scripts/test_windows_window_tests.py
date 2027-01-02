@@ -9,7 +9,13 @@ import windows_window_tests as runner
 
 
 SUMMARY = "test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.03s"
-LOG = f"running 3 tests\n{SUMMARY}\n"
+LOG = f"""running 3 tests
+test shortcuts::the_two_columns_lead_to_all_active_keys_and_back ... ok
+test workspace::no_project_starts_in_its_own_folder_and_can_be_promoted_in_place ... ok
+test access::spoken_languages ... ignored, the parent test gives the application a private language
+
+{SUMMARY}
+"""
 
 
 class WindowTests(unittest.TestCase):
@@ -118,3 +124,25 @@ class WindowTests(unittest.TestCase):
                      LOG + "test result: FAILED.\n", LOG.replace("0 filtered", "1 filtered")):
             with self.assertRaises(RuntimeError):
                 runner.result(text)
+
+    def test_feed_window_and_incomplete_desk_evidence_cannot_pass_as_desk(self):
+        feed = f"""running 3 tests
+test a_path_in_an_answer_opens_the_file_at_its_line ... ok
+test a_step_that_read_a_file_opens_it ... ok
+test words_are_selected_over_paragraphs ... ignored
+
+{SUMMARY}
+"""
+        for other in (feed, f"running 3 tests\n{SUMMARY}\n",
+                      LOG.replace("test shortcuts::", "test other::"),
+                      LOG.replace("test workspace::", "test other::")):
+            with self.subTest(other=other), self.assertRaises(RuntimeError):
+                runner.result(other)
+
+    def test_another_git_cannot_shadow_the_verified_executable(self):
+        for folder in (self.windows / "System32", self.windows):
+            shadow = folder / "git.exe"
+            shadow.touch()
+            with self.subTest(folder=folder), self.assertRaisesRegex(RuntimeError, "git.exe"):
+                runner.search_path(self.windows)
+            shadow.unlink()

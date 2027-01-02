@@ -56,11 +56,23 @@ def search_path(windows):
     for folder in folders:
         smoke.plain_directory(folder)
         require(";" not in str(folder), "Invalid search path")
-        for tool in ("ffmpeg", "ffprobe", "ffplay"):
+        # Windows can search system directories before PATH.
+        tools = ("ffmpeg", "ffprobe", "ffplay")
+        if folder != git:
+            tools += ("git",)
+        for tool in tools:
             for extension in (".exe", ".com", ".cmd", ".bat"):
-                require(not (folder / (tool + extension)).exists(), f"Unexpected {tool} in {folder}")
+                require(not (folder / (tool + extension)).exists(), f"Unexpected {tool}{extension} in {folder}")
     regular_file(git / "git.exe")
     return ";".join(map(str, folders))
+
+
+# Cargo also produces window-<hash>.exe for feed. Require two ordinary
+# (non-ignored) tests from independent modules of desk's window suite.
+DESK_TESTS = (
+    "shortcuts::the_two_columns_lead_to_all_active_keys_and_back",
+    "workspace::no_project_starts_in_its_own_folder_and_can_be_promoted_in_place",
+)
 
 
 def result(log):
@@ -70,9 +82,11 @@ def result(log):
         r"test result: ok\. (\d+) passed; 0 failed; (\d+) ignored; 0 measured; 0 filtered out; finished in .+",
         lines[-1],
     )
-    require(count and summary and int(summary[1]) > 0
+    require(count and summary and int(summary[1]) >= len(DESK_TESTS)
             and int(summary[1]) + int(summary[2]) == int(count[1]),
             "Missing or incomplete window test result; inspect desk.log and desk.err")
+    for test in DESK_TESTS:
+        require(f"test {test} ... ok" in lines, f"Missing passed desk test {test}; check the Cargo executable")
     return lines[-1]
 
 
