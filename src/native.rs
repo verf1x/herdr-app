@@ -166,6 +166,7 @@ struct CopyView {
 
 #[derive(Default)]
 struct Loaded {
+    project: Option<gpui::WeakEntity<project_panels::Panel>>,
     runtime: Option<Rc<ShellRuntime>>,
     view: Option<CopyView>,
     dialog: Option<(String, CopyView)>,
@@ -562,6 +563,7 @@ impl desk::Host for Panels {
         shell.install_guests(
             guests,
             Box::new(move |g, w, cx| {
+                panels.borrow_mut().project = None;
                 if g.id == "terminal" {
                     let mut loaded = panels.borrow_mut();
                     loaded.view = None;
@@ -576,9 +578,11 @@ impl desk::Host for Panels {
                     loaded.shown();
                     panel::current(None);
                     let model = project_model.clone();
-                    return Ok(cx.new(|cx| {
+                    let project = cx.new(|cx| {
                         project_panels::Panel::new(model, mods::app_dir(), w, cx)
-                    }).into());
+                    });
+                    loaded.project = Some(project.downgrade());
+                    return Ok(project.into());
                 }
                 panels
                     .borrow_mut()
@@ -646,6 +650,26 @@ impl desk::Host for Panels {
             .unwrap_or(0);
         cx.spawn_in(window, async move |shell, cx| {
             while let Ok(request) = rx.recv().await {
+                let project = loaded.borrow().project.clone();
+                if let Some(project) = project.and_then(|p| p.upgrade())
+                    && let Ok(Some(pending)) = shell.update_in(cx, |s, _, cx| {
+                        s.guest_visible(project_panels::ID, cx)
+                            .then(|| project.read(cx).pending(&request, cx))
+                            .flatten()
+                    })
+                {
+                    let (pending, valid) = cx.background_executor().spawn(async move {
+                        let valid = pending.valid();
+                        (pending, valid)
+                    }).await;
+                    let _ = shell.update_in(cx, |s, window, cx| {
+                        if s.guest_visible(project_panels::ID, cx)
+                            && let Some(panel) = loaded.borrow().project.as_ref().and_then(|p| p.upgrade())
+                        {
+                            panel.update(cx, |p, cx| p.deliver(pending, valid, &mut last, window, cx));
+                        }
+                    });
+                }
                 if shell
                     .update_in(cx, |s, window, cx| match request {
                         mods::Request::SystemNotify(note) => cx.show_system_notification(note),

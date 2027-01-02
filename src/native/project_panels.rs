@@ -57,6 +57,7 @@ impl Overview {
     }
 }
 
+#[derive(Clone)]
 enum Work {
     Scan,
     Decide(Arc<project::Offer>, bool),
@@ -106,7 +107,27 @@ impl Work {
 
 struct Mounted {
     root: Entity<ShellRoot>,
-    _runtime: Rc<ShellRuntime>,
+
+    runtime: Rc<ShellRuntime>,
+    owner: String,
+    copy: u64,
+    repo: String,
+    id: String,
+    generation: String,
+}
+
+pub(super) struct Pending {
+    home: PathBuf,
+    cwd: String,
+    owner: String,
+    work: Work,
+    message: Option<Value>,
+}
+
+impl Pending {
+    pub(super) fn valid(&self) -> bool {
+        self.work.clone().perform(&self.home, &self.cwd).is_ok()
+    }
 }
 
 pub(super) struct Panel {
@@ -158,6 +179,61 @@ impl Panel {
         panel
     }
 
+
+    pub(super) fn pending(&self, request: &mods::Request, cx: &App) -> Option<Pending> {
+        use mods::Request;
+        let loaded = self.loaded.as_ref()?;
+        let cwd = self.cwd.clone()?;
+        if current(self.model.read(cx)).as_ref() != Some(&cwd) {
+            return None;
+        }
+        let request = match request {
+            Request::FromProject { owner, request } if *owner == loaded.owner => request.as_ref(),
+            Request::Changed | Request::Refresh => request,
+            _ => return None,
+        };
+        let message = match request {
+            Request::Run { name, args } if name == "kit.do" && args.get("picker").is_none() => {
+                Some(mods::shared("kit.do")?)
+            }
+            Request::Changed if mods::snapshot_changed(loaded.copy) => None,
+            Request::Refresh => None,
+            _ => return None,
+        };
+        Some(Pending {
+            home: self.home.clone(),
+            cwd,
+            owner: loaded.owner.clone(),
+            work: Work::Open {
+                repo: loaded.repo.clone(),
+                id: loaded.id.clone(),
+                generation: loaded.generation.clone(),
+            },
+            message,
+        })
+    }
+
+    pub(super) fn deliver(
+        &mut self,
+        pending: Pending,
+        valid: bool,
+        last: &mut u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(loaded) = &self.loaded else { return };
+        if pending.owner != loaded.owner || current(self.model.read(cx)).as_ref() != Some(&pending.cwd) {
+            return;
+        }
+        if !valid {
+            self.close(window, cx);
+        } else if let Some(value) = pending.message {
+            self.model.update(cx, |m, cx| m.from_guest(value, last, cx));
+        } else {
+            let _ = loaded.runtime.refresh(&loaded.root, cx);
+        }
+    }
+
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let cwd = current(self.model.read(cx));
         if self.cwd == cwd {
@@ -205,7 +281,7 @@ impl Panel {
                         view,
                     }) => {
                         let repo = view.repo.clone();
-                        match mount(id, view, window, cx) {
+                        match mount(id, generation.clone(), view, window, cx) {
                             Ok(loaded) => {
                                 panel.loaded = Some(loaded);
                                 panel.watch_generation(repo, generation, window, cx);
@@ -264,6 +340,7 @@ impl Panel {
 
 fn mount(
     id: String,
+    generation: String,
     view: project::View,
     window: &mut Window,
     cx: &mut App,
@@ -271,17 +348,26 @@ fn mount(
     let runtime = ShellRuntime::new(cx)?;
     // Do not install a watcher on approved project bytes. Keep any requests
     // made by this view marked as project requests, not profile requests.
-    mods::prepare_load(
+    // Reopening the same approved bytes must invalidate delayed requests.
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let owner = format!("{id}:{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let copy = mods::prepare_load(
         &mods::Instance {
             name: id.clone(),
             props: Value::Null,
         },
-        Some(id),
+        Some(owner.clone()),
     );
     let root = runtime.try_load(&view.dir, window, cx)?;
     Ok(Mounted {
         root,
-        _runtime: runtime,
+        runtime,
+        owner,
+        copy,
+        repo: view.repo,
+        id,
+        generation,
     })
 }
 

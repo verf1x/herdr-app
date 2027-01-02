@@ -70,6 +70,9 @@ explicitly from the list. An approved Classic snapshot can be opened in
 Kit. When the repository files change, review the new snapshot separately.
 Project code can run programs as you. This panel opens JS views, and
 Classic layouts and commands remain available in Classic.
+Only the visible approved project view can send `kit.do` while its
+checkout and approval still match. Kit ignores picker requests and other
+commands from project views. Refresh redraws the view without reloading JS.
 
 ## What you can and can't do
 
