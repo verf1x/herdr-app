@@ -542,6 +542,41 @@ mod kit_tests {
     use super::*;
 
     #[test]
+    fn late_classic_cleanup_preserves_the_generation_reapproved_in_kit() -> Result<()> {
+        struct Scratch(PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let scratch = Scratch(scratch("reapproved"));
+        let home = &scratch.0;
+        let checkout = home.join("repo");
+        let source = checkout.join(".herdr/mods/probe");
+        fs::create_dir_all(&source)?;
+        let git = crate::spawn::command("git").arg("init").arg(&checkout).output()?;
+        ensure!(git.status.success(), "git init failed");
+        let cwd = checkout.to_str().context("test checkout")?;
+        let repo = main_checkout(cwd)?.context("test repository")?;
+        let file = source.join("main.js");
+        fs::write(&file, "first")?;
+        let first = offer(&repo, &Record::default())?.context("first offer")?;
+        let (old, _) = first.decide(home, true)?;
+        fs::write(&file, "second")?;
+        let second = offer(&repo, &old[&repo])?.context("second offer")?;
+        let (current, _) = second.decide(home, true)?;
+
+        // Classic is waiting for its old panels to close when Kit sees a revert.
+        fs::write(&file, "first")?;
+        let again = offer(&repo, &current[&repo])?.context("reverted offer")?;
+        again.decide_current(home, cwd, true)?;
+        assert!(retire(home, &repo, old[&repo].clone()).is_empty());
+        let installed = approved_view(home, &repo, &mod_id(&repo, "probe"), &first.digest)?;
+        assert_eq!(fs::read_to_string(installed.dir.join("main.js"))?, "first");
+        Ok(())
+    }
+
+    #[test]
     fn kit_requires_the_current_project_and_the_approved_bytes() -> Result<()> {
         let home = crate::test_tmp().join(format!("herdr-project-trust-{}", std::process::id()));
         fs::create_dir(&home)?;
