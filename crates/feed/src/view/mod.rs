@@ -991,6 +991,10 @@ impl Render for Feed {
                 list(self.list.clone(), move |index, window, cx| {
                     feed.update(cx, |feed, cx| feed.part_view(index, window, cx))
                 })
+                // Match Kit's 14 px text and 1.5 line spacing for wheel input.
+                .when(self.page.is_none(), |list| {
+                    list.with_scroll_line_height(px(TEXT * 1.5))
+                })
                 .size_full(),
             )
             .child(
