@@ -4825,7 +4825,7 @@ mod tests {
         assert!(cache.resolved.is_none());
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     #[gpui::test]
     fn windows_page_wheel_scrolls_history_then_typing_reaches_the_core(cx: &mut gpui::TestAppContext) {
         use super::*;

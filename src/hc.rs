@@ -662,7 +662,7 @@ pub fn offline() -> Arc<Core> {
     test_core(true).0
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(test, any(windows, target_os = "linux")))]
 pub(crate) fn recording_input(channel: u32) -> (Arc<Core>, impl Fn() -> Vec<u8>) {
     let (core, frames) = test_core(true);
     (core, move || {
