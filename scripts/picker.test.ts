@@ -334,7 +334,10 @@ test("picker can find and focus either live pane of a split tab", () => {
   let tree = search(view, "bash");
   expect(find(tree, "pk-pane-left")).toBeDefined();
   expect(find(tree, "pk-pane-right")).toBeDefined();
-  for (const [needle, id, other] of [["/build/api", "left", "right"], ["/build/ui", "right", "left"]]) {
+  for (const [needle, id, other] of [
+    ["/build/api", "left", "right"], ["/build/ui", "right", "left"],
+    ["t1", "left", "right"], ["t2", "right", "left"],
+  ]) {
     commands.length = 0;
     tree = search(view, needle);
     expect(find(tree, `pk-pane-${id}`)).toBeDefined();
@@ -348,4 +351,15 @@ test("picker can find and focus either live pane of a split tab", () => {
   expect(find(tree, "pk-docs")).toBeDefined();
   view.input.handlers.submit({}, cx);
   expect(commands).toEqual([["tab.select", { id: "docs" }]]);
+
+  // The keyboard must not fall through to the other live half if the
+  // selected pane has closed since the most recent render.
+  tree = search(view, "bash");
+  expect(find(tree, "pk-pane-left").calls.bg).toEqual(["hover"]);
+  testPanes = testPanes.filter(pane => pane.pane !== "left");
+  commands.length = 0;
+  const before = closed;
+  view.input.handlers.submit({}, cx);
+  expect(commands).toEqual([]);
+  expect(closed).toBe(before);
 });

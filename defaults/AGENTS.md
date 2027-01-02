@@ -1264,7 +1264,10 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   space's repo, branch, ahead/behind and uncommitted changes). Shipped mods
   are Herdr's; duplicate with `mod.clone` before editing.
 
-Go to (`picker`) finds tabs by space, tab, program, pane, terminal and sub-agent names or titles. Words can match in any order.
+Classic Go to (`picker`) finds tabs by space, tab, program, pane,
+terminal and sub-agent names or titles. Words can match in any order.
+Search for a split pane by program, terminal address or current folder.
+Selecting its result focuses that pane.
 
 ### Terminal link handlers
 
