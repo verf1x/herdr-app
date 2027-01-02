@@ -1,0 +1,264 @@
+"""Run one Windows smoke check on a new, never activated desktop."""
+import argparse
+import ctypes as c
+from ctypes import wintypes as w
+from contextlib import ExitStack, contextmanager
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+import time
+import uuid
+
+
+class Startup(c.Structure):
+    _fields_ = [
+        ("cb", w.DWORD), ("reserved", w.LPWSTR), ("desktop", w.LPWSTR),
+        ("title", w.LPWSTR), ("coords", w.DWORD * 7), ("flags", w.DWORD),
+        ("show", w.WORD), ("n", w.WORD), ("data", w.LPVOID),
+        ("handles", w.HANDLE * 3),
+    ]
+
+
+class Info(c.Structure):
+    _fields_ = [("proc", w.HANDLE), ("thread", w.HANDLE), ("pid", w.DWORD), ("tid", w.DWORD)]
+
+
+def require(value, message):
+    if not value:
+        raise RuntimeError(message)
+
+
+def checked(value):
+    if not value:
+        raise c.WinError(c.get_last_error())
+    return value
+
+
+def environment(root, local, core, mode, system):
+    session = "HerdrCheck" + uuid.uuid4().hex
+    env = {key: system[key] for key in (
+        "SystemRoot", "WINDIR", "COMSPEC", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS"
+    ) if key in system}
+    windows = Path(system["SystemRoot"])
+    require(";" not in str(core), "Invalid core search path")
+    for key in ("APPDATA", "HERDR_APP_HOME", "HERDR_NATIVE_HOME", "TEMP",
+                "USERPROFILE", "CODEX_HOME", "CLAUDE_CONFIG_DIR"):
+        path = (local if key == "HERDR_APP_HOME" and mode.endswith("local") else root) / key
+        path.mkdir()
+        env[key] = str(path)
+    env.update(
+        LOCALAPPDATA=str(local), HOME=env["USERPROFILE"], TMP=env["TEMP"],
+        HC_SESSION=session, HERDR_CORE_SESSION=session, HERDR_CORE_DIRS=str(core),
+        HERDR_APP_NO_UPDATE="1", HERDR_NATIVE_DEFER_PROBES="1", HERDR_NATIVE_LANG="ru",
+        PATH=f"{core};{windows / 'System32'};{windows}", SystemDrive=windows.drive,
+        USERNAME="Fixture", USERDOMAIN="Fixture", COMPUTERNAME="Fixture",
+        PATHEXT=".COM;.EXE;.BAT;.CMD", OS="Windows_NT",
+    )
+    return env
+
+
+def resume_owned(kernel, job, process, thread):
+    # The process cannot create children before assignment. On failure it is
+    # still suspended and only its original process handle is terminated.
+    try:
+        checked(kernel.AssignProcessToJobObject(job, process))
+        require(kernel.ResumeThread(thread) == 1, "Could not resume a suspended test process")
+    except BaseException:
+        kernel.TerminateProcess(process, 1)
+        raise
+
+
+def launch(kernel, job, app, root, env, stack, status=False):
+    import msvcrt
+    si = Startup()
+    si.cb = c.sizeof(si)
+    si.desktop = env["HC_SESSION"]
+    require(si.desktop.startswith("HerdrCheck") and si.desktop == env["HERDR_CORE_SESSION"],
+            "Missing private session")
+    block = c.create_unicode_buffer("\0".join(
+        f"{key}={env[key]}" for key in sorted(env, key=str.upper)
+    ) + "\0")
+    args = [str(app)]
+    flags = 0x404  # CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT
+    pi = Info()
+    with ExitStack() as streams:
+        if status:
+            args.append("status")
+            flags |= 0x08000000  # CREATE_NO_WINDOW
+            si.flags = 0x100  # STARTF_USESTDHANDLES
+            for index, (file, mode) in enumerate([
+                (os.devnull, "rb"), (root / "status.json", "wb"), (root / "status.err", "wb")
+            ]):
+                stream = streams.enter_context(open(file, mode))
+                os.set_inheritable(stream.fileno(), True)
+                si.handles[index] = msvcrt.get_osfhandle(stream.fileno())
+        cmd = c.create_unicode_buffer(subprocess.list2cmdline(args))
+        checked(kernel.CreateProcessW(str(app), cmd, None, None, status, flags,
+                                     block, str(root), c.byref(si), c.byref(pi)))
+        proc, thread = w.HANDLE(pi.proc), w.HANDLE(pi.thread)
+        stack.callback(kernel.CloseHandle, proc)
+        streams.callback(kernel.CloseHandle, thread)
+        resume_owned(kernel, job, proc, thread)
+    return proc, pi.pid
+
+
+@contextmanager
+def isolated_job(kernel, user, name):
+    with ExitStack() as stack:
+        desktop = w.HANDLE(checked(user.CreateDesktopW(name, None, None, 0, 0x1ff, None)))
+        stack.callback(user.CloseDesktop, desktop)
+        job = w.HANDLE(checked(kernel.CreateJobObjectW(None, None)))
+        stack.callback(kernel.CloseHandle, job)
+        # Win64 JOBOBJECT_EXTENDED_LIMIT_INFORMATION. Never allow breakaway.
+        limits = c.create_string_buffer(144)
+        struct.pack_into("<I", limits, 16, 0x2000)  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        checked(kernel.SetInformationJobObject(job, 9, limits, c.sizeof(limits)))
+        try:
+            yield desktop, job, stack
+        finally:
+            checked(kernel.TerminateJobObject(job, 1))
+            # Wait for the last descendant to release its private files.
+            accounting = c.create_string_buffer(48)
+            for _ in range(100):
+                checked(kernel.QueryInformationJobObject(job, 1, accounting, 48, None))
+                if struct.unpack_from("<I", accounting, 40)[0] == 0:
+                    break
+                time.sleep(0.05)
+            else:
+                raise RuntimeError("The test job did not drain")
+
+
+def window_for(user, desktop, pid):
+    found = []
+
+    @c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    def visit(handle, _):
+        hwnd = w.HWND(handle)
+        owner, rect = w.DWORD(), w.RECT()
+        user.GetWindowThreadProcessId(hwnd, c.byref(owner))
+        if (owner.value == pid and user.IsWindowVisible(hwnd)
+                and user.GetWindowRect(hwnd, c.byref(rect))):
+            width, height = rect.right - rect.left, rect.bottom - rect.top
+            if width > 180 and height > 120:
+                found.append((handle, width, height))
+        return 1
+
+    user.EnumDesktopWindows(desktop, visit, 0)
+    return max(found, key=lambda row: row[1] * row[2], default=None)
+
+
+def verify_window(expected, current, running):
+    require(running and current and current[0] == expected[0],
+            "Test window or process changed, refusing to act")
+
+
+def capture(user, hwnd, width, height, output):
+    gdi = c.WinDLL("gdi32", use_last_error=True)
+    for func in (user.GetDC, gdi.CreateCompatibleDC, gdi.CreateCompatibleBitmap, gdi.SelectObject):
+        func.restype = w.HANDLE
+    with ExitStack() as stack:
+        dc = w.HANDLE(checked(user.GetDC(hwnd)))
+        stack.callback(user.ReleaseDC, hwnd, dc)
+        mem = w.HANDLE(checked(gdi.CreateCompatibleDC(dc)))
+        stack.callback(gdi.DeleteDC, mem)
+        bitmap = w.HANDLE(checked(gdi.CreateCompatibleBitmap(dc, width, height)))
+        stack.callback(gdi.DeleteObject, bitmap)
+        previous = w.HANDLE(checked(gdi.SelectObject(mem, bitmap)))
+        try:
+            checked(user.PrintWindow(hwnd, mem, 2))
+        finally:
+            checked(gdi.SelectObject(mem, previous))
+        pixels = c.create_string_buffer(width * height * 4)
+        head = struct.pack("<IiiHHIIiiII", 40, width, height, 1, 32, 0, len(pixels), 0, 0, 0, 0)
+        lines = gdi.GetDIBits(mem, bitmap, 0, height, pixels, c.create_string_buffer(head), 0)
+        require(lines == height and len(set(pixels.raw[::4])) > 1, "Incomplete or blank window")
+        output.write_bytes(struct.pack("<2sIII", b"BM", 54 + len(pixels), 0, 54) + head + pixels.raw)
+
+
+def successful(kernel, proc, timeout):
+    require(kernel.WaitForSingleObject(proc, timeout) == 0, "Test process timed out")
+    code = w.DWORD()
+    checked(kernel.GetExitCodeProcess(proc, c.byref(code)))
+    require(code.value == 0, f"Test process exited with {code.value}")
+
+
+def smoke(app, root, env, mode, output):
+    user = c.WinDLL("user32", use_last_error=True)
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    user.CreateDesktopW.restype = kernel.CreateJobObjectW.restype = w.HANDLE
+    kernel.ResumeThread.restype = w.DWORD
+    profile = Path(env["HERDR_APP_HOME"])
+    native = Path(env["HERDR_NATIVE_HOME"])
+    classic = mode.startswith("classic")
+    if classic:
+        (profile / "settings.json").write_text('{"interface":"classic"}', encoding="utf8")
+    keys = b'{"global":{"ctrl-shift-j":"space.new"}}'
+    (profile / "keys.json").write_bytes(keys)
+    with isolated_job(kernel, user, env["HC_SESSION"]) as (desktop, job, stack):
+        proc, pid = launch(kernel, job, app, root, env, stack)
+        for _ in range(80):
+            require(kernel.WaitForSingleObject(proc, 250) == 258, "Window process exited early")
+            first = window_for(user, desktop, pid)
+            if first:
+                break
+        else:
+            raise RuntimeError("No visible test window within 20 seconds")
+
+        def owned():
+            current = window_for(user, desktop, pid)
+            verify_window(first, current, kernel.WaitForSingleObject(proc, 0) == 258)
+            return current
+
+        time.sleep(4)
+        hwnd = w.HWND(owned()[0])
+        require(not user.IsHungAppWindow(hwnd), "Window unresponsive")
+        require((profile / "keys.json").read_bytes() == keys, "Edited keys were replaced")
+        status, _ = launch(kernel, job, app, root, env, stack, status=True)
+        successful(kernel, status, 10000)
+        state = json.loads((root / "status.json").read_bytes())
+        require(state["layout"] == ("main" if classic else "kit"), "Wrong layout")
+        require(not state.get("errors"), "Window reported errors")
+        if not classic:
+            log = (native / "engine.log").read_text(encoding="utf8", errors="replace")
+            require("Error:" not in log, "Engine reported an error")
+            require((native / "journal.db").is_file(), "No private journal")
+            sockets = [native / "run", *Path(env["LOCALAPPDATA"]).glob(".hn-*")]
+            require(any((p / "engine").exists() for p in sockets), "No private engine socket")
+        _, width, height = owned()
+        capture(user, hwnd, width, height, output / "window.bmp")
+        owned()
+        checked(user.PostMessageW(hwnd, 0x10, 0, 0))  # WM_CLOSE
+        successful(kernel, proc, 5000)
+    print(f"{mode}: {width}x{height}, {state['layout']}, closed normally. {output}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("app", type=Path)
+    parser.add_argument("mode", choices=["kit", "classic", "kit-local", "classic-local"])
+    parser.add_argument("--core", type=Path, required=True, help="directory with herdr-core.exe")
+    args = parser.parse_args()
+    require(os.name == "nt" and c.sizeof(c.c_void_p) == 8, "Requires 64-bit Windows Python")
+    app, core = args.app.resolve(strict=True), args.core.resolve(strict=True)
+    require(app.name.lower() == "herdr-app.exe" and app.is_file(), "Expected herdr-app.exe")
+    require((core / "herdr-core.exe").is_file(), "Missing herdr-core.exe")
+    if args.mode.startswith("kit"):
+        require(app.with_name("herdr-native-engine.exe").is_file(), "Missing native engine")
+    evidence = Path(__file__).resolve().parents[1] / ".evidence"
+    evidence.mkdir(exist_ok=True)
+    output = Path(tempfile.mkdtemp(prefix="windows-smoke-", dir=evidence))
+    print("Evidence:", output, flush=True)
+    with tempfile.TemporaryDirectory(prefix="hn-") as tmp:
+        local = Path(tmp).resolve()
+        require(local.drive.lower() == Path(os.environ["SystemRoot"]).drive.lower(),
+                "TEMP must point to a short path on the system drive")
+        with tempfile.TemporaryDirectory(prefix="profile-", dir=output) as scratch:
+            env = environment(Path(scratch), local, core, args.mode, os.environ)
+            smoke(app, Path(scratch), env, args.mode, output)
+
+
+if __name__ == "__main__":
+    main()
