@@ -83,6 +83,10 @@ def ocr(path):
     return result.stdout.lower()
 
 
+def has_readme_marker(text):
+    return "order 1999" in text
+
+
 def measure(window):
     # The window's tick is measured by the window, not by the input script.
     # Start on a fresh tick so the earlier film playback is not charged to it.
@@ -128,8 +132,6 @@ def measure(window):
                 window.out / "markdown-opened.png"
             ).read_bytes() == (window.out / "markdown-opened-baseline.png").read_bytes():
                 raise RuntimeError("markdown: opening README did not change the visible file")
-            if name == "markdown" and "order 1999" not in ocr(window.out / "markdown-opened.png"):
-                raise RuntimeError("markdown: README content was not visible")
             report.update(processes=system, exited_since_start=exited(before, after),
                           cpu_scope="present_at_end", storage=storage(window.home / "state"))
             samples[name] = report
@@ -156,7 +158,7 @@ def measure(window):
                     ["shot", f"{opened}-baseline"],
                     ["key", "ctrl+shift+o"], ["wait", 220], ["type", path], ["wait", 280],
                     ["key", "Return"], ["wait", 500], ["key", "ctrl+End"], ["wait", 120],
-                    ["shot", opened],
+                    ["shot", opened], ["key", "ctrl+Home"], ["wait", 120],
                     ["move", 1250, 530], ["wheel", 5, 48]]
 
         run("source", page("src/cart.rs", "source-opened"), "files", "files")
@@ -164,4 +166,6 @@ def measure(window):
         run("changes", [["click", 1178, 24], ["wait", 650], ["click", 963, 159],
                         ["wait", 420], ["move", 1250, 560], ["wheel", 5, 52]], "changes", "changes")
         window.shot("changes")
+        if not has_readme_marker(ocr(window.out / "markdown-opened.png")):
+            raise RuntimeError("markdown: README content was not visible")
         return samples

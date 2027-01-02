@@ -11,7 +11,10 @@ class Measurements(unittest.TestCase):
     def test_ocr_returns_document_text(self):
         completed = type("Completed", (), {"stdout": "Order 1999\\n"})()
         with patch.object(speed.subprocess, "run", return_value=completed) as run:
-            self.assertEqual(speed.ocr(Path("README.png")), "order 1999\\n")
+            text = speed.ocr(Path("README.png"))
+            self.assertTrue(speed.has_readme_marker(text))
+            self.assertFalse(speed.has_readme_marker("cart.rs"))
+            self.assertEqual(text, "order 1999\\n")
         run.assert_called_once()
 
     def test_only_the_journal_counts_towards_the_profile(self):
