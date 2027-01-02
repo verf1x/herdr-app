@@ -95,12 +95,11 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
     });
     let model = cx.new(|cx| Model::new(|_| 1, None, cx));
     model.update(cx, |model, _| {
-        model.desk.kept.folder = checkout.to_string_lossy().into_owned();
+        model.desk.kept.folder.clear();
     });
     let window = cx.add_window(|w, cx| {
         let mut shell = Shell::new(model.clone(), w, cx);
         host.mount(&mut shell, w, cx);
-        shell.visit(ID, w, cx);
         shell
     });
     let shell = window.root(cx).unwrap();
@@ -109,6 +108,19 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
     };
+    redraw(cx);
+    let tab = "guest-@project-mods";
+    assert!(cx.debug_bounds(tab).is_none(), "no project on welcome screen");
+    model.update(cx, |m, cx| {
+        m.desk.kept.folder = checkout.to_string_lossy().into_owned();
+        cx.notify();
+    });
+    redraw(cx);
+    let project_button = cx.debug_bounds(tab).expect("local project button");
+    cx.simulate_click(
+        project_button.center().map(|p| p * crate::settings::zoom()),
+        Modifiers::default(),
+    );
     for _ in 0..20 {
         cx.executor().advance_clock(Duration::from_millis(25));
         redraw(cx);
