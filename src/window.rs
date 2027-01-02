@@ -2169,7 +2169,7 @@ impl AppWindow {
                 copy.error = Some("Project mod approval changed".into());
                 return copy;
             };
-            mods::prepare_project_load(&copy.inst, owner, approval)
+            mods::prepare_load(&copy.inst, Some((owner, approval)))
         } else {
             mods::prepare_load(&copy.inst, None)
         };

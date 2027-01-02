@@ -378,13 +378,12 @@ fn mount(
     );
     let approval = view.approval(home.to_path_buf());
     anyhow::ensure!(approval.current(), "Project mod approval changed");
-    let copy = mods::prepare_project_load(
+    let copy = mods::prepare_load(
         &mods::Instance {
             name: id.clone(),
             props: Value::Null,
         },
-        owner.clone(),
-        approval,
+        Some((owner.clone(), approval)),
     );
     let root = runtime.try_load(&view.dir, window, cx)?;
     Ok(Mounted {
