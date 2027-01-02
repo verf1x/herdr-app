@@ -71,6 +71,10 @@ fn generation(home: &Path, repo: &str, digest: &str) -> PathBuf {
 }
 
 pub fn records(home: &Path) -> Result<Records> {
+    read_records(home, None)
+}
+
+fn read_records(home: &Path, lock: Option<&fs::File>) -> Result<Records> {
     let path = home.join("project-mods.json");
     let bytes = match fs::read(&path) {
         Ok(bytes) => bytes,
@@ -79,6 +83,13 @@ pub fn records(home: &Path) -> Result<Records> {
     };
     match parse_records(&bytes) {
         Ok(records) => Ok(records),
+        Err(_) if lock.is_none() => {
+            // Only recovery writes. A concurrent decision can replace the
+            // damaged file before we acquire the lock, so read it again.
+            let lock = decision_file(home)?;
+            lock.try_lock()?;
+            read_records(home, Some(&lock))
+        }
         Err(error) => {
             let saved = crate::window::aside(&path, "damaged");
             fs::rename(&path, &saved).with_context(|| format!("Cannot set aside {}", path.display()))?;
@@ -255,12 +266,16 @@ pub(crate) fn generation_current(home: &Path, repo: &str, digest: &str) -> bool 
     })
 }
 
-fn decisions(home: &Path) -> Result<fs::File> {
-    let file = fs::OpenOptions::new()
+fn decision_file(home: &Path) -> Result<fs::File> {
+    Ok(fs::OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(false)
-        .open(home.join("project-mods.lock"))?;
+        .open(home.join("project-mods.lock"))?)
+}
+
+fn decisions(home: &Path) -> Result<fs::File> {
+    let file = decision_file(home)?;
     file.lock()?;
     Ok(file)
 }
@@ -313,21 +328,21 @@ impl Offer {
 
     #[cfg(test)]
     pub fn decide(&self, home: &Path, approve: bool) -> Result<(Records, Option<PathBuf>)> {
-        let _lock = decisions(home)?;
-        self.decide_locked(home, approve)
+        let lock = decisions(home)?;
+        self.decide_locked(home, approve, &lock)
     }
 
     pub(crate) fn decide_current(&self, home: &Path, cwd: &str, approve: bool) -> Result<(Records, Option<PathBuf>)> {
-        let _lock = decisions(home)?;
+        let lock = decisions(home)?;
         ensure!(main_checkout(cwd)?.as_deref() == Some(self.repo.as_str()), "The current project changed");
-        let records = records(home)?;
+        let records = read_records(home, Some(&lock))?;
         let current = offer(&self.repo, records.get(&self.repo).unwrap_or(&Record::default()))?;
         ensure!(current.is_some_and(|offer| offer.digest == self.digest), "The project mod offer changed");
-        self.decide_locked(home, approve)
+        self.decide_locked(home, approve, &lock)
     }
 
-    fn decide_locked(&self, home: &Path, approve: bool) -> Result<(Records, Option<PathBuf>)> {
-        let mut all = records(home)?;
+    fn decide_locked(&self, home: &Path, approve: bool, lock: &fs::File) -> Result<(Records, Option<PathBuf>)> {
+        let mut all = read_records(home, Some(lock))?;
         let record = all.entry(self.repo.clone()).or_default();
         let mut kept = None;
         if approve {
@@ -371,11 +386,11 @@ pub fn retire(home: &Path, repo: &str, old: Record) -> Vec<Result<PathBuf>> {
     if let Some(digest) = old.approved {
         // Closing panels is asynchronous. A later decision in another
         // window may have made this same generation current again.
-        let _lock = match decisions(home) {
+        let lock = match decisions(home) {
             Ok(lock) => lock,
             Err(error) => return vec![Err(error)],
         };
-        match records(home) {
+        match read_records(home, Some(&lock)) {
             Ok(all) => {
                 if all.get(repo).and_then(|r| r.approved.as_ref()) == Some(&digest) {
                     return notices;
@@ -500,7 +515,8 @@ mod tests {
             assert!(records(&home).err().unwrap().to_string().contains("project-mods.json.damaged"));
             assert!(records(&home)?.is_empty());
         }
-        assert_eq!(fs::read_dir(&home)?.count(), 2);
+        let damaged = fs::read_dir(&home)?.collect::<std::io::Result<Vec<_>>>()?;
+        assert_eq!(damaged.iter().filter(|e| e.file_name().to_string_lossy().starts_with("project-mods.json.damaged-")).count(), 2);
         fs::create_dir(&path)?;
         assert!(records(&home).is_err());
         assert!(path.is_dir());
