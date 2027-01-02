@@ -1078,6 +1078,15 @@ impl Shell {
             .relative()
             .left(px(shift))
             .size_full()
+            .when(look.stillglass, |d| {
+                d.rounded(px(11.))
+                    .overflow_hidden()
+                    .bg(gpui::linear_gradient(
+                        165.,
+                        gpui::linear_color_stop(gpui::rgba(0x151517eb), 0.),
+                        gpui::linear_color_stop(gpui::rgba(0x101012f5), 1.),
+                    ))
+            })
             .child(panel_view);
         let part = div()
             .relative()

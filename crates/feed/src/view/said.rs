@@ -210,20 +210,21 @@ impl Feed {
                 let key: SharedString = format!("{id}-said").into();
                 self.copy_button(key, tip, look, cx, move |_| words.clone())
             });
-            let anew = can_rewrite.then(|| {
-                let message = Message {
-                    id: id.to_owned(),
-                    text: said.text.clone(),
-                    files: said.files.clone(),
-                    now: false,
-                };
-                let tip = tr::EDIT_AND_START_FROM_HERE.get();
-                button(named(id, "rewrite"), "pencil", tip, look)
-                    .debug_selector(|| format!("rewrite-{}", message.id))
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(FeedEvent::Rewrite(message.clone()))
-                    }))
-            });
+            let anew =
+                can_rewrite.then(|| {
+                    let message = Message {
+                        id: id.to_owned(),
+                        text: said.text.clone(),
+                        files: said.files.clone(),
+                        now: false,
+                    };
+                    let tip = tr::EDIT_AND_START_FROM_HERE.get();
+                    button(named(id, "rewrite"), "pencil", tip, look)
+                        .debug_selector(|| format!("rewrite-{}", message.id))
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.emit(FeedEvent::Rewrite(message.clone()))
+                        }))
+                });
             div()
                 .flex()
                 .gap(px(2.))
@@ -263,7 +264,9 @@ impl Feed {
             .when(!said.text.is_empty(), |d| {
                 let words = self.told(id, id, &said.text, whole, cx);
                 // Allow space for the actual buttons and the gap beside them.
-                let reserve = acts.as_ref().map_or(0., |_| if can_rewrite { 60. } else { 32. });
+                let reserve = acts
+                    .as_ref()
+                    .map_or(0., |_| if can_rewrite { 60. } else { 32. });
                 let bubble = div()
                     .debug_selector(|| format!("bubble-{id}"))
                     .min_w(px(bubble_floor(

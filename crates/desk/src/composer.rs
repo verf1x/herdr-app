@@ -1596,7 +1596,11 @@ impl Composer {
             return right.child(send).into_any_element();
         };
         let stacked = !short && wide < STACK;
-        let opacity = if self.dim_controls.is_some() { 0.43 } else { 1. };
+        let opacity = if self.dim_controls.is_some() {
+            0.43
+        } else {
+            1.
+        };
         div()
             .id("compose-tools")
             .flex()
@@ -2174,7 +2178,13 @@ impl Render for Composer {
                 .bg(fill)
                 .when(look.stillglass, |field| {
                     // The inner highlights sit inside the rim without adding layout height.
-                    let edge = || div().absolute().left(px(radius)).right(px(radius)).h(px(1.));
+                    let edge = || {
+                        div()
+                            .absolute()
+                            .left(px(radius))
+                            .right(px(radius))
+                            .h(px(1.))
+                    };
                     let top = if focused { 0xffffff36 } else { 0xffffff23 };
                     field
                         .shadow_md()

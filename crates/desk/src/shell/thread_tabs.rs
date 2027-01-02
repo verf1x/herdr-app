@@ -185,7 +185,10 @@ impl Shell {
                 .aria_label(title.clone())
                 .aria_selected(active)
                 .text_color(if active { look.text } else { look.dim })
-                .when(active, |d| d.bg(look.selected))
+                .when(active && !look.stillglass, |d| d.bg(look.selected))
+                .when(active && look.stillglass, |d| {
+                    d.bg(gpui::rgb(0x2d2d32)).text_color(gpui::rgb(0xf5f5f7))
+                })
                 .when(!active, |d| d.hover(|s| s.bg(look.hover)))
                 .child(div().min_w_0().truncate().child(title))
                 .child(
