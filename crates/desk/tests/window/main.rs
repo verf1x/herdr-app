@@ -2708,6 +2708,55 @@ fn standalone_theme_switch_keeps_the_composer_and_keys(cx: &mut TestAppContext) 
     );
 }
 
+#[gpui::test]
+fn returning_to_stillglass_keeps_a_custom_profile_shortcut(cx: &mut TestAppContext) {
+    struct ProfileKeys(PathBuf);
+    impl desk::Host for ProfileKeys {
+        fn keyboard(&self) -> Option<PathBuf> {
+            Some(self.0.clone())
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let profile = dir.path().join("keys.json");
+    let keys = b"{\n  \"layout:kit\": { \"ctrl-shift-j\": \"kit.search\" }\n}\n";
+    std::fs::write(&profile, keys).unwrap();
+
+    let mut scene = Scene::three(cx);
+    scene.cx.update(|_, cx| {
+        scene.shell.update(cx, |shell, cx| {
+            shell.watch_keys(
+                dir.path().join("native-keys.json"),
+                Rc::new(ProfileKeys(profile.clone())),
+                cx,
+            );
+        });
+    });
+
+    let mut search = |theme: Option<(&'static str, u32)>| {
+        if let Some((button, color)) = theme {
+            scene.press("preferences");
+            scene.frame(240);
+            scene.press(button);
+            scene.frame(240);
+            assert_eq!(
+                scene.cx.update(|_, cx| Look::of(cx).back),
+                gpui::Hsla::from(gpui::rgb(color)),
+            );
+            scene.keys("escape");
+        }
+        scene.keys("ctrl-shift-j");
+        assert_eq!(over(&scene), Some("find"));
+        scene.keys("escape");
+        assert_eq!(std::fs::read(&profile).unwrap().as_slice(), keys);
+    };
+
+    search(None);
+    search(Some(("theme-glass", 0x000000)));
+    search(Some(("theme-light", 0xffffff)));
+    search(Some(("theme-glass", 0x000000)));
+}
+
 // Files stay local inside the editor. Only the handoff to a host app
 // translates a WSL path to the selected distribution's network share.
 fn host_path(path: &str) -> String {
