@@ -295,6 +295,96 @@ fn project_commands_name_the_repository_and_only_remove_known_projects() {
 }
 
 #[test]
+fn removing_a_real_checkout_refreshes_the_list_and_preserves_local_work() {
+    use std::{fs, path::Path};
+
+    let rig = Rig::new("checkout-removal", USUAL);
+    let work = rig.root.join("work").canonicalize().unwrap();
+    let shop = work.join("shop");
+    let plain = work.join("plain");
+    fs::create_dir(&shop).unwrap();
+    fs::create_dir(&plain).unwrap();
+    let create = |at: &Path| {
+        Rig::command(&rig.root, USUAL)
+            .current_dir(at)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CEILING_DIRECTORIES", &work)
+            .args(["worktree", "main"])
+            .output()
+            .unwrap()
+    };
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", rig.root.join("home"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CEILING_DIRECTORIES", &work)
+            .current_dir(&shop)
+            .args(["-c", "user.name=Shop", "-c", "user.email=shop@example.test"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let mut view = rig.view();
+    let mut branches = |folder: &Path| {
+        let folder = folder.to_str().unwrap().to_owned();
+        let count = view.now().branches.len();
+        assert_eq!(view.ask(Request::Branches { folder: folder.clone() }), None);
+        let seen = view.till("updated checkouts", |s| s.branches.len() > count);
+        let (here, trees, names) = seen.branches.into_iter().nth(count).unwrap();
+        assert_eq!(here, folder);
+        (trees, names)
+    };
+
+    git(&["init", "-b", "main"]);
+    fs::write(shop.join("stock"), "committed").unwrap();
+    git(&["add", "stock"]);
+    git(&["commit", "-m", "Stock"]);
+    let head = git(&["rev-parse", "HEAD"]);
+    fs::write(shop.join("stock"), "staged").unwrap();
+    git(&["add", "stock"]);
+    fs::write(shop.join("stock"), "unstaged").unwrap();
+    fs::write(shop.join("notes"), "private").unwrap();
+
+    let out = create(&shop);
+    assert!(out.status.success(), "{out:?}");
+    let path: String = serde_json::from_slice(&out.stdout).unwrap();
+    let linked = Path::new(&path).canonicalize().unwrap();
+    let parent = rig.home().path().join("worktrees").canonicalize().unwrap();
+    assert_eq!(linked, parent.join("shop/terminal"));
+    assert_eq!(fs::read(linked.join("stock")).unwrap(), b"committed");
+    assert!(!linked.join("notes").exists());
+    let (trees, _) = branches(&shop);
+    assert_eq!(trees.len(), 2);
+    assert!(trees.iter().any(|tree| tree.path == path));
+
+    // The same non-forced removal used by the worktree mod.
+    git(&["worktree", "remove", &path]);
+    assert!(!linked.exists());
+    let (trees, names) = branches(&shop);
+    assert_eq!(trees.len(), 1);
+    assert_eq!(Path::new(&trees[0].path), shop);
+    assert_eq!(trees[0].branch.as_deref(), Some("main"));
+    assert!(names.iter().any(|name| name == "chat/terminal"));
+    assert_eq!(git(&["rev-parse", "HEAD"]), head);
+    assert_eq!(git(&["show", ":stock"]), "staged");
+    assert_eq!(fs::read(shop.join("stock")).unwrap(), b"unstaged");
+    assert_eq!(fs::read(shop.join("notes")).unwrap(), b"private");
+
+    fs::write(plain.join("notes"), "ordinary").unwrap();
+    assert!(!create(&plain).status.success());
+    let (trees, names) = branches(&plain);
+    assert!(trees.is_empty() && names.is_empty());
+    assert!(!plain.join(".git").exists());
+    assert_eq!(fs::read(plain.join("notes")).unwrap(), b"ordinary");
+    run(&rig, "", &["project", "add", "plain"]).unwrap();
+    assert!(run(&rig, "", &["projects"]).unwrap().contains("plain"));
+}
+
+#[test]
 fn projects_and_a_checkout_of_its_own() {
     let rig = Rig::new("projects-in-kit", USUAL);
     let shop = rig.root.join("work/shop");
