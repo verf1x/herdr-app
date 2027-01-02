@@ -494,7 +494,7 @@ fn an_old_answer_shows_local_time_and_keeps_the_date_on_hover(cx: &mut TestAppCo
     let label = format!("foot-u: {}", local.strftime("%H:%M"));
     let tip = format!("tip: {}", local.strftime("%d.%m.%Y, %H:%M"));
     assert!(!scene.sees(&tip));
-    let at = scene.cx.debug_bounds(&label).expect("short local time").center();
+    let at = scene.cx.debug_bounds(label.leak()).expect("short local time").center();
     scene.cx.simulate_mouse_move(at, None, Modifiers::default());
     scene.rest();
     scene.cx.executor().advance_clock(std::time::Duration::from_millis(780));
