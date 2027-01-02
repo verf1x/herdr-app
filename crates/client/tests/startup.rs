@@ -23,18 +23,11 @@ fn engine_fixture() -> Result<()> {
     if !dir.join("startup-fixture").is_file() {
         return Ok(());
     }
-    let lock = Home::at(dir)?.open_lock()?;
-    lock.try_lock()?;
-    let lock = Home::at(dir.clone())?.open_lock()?;
-    loop {
-        match lock.try_lock() {
-            Ok(()) => break,
-            Err(std::fs::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
-            Err(error) => return Err(error.into()),
-        }
-    }
     std::fs::write(dir.join("started"), b"")?;
     wait_for(|| dir.join("release").is_file());
+    let lock = Home::at(dir.clone())?.open_lock()?;
+    lock.try_lock()?;
+    std::fs::write(dir.join("owned"), b"")?;
     Ok(())
 }
 
@@ -53,6 +46,7 @@ fn a_retry_does_not_spawn_before_the_first_child_takes_ownership() -> Result<()>
     let unrelated = start_engine(&missing, &other);
     std::fs::write(home.path().join("release"), b"")?;
     wait_for(|| start_engine(&missing, &home).is_err());
+    assert!(home.path().join("owned").is_file(), "slow child was killed");
     assert!(retry.is_ok(), "attempted a second spawn during startup");
     assert!(unrelated.is_err(), "another profile was blocked");
     Ok(())
