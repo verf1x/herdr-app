@@ -146,6 +146,13 @@ fn stillglass_insets_the_sidebar_and_aligns_the_window_title(cx: &mut TestAppCon
     assert_eq!((body.right(), body.bottom()), (px(1166.), px(768.)));
     assert_eq!(body.top(), px(50.));
 
+    scene.keys("cmd-shift-g");
+    scene.frame(240);
+    let panel = bounds(&mut scene, "panel-content");
+    assert_eq!(panel.top(), body.top(), "no line above the glass panel");
+    scene.keys("cmd-shift-g");
+    scene.frame(240);
+
     scene.press("preferences");
     scene.frame(240);
     scene.press("theme-light");
