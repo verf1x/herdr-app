@@ -370,12 +370,16 @@ fn the_default_list_keeps_twenty_pixels_per_wheel_line(cx: &mut TestAppContext) 
 
 #[gpui::test]
 fn chat_wheel_lines_match_kit_and_pixel_scroll_stays_exact(cx: &mut TestAppContext) {
-    let answer = over(text("a", &"Reading synthetic history.\n".repeat(120)));
-    let mut scene = Scene::new(cx, Path::new("/w/shop"), vec![said("u", "go"), answer]);
+    // Markdown folds single newlines. Use enough separate paragraphs to
+    // fill the test viewport and leave room for both wheel directions.
+    let long = |id: &str| over(text(id, &"Words and words.\n\n".repeat(60)));
+    let items = vec![said("u", "go"), long("a"), said("v", "more"), long("b")];
+    let mut scene = Scene::new(cx, Path::new("/w/shop"), items);
     let size = scene.cx.update(|w, _| w.viewport_size());
     let position = point(size.width / 2., size.height / 2.);
     let list = scene.feed.read_with(&scene.cx, |f, _| f.list().clone());
     let start = list.scroll_px_offset_for_scrollbar().y;
+    assert!(start < px(-123.), "expected scrollable chat, got {start:?}");
     let mut scroll = |delta| {
         scene.cx.simulate_event(ScrollEvent {
             position,
