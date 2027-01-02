@@ -115,6 +115,8 @@ pub struct Side {
     model: Entity<Model>,
     /// Of the one part or the upper one, and of the lower one.
     scrolls: [VirtualListScrollHandle; 2],
+    /// Logical pixels from the top of the divider to the initial press.
+    pull_offset: f32,
     inbox: bool,
     other_scroll: VirtualListScrollHandle,
     motion: [motion::Motion; 2],
@@ -191,6 +193,7 @@ impl Side {
         });
         Self {
             model,
+            pull_offset: 0.,
             scrolls: [
                 VirtualListScrollHandle::new(),
                 VirtualListScrollHandle::new(),
@@ -1396,7 +1399,7 @@ impl Side {
             .flex_col()
             .on_drag_move(
                 cx.listener(move |side, event: &DragMoveEvent<Pull>, _, cx| {
-                    let at = f32::from(event.event.position.y) - top;
+                    let at = f32::from(event.event.position.y) - top - side.pull_offset;
                     let share = (at / room).clamp(0.15, 0.85);
                     side.change(cx, |desk| desk.kept.list.share = share);
                 }),
@@ -1412,6 +1415,13 @@ impl Side {
                     .h(px(PULL))
                     .px(px(8.))
                     .cursor_row_resize()
+                    // The drag callback already includes the first movement.
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |side, event: &MouseDownEvent, _, _| {
+                            side.pull_offset = f32::from(event.position.y) - top - tall;
+                        }),
+                    )
                     .on_drag(Pull, |_, _, _, cx| cx.new(|_| Empty))
                     .child(div().h(px(1.)).w_full().bg(look.border)),
             )

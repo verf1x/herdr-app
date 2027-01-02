@@ -255,11 +255,17 @@ fn the_sidebar_divider_keeps_the_grab_point_at_each_zoom(cx: &mut TestAppContext
         for (offset, delta) in [(0., -30.), (-4., 60.), (4., -30.)] {
             let at = scene.cx.debug_bounds("pull").unwrap().center();
             let pointer = |dy| point(at.x, at.y + px(offset + dy)).map(|p| p * zoom);
-            scene.cx.simulate_mouse_down(pointer(0.), left, Modifiers::default());
+            scene
+                .cx
+                .simulate_mouse_down(pointer(0.), left, Modifiers::default());
             for dy in [delta / 2., delta] {
-                scene.cx.simulate_mouse_move(pointer(dy), Some(left), Modifiers::default());
+                scene
+                    .cx
+                    .simulate_mouse_move(pointer(dy), Some(left), Modifiers::default());
             }
-            scene.cx.simulate_mouse_up(pointer(delta), left, Modifiers::default());
+            scene
+                .cx
+                .simulate_mouse_up(pointer(delta), left, Modifiers::default());
             scene.frame(30);
             let now = scene.cx.debug_bounds("pull").unwrap().center();
             let moved = f32::from(now.y - at.y);
