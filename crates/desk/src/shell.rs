@@ -1456,6 +1456,7 @@ impl Render for Shell {
         ) - middle;
         let model = self.model.read(cx);
         let drawer = model.desk.drawer_open();
+        let chat_open = model.desk.page.chat().is_some();
         let mut list = show_list.then(|| {
             let side = gpui::AnyView::from(self.side.clone())
                 .cached(StyleRefinement::default().size_full());
@@ -1853,7 +1854,7 @@ impl Render for Shell {
                                             .flex_1()
                                             .min_h_0()
                                             .w_full()
-                                            .when(model.desk.page.chat().is_some(), |d| d.pr(px(chat_inset)))
+                                            .when(chat_open, |d| d.pr(px(chat_inset)))
                                             .child(self.page(look, window, shift, cx)),
                                     ),
                             )
