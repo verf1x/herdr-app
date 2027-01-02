@@ -1691,6 +1691,9 @@ fn selected_editor_with_interception_disabled(cx: &mut TestAppContext) {
     press(view, "editor-zed");
     view.simulate_keystrokes("escape");
     view.run_until_parked();
+    // Editor selection uses the usual debounced window save.
+    view.executor().advance_clock(Duration::from_millis(500));
+    view.run_until_parked();
     let settings: serde_json::Value =
         serde_json::from_slice(&fs::read(home.join("window.json")).unwrap()).unwrap();
     assert_eq!(settings["ignore_viewer_commands"], true);
