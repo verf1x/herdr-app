@@ -1,4 +1,4 @@
-//! A child that has started but does not yet own the engine socket or lock.
+//! A child that has started but does not yet own the engine socket.
 use anyhow::Result;
 use client::{Home, start_engine};
 use std::time::{Duration, Instant};
@@ -23,6 +23,8 @@ fn engine_fixture() -> Result<()> {
     if !dir.join("startup-fixture").is_file() {
         return Ok(());
     }
+    let lock = Home::at(dir)?.open_lock()?;
+    lock.try_lock()?;
     std::fs::write(dir.join("started"), b"")?;
     wait_for(|| dir.join("release").is_file());
     Ok(())

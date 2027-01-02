@@ -1,5 +1,5 @@
 use crate::{Home, local::Stream};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use std::collections::{BTreeMap, VecDeque};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
@@ -724,6 +724,27 @@ pub fn start_engine(program: &Path, home: &Home) -> Result<()> {
     let mut engine = command
         .spawn()
         .with_context(|| format!("{}", program.display()))?;
+    // Do not return while the child is still between spawn and ownership.
+    // If the launching client exits in that gap, its reservation disappears
+    // and a second client can start a contender beside the live child.
+    let till = Instant::now() + START;
+    loop {
+        match home.open_lock()?.try_lock() {
+            Ok(()) => {
+                if let Some(status) = engine.try_wait()? {
+                    bail!("engine exited before taking ownership: {status}");
+                }
+            }
+            Err(std::fs::TryLockError::WouldBlock) => break,
+            Err(error) => return Err(error.into()),
+        }
+        if Instant::now() >= till {
+            let _ = engine.kill();
+            let _ = engine.wait();
+            bail!("engine did not take ownership before startup timeout");
+        }
+        thread::sleep(SOON);
+    }
     // Somebody has to hear of its end, or it stays in the list of processes.
     thread::spawn(move || {
         let _ = engine.wait();

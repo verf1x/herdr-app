@@ -154,8 +154,11 @@ def ms(ns):
     return round(ns / 1e6, 3)
 
 from pathlib import Path
+TASK_SESSION = "00000002-0000-4000-8000-000000000000"
 if os.getenv("REOPEN"):
     shot("reopened")
+    state = json.loads(Path("state/window.json").read_bytes())
+    assert state["open"] == TASK_SESSION, "Reopened the wrong synthetic session"
     assert pixels() == Path("task.rgb").read_bytes(), "Expected the short chat after reopening"
     raise SystemExit
 
@@ -176,6 +179,16 @@ for query in ("huge talk", "task 1"):
     shot("open-" + label)
 
     templates[label] = pixels()
+    if label == "task":
+        # Pair the pixel sample with the persisted synthetic session ID;
+        # identical pixels from another chat must not make this pass.
+        deadline = time.monotonic() + 2
+        while True:
+            state = json.loads(Path("state/window.json").read_bytes())
+            if state.get("open") == TASK_SESSION:
+                break
+            assert time.monotonic() < deadline, "Task 1 session was not persisted"
+            time.sleep(.05)
 
 assert templates["task"] != templates["huge"], "Indistinguishable answers"
 poll_ns = 5_000_000
