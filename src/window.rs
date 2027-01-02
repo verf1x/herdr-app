@@ -7811,8 +7811,6 @@ export default function App() {
         let cwd = checkout.to_str().unwrap();
         let repo = project::main_checkout(cwd).unwrap().unwrap();
         let offer = project::offer(&repo, &Default::default()).unwrap().unwrap();
-        let (records, _) = offer.decide(&home, true).unwrap();
-        let id = project::views(&home, &records).into_keys().next().unwrap();
         let (view, cx) = open_heavy(cx, 1);
         cx.update(|window, cx| view.update(cx, |this, cx| {
             this.model.add_space("s", "", cwd, Tab::new("tb", "", "shell", "t1"));
@@ -7820,6 +7818,17 @@ export default function App() {
             this.track_projects(window, cx, true);
         }));
         cx.run_until_parked();
+        // Classic already shows the offer when Kit approves the mod.
+        // No focus change, command or filesystem rescan in Classic.
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            assert!(this.project_palette(window, cx).is_empty());
+        }));
+        let (records, _) = offer.decide(&home, true).unwrap();
+        let id = project::views(&home, &records).into_keys().next().unwrap();
+        for _ in 0..10 {
+            cx.executor().advance_clock(std::time::Duration::from_millis(400));
+            cx.run_until_parked();
+        }
         let copy = cx.update(|window, cx| view.update(cx, |this, cx| {
             assert_eq!(this.project_palette(window, cx)[0]["id"], id);
             this.run("mod.open", json!({"name":id}), window, cx);
