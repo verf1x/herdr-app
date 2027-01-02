@@ -24,9 +24,13 @@ impl From<&InlineTokenSpan> for Chip {
     }
 }
 
+pub(super) fn attachment_label(path: &str) -> String {
+    acts::name(&feed::places::slash(path)).to_owned()
+}
+
 pub(crate) fn file(path: &str, text: &str) -> InlineToken {
     InlineToken::new(format!("file:{path}"), text.to_owned())
-        .with_label(crate::words::file_name(path).to_owned())
+        .with_label(attachment_label(path))
 }
 
 #[test]
@@ -218,7 +222,7 @@ impl Composer {
             .files
             .iter()
             .map(|path| Choice {
-                title: crate::words::file_name(path).to_owned(),
+                title: attachment_label(path),
                 about: path.clone(),
                 icon: "file-text",
                 source: Source::Attached(path.clone()),
