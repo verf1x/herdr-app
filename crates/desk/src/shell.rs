@@ -1073,7 +1073,7 @@ impl Shell {
                 panel.width(model.has_file, available),
             ),
         };
-        let width = width.min((available - crate::panel::TALK).max(crate::panel::LEAST));
+        let width = width.min((available - crate::panel::TALK).max(0.));
         let pull = div()
             .id("pull-panel")
             .debug_selector(|| "pull-panel".into())
