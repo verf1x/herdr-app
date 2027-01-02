@@ -367,10 +367,11 @@ fn reopening_one_window_restores_its_split_without_moving_the_other(cx: &mut Tes
     });
     click(&mut reopened, "files-tab");
     wait(&mut reopened, "files", |v| v.debug_bounds("files").is_some());
-    reopened.update(|window, cx| {
-        a.update(cx, |m, _| m.save_now());
-        window.remove_window();
-    });
+    // Let the ordinary deferred save run, without forcing a write from the test.
+    reopened.run_until_parked();
+    reopened.executor().advance_clock(std::time::Duration::from_secs(1));
+    reopened.run_until_parked();
+    reopened.update(|window, _| window.remove_window());
     second.update(|window, _| window.remove_window());
     drop((a, reopened, b, second));
     cx.run_until_parked();

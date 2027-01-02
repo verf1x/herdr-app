@@ -45,6 +45,13 @@ if [ "${1:-}" = --desktop ]; then
                 checked_tests 1 cargo test --locked --profile "$profile" "$@" -p herdr-app --features native --bin herdr-app -- \
                 --exact native::tests::desktop::roundtrip --ignored --nocapture
             test -s "$root/engine/window.json"
+            # The roundtrip installed Notes into this disposable profile.
+            # Exercise check mode in a new process, without any user mods.
+            [ "$mode" = light ] || exit 0
+            NATIVE_DESKTOP_ROOT="$root" HERDR_APP_HOME="$root/profile" HERDR_NATIVE_HOME="$root/engine" \
+                HC_SESSION="test-${root##*.}" HERDR_CORE_SESSION="test-${root##*.}" \
+                checked_tests 1 cargo test --locked --profile "$profile" "$@" -p herdr-app --features native --bin herdr-app -- \
+                --exact native::tests::installed_panels_load_in_check_mode --ignored --nocapture
         )
     done
     exit
