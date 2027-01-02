@@ -350,9 +350,21 @@ pub fn film(path: &Path, parts: &Path) -> Result<Film, Why> {
 pub fn player(path: &Path, parts: &Path) -> Result<PathBuf, Why> {
     use std::fmt::Write;
     fs::metadata(path)?;
-    let mut url = String::from("file://");
-    for byte in path.to_string_lossy().bytes() {
+    #[cfg(windows)]
+    let path = client::place::wire(path);
+    #[cfg(not(windows))]
+    let path = path.to_string_lossy();
+    let drive = cfg!(windows) && path.as_bytes().get(1..3).is_some_and(|rest| rest == b":/");
+    let mut url = String::from(if drive {
+        "file:///"
+    } else if cfg!(windows) && path.starts_with("//") {
+        "file:"
+    } else {
+        "file://"
+    });
+    for (index, byte) in path.bytes().enumerate() {
         match byte {
+            b':' if drive && index == 1 => url.push(':'),
             b'/' | b'-' | b'.' | b'_' | b'~' | b'0'..=b'9' | b'a'..=b'z' | b'A'..=b'Z' => {
                 url.push(byte as char);
             }

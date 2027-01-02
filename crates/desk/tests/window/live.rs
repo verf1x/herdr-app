@@ -242,8 +242,9 @@ fn what_leads_out_of_a_page_opens_as_from_the_chat(cx: &mut TestAppContext) {
     );
     pages.tell(Event::Link("javascript:alert(1)".into()));
     assert!(pages.sees("live-page"));
-    fs::write(format!("{}/the end.txt", pages.root), "tea").unwrap();
-    let url = format!("file://{}/the%20end.txt", pages.root);
+    let path = std::path::Path::new(&pages.root).join("the end.txt");
+    fs::write(&path, "tea").unwrap();
+    let url = feed::places::file_url(&client::place::wire(&path), "");
     pages.tell(Event::Link(url));
     assert!(pages.sees("paper-body") && !pages.sees("live-page"));
     assert!(pages.sees("about: "));
@@ -428,9 +429,10 @@ fn a_film_plays_or_is_told_in_frames(cx: &mut TestAppContext) {
         let want = &log.opened[0].0;
         assert!(want.plays && want.path.ends_with("player.html"));
         assert!(
-            fs::read_to_string(&want.path)
-                .unwrap()
-                .contains("/a.mp4#t=")
+            fs::read_to_string(&want.path).unwrap().contains(&format!(
+                "src=\"{}\"",
+                feed::places::file_url(&film, "#t=0.001")
+            ))
         );
     }
     pages.tell(Event::Shown);
@@ -876,7 +878,7 @@ fn the_page_menu_keeps_selected_text_link_and_original_image_address(cx: &mut Te
     pages.press("asset-path");
     assert_eq!(
         pages.cx.read_from_clipboard().unwrap().text().as_deref(),
-        file.to_str()
+        Some(client::place::wire(&file).as_str())
     );
     context(&mut pages, &local);
     pages.press("asset-follow");

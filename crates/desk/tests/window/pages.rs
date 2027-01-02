@@ -445,13 +445,19 @@ fn a_terminal_can_start_elsewhere_without_moving_the_chat_or_its_draft(cx: &mut 
     use desk::Launch;
     let mut scene = Scene::with(cx, Head::default());
     let commands = record_launches(&mut scene);
-    let mut pinned = vec!["/w/shop".to_owned(), "relative".to_owned()];
-    pinned.extend((1..=10).map(|i| format!("/w/site{i}")));
+    let root = tempfile::tempdir().unwrap();
+    let shop = root.path().join("shop");
+    let site = |i| root.path().join(format!("site{i}"));
+    let folder = client::place::wire(&shop);
+    let mut pinned = vec![folder.clone(), "relative".to_owned()];
+    pinned.extend((1..=10).map(|i| client::place::wire(&site(i))));
     scene.hear(vec![Word::News(News::Projects(Projects {
         pinned,
         ..Projects::default()
     }))]);
     let mut chat = row("a", 1, Status::Idle);
+    chat.folder = folder.clone();
+    chat.project = folder.clone();
     chat.session = Some("session-shop".into());
     chat.settings.effort = Some("high".into());
     scene.rows(vec![chat.clone()], &[]);
@@ -463,16 +469,16 @@ fn a_terminal_can_start_elsewhere_without_moving_the_chat_or_its_draft(cx: &mut 
         });
         scene.cx.run_until_parked();
         for (line, path) in [
-            ("line-0", PathBuf::from("/w/shop")),
-            ("line-1", PathBuf::from("/w/site1")),
-            ("line-7", PathBuf::from("/w/site7")),
+            ("line-0", shop.clone()),
+            ("line-1", site(1)),
+            ("line-7", site(7)),
             ("line-9", std::env::home_dir().unwrap()),
         ] {
             scene.press("terminal-folders");
             scene.press(line);
             assert_eq!(commands.take(), [Launch::In(path)]);
         }
-        for choice in [None, Some(PathBuf::from("/w/shop/sub dir"))] {
+        for choice in [None, Some(shop.join("sub dir"))] {
             scene.press("terminal-folders");
             scene.press("line-10");
             scene.cx.simulate_path_prompt_response(|options| {
@@ -495,7 +501,7 @@ fn a_terminal_can_start_elsewhere_without_moving_the_chat_or_its_draft(cx: &mut 
                 commands.take(),
                 [Launch::Agent(Box::new(desk::AgentTerminal {
                     agent: "claude".into(),
-                    folder: "/w/shop".into(),
+                    folder: folder.clone(),
                     settings: chat.settings.clone(),
                     tree: None,
                     resume
@@ -503,7 +509,7 @@ fn a_terminal_can_start_elsewhere_without_moving_the_chat_or_its_draft(cx: &mut 
             );
         }
         assert_eq!(scene.field(), "in progress");
-        assert_eq!(scene.model(Model::on_screen)["cwd"], "/w/shop");
+        assert_eq!(scene.model(Model::on_screen)["cwd"], folder);
         assert!(scene.sent().is_empty());
     }
 }
@@ -512,21 +518,28 @@ fn a_terminal_can_start_elsewhere_without_moving_the_chat_or_its_draft(cx: &mut 
 fn a_hidden_terminal_does_not_redirect_the_next_shell(cx: &mut TestAppContext) {
     let mut scene = Scene::with(cx, Head::default());
     let commands = record_launches(&mut scene);
+    let root = tempfile::tempdir().unwrap();
+    let shop = root.path().join("shop");
+    let site = root.path().join("site");
+    let mut chat = row("a", 1, Status::Idle);
+    chat.folder = client::place::wire(&shop);
+    chat.project = chat.folder.clone();
+    scene.rows(vec![chat], &[]);
     let model = scene
         .shell
         .read_with(&scene.cx, |shell, _| shell.model.clone());
-    for (tab, folder) in [(Some(desk::Tab::Guest), "/w/site"), (None, "/w/shop")] {
+    for (tab, folder) in [(Some(desk::Tab::Guest), &site), (None, &shop)] {
         scene.cx.update(|_, cx| {
             model.update(cx, |m, _| {
-                m.terminal_directory = Some("/w/site".into());
+                m.terminal_directory = Some(site.clone());
                 m.desk.kept.panel.tab = tab;
             })
         });
         scene.keys("cmd-t");
-        assert_eq!(commands.take(), [desk::Launch::In(folder.into())]);
+        assert_eq!(commands.take(), [desk::Launch::In(folder.to_path_buf())]);
         scene.press("terminal-folders");
         scene.press("line-0");
-        assert_eq!(commands.take(), [desk::Launch::In(folder.into())]);
+        assert_eq!(commands.take(), [desk::Launch::In(folder.to_path_buf())]);
     }
 }
 
@@ -805,14 +818,18 @@ fn the_model_picker_selects_an_agent_or_offers_an_installer(cx: &mut TestAppCont
     );
     assert!(scene.desk(|d| d.agent_here().is_none()));
     assert!(scene.sees("model label: Install an agent"));
-    for (line, cmd) in [
-        ("line-1", "curl -fsSL https://claude.ai/install.sh | bash"),
+    let (claude, codex) = if cfg!(windows) {
         (
-            "line-2",
+            "winget install Anthropic.ClaudeCode",
+            "npm install -g @openai/codex",
+        )
+    } else {
+        (
+            "curl -fsSL https://claude.ai/install.sh | bash",
             "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
-        ),
-        ("line-3", "install shop"),
-    ] {
+        )
+    };
+    for (line, cmd) in [("line-1", claude), ("line-2", codex), ("line-3", "install shop")] {
         scene.press("model");
         scene.press(line);
         assert_eq!(commands.take(), [desk::Launch::Install(cmd.into())]);

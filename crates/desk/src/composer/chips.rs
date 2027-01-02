@@ -26,7 +26,7 @@ impl From<&InlineTokenSpan> for Chip {
 
 pub(crate) fn file(path: &str, text: &str) -> InlineToken {
     InlineToken::new(format!("file:{path}"), text.to_owned())
-        .with_label(acts::name(path).to_owned())
+        .with_label(crate::words::file_name(path).to_owned())
 }
 
 fn terminal_file(span: &InlineTokenSpan) -> Option<&str> {
@@ -209,7 +209,7 @@ impl Composer {
             .files
             .iter()
             .map(|path| Choice {
-                title: acts::name(path).to_owned(),
+                title: crate::words::file_name(path).to_owned(),
                 about: path.clone(),
                 icon: "file-text",
                 source: Source::Attached(path.clone()),

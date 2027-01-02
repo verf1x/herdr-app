@@ -174,8 +174,13 @@ fn files_come_by_the_button_by_a_drop_and_by_a_paste(cx: &mut TestAppContext) {
     scene.cx.write_to_clipboard(copied(vec![shot]));
     scene.keys("cmd-v");
     let kept = draft(&scene).files.pop().unwrap();
+    let path = PathBuf::from(&kept);
     assert!(
-        kept.ends_with(".png") && kept.contains("/pasted/"),
+        path.extension().is_some_and(|ext| ext == "png")
+            && path
+                .parent()
+                .and_then(std::path::Path::file_name)
+                .is_some_and(|name| name == "pasted"),
         "{kept}"
     );
     let size = image::open(&kept).unwrap();
