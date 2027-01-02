@@ -262,6 +262,7 @@ pub struct Shell {
     /// Bounds fixed for the duration of a sidebar drag.
     sidebar_bounds: Option<(f32, f32)>,
     auto_hidden_sidebar: bool,
+    auto_collapsed_list: bool,
     auto_hide_suppressed: bool,
     pub(crate) blur_applied: bool,
     /// The field (or another control) covered by the temporary thread list.
@@ -455,6 +456,7 @@ impl Shell {
             sidebar_grab: 0.,
             sidebar_bounds: None,
             auto_hidden_sidebar: false,
+            auto_collapsed_list: false,
             auto_hide_suppressed: false,
             blur_applied: false,
             drawer_back: None,
@@ -1039,7 +1041,18 @@ impl Shell {
         let panel = &model.desk.kept.panel;
         let available = room(model, window, look);
         if available < crate::panel::TALK + crate::panel::LEAST {
+            let restore_list = self.auto_collapsed_list;
             self.turn_panel(tab, window, cx);
+            if restore_list {
+                self.model.update(cx, |model, cx| {
+                    model.desk.kept.list_hidden = false;
+                    model.save(cx);
+                    cx.notify();
+                });
+            }
+            self.auto_hidden_sidebar = false;
+            self.auto_collapsed_list = false;
+            self.auto_hide_suppressed = false;
             return None;
         }
         let cached = |view: gpui::AnyView| view.cached(StyleRefinement::default().size_full());
@@ -1464,11 +1477,12 @@ impl Render for Shell {
         let panel_open = self.model.read(cx).desk.kept.panel.tab.is_some();
         if !panel_open {
             self.auto_hidden_sidebar = false;
+            self.auto_collapsed_list = false;
             self.auto_hide_suppressed = false;
         }
         let narrow_panel = f32::from(window.viewport_size().width)
-            - crate::panel::TALK * 2.
-            < 180.;
+            - 180.
+            < crate::panel::TALK + crate::panel::LEAST;
         let auto_hide_list = panel_open
             && !self.auto_hidden_sidebar
             && !self.auto_hide_suppressed
@@ -1476,6 +1490,7 @@ impl Render for Shell {
         if auto_hide_list {
             let already_hidden = self.model.read(cx).desk.kept.list_hidden;
             self.auto_hidden_sidebar = true;
+            self.auto_collapsed_list = !already_hidden;
             if !already_hidden {
                 self.model.update(cx, |model, cx| {
                     model.desk.kept.list_hidden = true;
