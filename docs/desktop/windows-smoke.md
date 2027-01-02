@@ -90,7 +90,7 @@ $mod = Join-Path $kit 'herdr\mods\kit'
 ## Проверка защитных условий без запуска приложения
 
 ```powershell
-& $python -B -O -m unittest discover -s scripts -p 'test_windows*.py' -v
+& $python -B -O -m unittest discover -s scripts -p 'test_window*.py' -v
 ```
 
 Тесты подменяют вызовы Win32 и проверяют порядок запуска, отказ в привязке к заданию, смену окна, завершение процесса и отделение профилей.
