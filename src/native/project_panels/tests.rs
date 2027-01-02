@@ -29,6 +29,7 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
         mods::app_dir(),
         crate::test_tmp().join(format!("kit-project-host-{parent}/app"))
     );
+    std::fs::create_dir_all(mods::app_dir()).unwrap();
     let home = crate::test_tmp().join(format!("herdr-kit-project-panel-{}", std::process::id()));
     std::fs::create_dir(&home).unwrap();
     struct Scratch(std::path::PathBuf);
@@ -102,14 +103,23 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
         .debug_bounds("project-mod-approve")
         .expect("trust prompt");
     assert!(cx.debug_bounds("project-mod-open-probe").is_none());
-    cx.simulate_click(button.center().map(|p| p * crate::settings::zoom()), Modifiers::default());
+    let point = button.center().map(|p| p * crate::settings::zoom());
+    cx.simulate_click(point, Modifiers::default());
     redraw(cx);
-    assert!(cx.debug_bounds("project-mod-open-probe").is_some());
+    assert!(
+        cx.debug_bounds("project-mod-open-probe").is_some(),
+        "approve={button:?}, panel={:?}, still pending={}, error={}, approved={}",
+        cx.debug_bounds("project-mods-panel"),
+        cx.debug_bounds("project-mod-approve").is_some(),
+        cx.debug_bounds("project-mod-error").is_some(),
+        project::records(&mods::app_dir()).unwrap().len(),
+    );
     assert!(cx.debug_bounds("project-mod-loaded").is_none());
     assert!(cx.debug_bounds("project-mod-error").is_none());
     assert_eq!(mods::shared("approved-probe"), None);
     let open = cx.debug_bounds("project-mod-open-probe").unwrap();
-    cx.simulate_click(open.center().map(|p| p * crate::settings::zoom()), Modifiers::default());
+    let point = open.center().map(|p| p * crate::settings::zoom());
+    cx.simulate_click(point, Modifiers::default());
     redraw(cx);
     assert!(cx.debug_bounds("project-mod-loaded").is_some());
     let draft = |cx: &VisualTestContext| {
