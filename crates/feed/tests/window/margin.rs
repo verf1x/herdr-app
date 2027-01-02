@@ -380,7 +380,7 @@ fn chat_wheel_lines_match_kit_and_pixel_scroll_stays_exact(cx: &mut TestAppConte
     let list = scene.feed.read_with(&scene.cx, |f, _| f.list().clone());
     assert!(list.scroll_px_offset_for_scrollbar().y < px(-123.));
     // Virtualized rows can change the scrollbar estimate as they are measured.
-    // Track a visible message through all three events instead.
+    // Track a visible message through the wheel events instead.
     let start = scene.cx.debug_bounds("bubble-v").unwrap().top();
     let mut scroll = |delta| {
         scene.cx.simulate_event(ScrollEvent {
@@ -394,4 +394,17 @@ fn chat_wheel_lines_match_kit_and_pixel_scroll_stays_exact(cx: &mut TestAppConte
     assert_eq!(scroll(ScrollDelta::Lines(point(0., 3.))), px(63.));
     assert_eq!(scroll(ScrollDelta::Pixels(point(px(0.), px(60.)))), px(123.));
     assert_eq!(scroll(ScrollDelta::Lines(point(0., -3.))), px(60.));
+
+    // The floating button owns clicks, but the chat still owns the wheel.
+    let position = scene.cx.debug_bounds("to-end").unwrap().center();
+    scene.cx.simulate_mouse_move(position, None, Modifiers::default());
+    scene.rest();
+    scene.cx.simulate_event(ScrollEvent {
+        position,
+        delta: ScrollDelta::Lines(point(0., 3.)),
+        ..Default::default()
+    });
+    scene.rest();
+    let after = scene.cx.debug_bounds("bubble-v").unwrap().top();
+    assert_eq!(after - start, px(123.));
 }
