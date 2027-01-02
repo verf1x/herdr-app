@@ -845,3 +845,16 @@ fn enter_does_not_replace_a_disappeared_default_split(cx: &mut TestAppContext) {
     assert_eq!(selected.take(), ["second"]);
     assert_eq!(scene.desk(|desk| desk.page.clone()), Page::Terminal("shell-id".into()));
 }
+
+#[gpui::test]
+fn a_split_search_result_keeps_its_terminal_menu(cx: &mut TestAppContext) {
+    let mut scene = Scene::with(cx, Head::default());
+    let (_, selected) = split_search_fixture(&mut scene);
+    scene.press("search");
+    scene.write("watcher first");
+    scene.frame(240);
+    scene.press_right("found-0");
+    scene.press("line-0");
+    assert!(scene.sees("rename-field"));
+    assert!(selected.borrow().is_empty());
+}
