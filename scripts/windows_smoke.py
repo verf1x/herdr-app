@@ -60,6 +60,56 @@ def environment(root, local, core, mode, system):
     return env
 
 
+@contextmanager
+def guard_neighbor(root, env):
+    # The default config location if HERDR_APP_HOME were ignored (src/mods.rs).
+    neighbor = Path(env["USERPROFILE"]) / ".config" / "herdr-app"
+    neighbor.mkdir(parents=True)
+    project = "desk19-private-project"
+    fixture = dict(project=str(neighbor.parent / project), machine="desk19-personal-machine",
+                   trusted="desk19-trusted-device", token="desk19-fake-secret")
+    files = {
+        "settings.json": b'{"interface":"classic"}',
+        "keys.json": b'{"global":{"ctrl-shift-k":"space.new"}}',
+        "shared.json": json.dumps({"desk19": fixture}).encode(),
+    }
+    for name, data in files.items():
+        (neighbor / name).write_bytes(data)
+    yield
+
+    # Inspect only the two disposable trees after the job has drained.
+    markers = (project, fixture["token"], fixture["machine"], fixture["trusted"])
+    needles = [m.encode(codec) for m in markers for codec in ("utf8", "utf-16-le")]
+
+    def inspect(folder):
+        for path in folder.iterdir():
+            info = path.lstat()
+            # Windows AF_UNIX sockets can survive the job. Never open them
+            # or follow reparse points into another profile.
+            tag = getattr(info, "st_reparse_tag", 0)
+            if tag == 0x80000023:
+                continue
+            require(not tag and not path.is_symlink(), "Unexpected profile link")
+            if path == neighbor:
+                require({p.name for p in path.iterdir()} == set(files), "DESK-19 neighbor changed")
+                for name, expected in files.items():
+                    entry = path / name
+                    require(not getattr(entry.lstat(), "st_reparse_tag", 0)
+                            and not entry.is_symlink() and entry.is_file()
+                            and entry.read_bytes() == expected, "DESK-19 neighbor changed")
+                continue
+            require(not any(m in path.name for m in markers), "DESK-19 marker in filename")
+            if path.is_dir():
+                inspect(path)
+            elif path.is_file():
+                data = path.read_bytes()
+                require(not any(n in data for n in needles), "DESK-19 marker in profile")
+
+    inspect(root)
+    inspect(Path(env["LOCALAPPDATA"]))
+    require(neighbor.is_dir(), "DESK-19 neighbor changed")
+
+
 def resume_owned(kernel, job, process, thread):
     # The process cannot create children before assignment. On failure it is
     # still suspended and only its original process handle is terminated.
@@ -321,7 +371,9 @@ def main():
                 "TEMP must point to a short path on the system drive")
         with temporary_profile(prefix="profile-", dir=output) as scratch:
             env = environment(Path(scratch), local, core, args.mode, os.environ)
-            smoke(app, Path(scratch), env, args.mode, output)
+            with guard_neighbor(Path(scratch), env):
+                smoke(app, Path(scratch), env, args.mode, output)
+            print('DESK-19: neighbor unchanged, no synthetic markers copied')
 
 
 if __name__ == "__main__":

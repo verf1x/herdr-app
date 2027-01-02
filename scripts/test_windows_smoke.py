@@ -165,5 +165,43 @@ class Guards(unittest.TestCase):
                     self.assertTrue(Path(env[key]).is_relative_to(root))
 
 
+class NeighborTests(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name) / 'data'
+        self.root.mkdir()
+        self.local = Path(scratch.name) / "system"
+        self.local.mkdir()
+        self.env = smoke.environment(self.root, self.local, self.root, "kit-local",
+                                     {"SystemRoot": str(self.root)})
+        self.other = Path(self.env["USERPROFILE"]) / ".config" / "herdr-app"
+
+    def test_default_profile_is_separate_and_stays_intact(self):
+        with smoke.guard_neighbor(self.root, self.env):
+            self.assertTrue((self.other / "keys.json").is_file())
+            self.assertEqual(json.loads((self.other / "settings.json").read_bytes())["interface"],
+                             "classic")
+            (Path(self.env["HERDR_APP_HOME"]) / "keys.json").write_bytes(b"edited")
+
+    def test_overwritten_neighbor_keys_fail(self):
+        with self.assertRaisesRegex(RuntimeError, "neighbor changed"):
+            with smoke.guard_neighbor(self.root, self.env):
+                (self.other / "keys.json").write_bytes(b"{}")
+
+    def test_secret_in_native_journal_fails(self):
+        with self.assertRaisesRegex(RuntimeError, "marker"):
+            with smoke.guard_neighbor(self.root, self.env):
+                fixture = json.loads((self.other / "shared.json").read_bytes())["desk19"]
+                journal = Path(self.env["HERDR_NATIVE_HOME"]) / "journal.db"
+                journal.write_bytes(b"\xff" + fixture["token"].encode("utf-16-le"))
+
+    def test_project_in_local_filename_fails(self):
+        with self.assertRaisesRegex(RuntimeError, "marker"):
+            with smoke.guard_neighbor(self.root, self.env):
+                fixture = json.loads((self.other / "shared.json").read_bytes())["desk19"]
+                (Path(self.env["HERDR_APP_HOME"]) / Path(fixture["project"]).name).touch()
+
+
 if __name__ == "__main__":
     unittest.main()
