@@ -6,11 +6,15 @@ from contextlib import ExitStack, contextmanager
 import json
 import os
 from pathlib import Path
+import stat
 import struct
 import subprocess
 import tempfile
 import time
 import uuid
+
+
+AF_UNIX_TAG = 0x80000023
 
 
 class Startup(c.Structure):
@@ -37,7 +41,36 @@ def checked(value):
     return value
 
 
+def is_link(info):
+    return bool(stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0)
+                or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def plain_directory(path):
+    for folder in (*reversed(path.parents), path):
+        info = folder.lstat()
+        require(not is_link(info), f"Unexpected profile link: {folder}")
+        require(stat.S_ISDIR(info.st_mode), f"Expected a directory: {folder}")
+
+
+def evidence_output(evidence):
+    plain_directory(evidence.parent)
+    evidence.mkdir(exist_ok=True)
+    plain_directory(evidence)
+    output = Path(tempfile.mkdtemp(prefix="windows-smoke-", dir=evidence))
+    plain_directory(output)
+    return output
+
+
+def write_artifact(path, data):
+    plain_directory(path.parent)
+    with path.open("xb") as file:
+        file.write(data)
+
+
 def environment(root, local, core, mode, system):
+    plain_directory(root)
+    plain_directory(local)
     session = "HerdrCheck" + uuid.uuid4().hex
     env = {key: system[key] for key in (
         "SystemRoot", "WINDIR", "COMSPEC", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS"
@@ -64,7 +97,13 @@ def environment(root, local, core, mode, system):
 def guard_neighbor(root, env):
     # The default config location if HERDR_APP_HOME were ignored (src/mods.rs).
     neighbor = Path(env["USERPROFILE"]) / ".config" / "herdr-app"
-    neighbor.mkdir(parents=True)
+    local = Path(env["LOCALAPPDATA"])
+    plain_directory(root)
+    plain_directory(local)
+    plain_directory(neighbor.parent.parent)
+    neighbor.parent.mkdir(exist_ok=True)
+    plain_directory(neighbor.parent)
+    neighbor.mkdir()
     project = "desk19-private-project"
     fixture = dict(project=str(neighbor.parent / project), machine="desk19-personal-machine",
                    trusted="desk19-trusted-device", token="desk19-fake-secret")
@@ -86,27 +125,28 @@ def guard_neighbor(root, env):
             info = path.lstat()
             # Windows AF_UNIX sockets can survive the job. Never open them
             # or follow reparse points into another profile.
-            tag = getattr(info, "st_reparse_tag", 0)
-            if tag == 0x80000023:
-                continue
-            require(not tag and not path.is_symlink(), "Unexpected profile link")
             if path == neighbor:
+                require(not is_link(info) and stat.S_ISDIR(info.st_mode), "DESK-19 neighbor changed")
                 require({p.name for p in path.iterdir()} == set(files), "DESK-19 neighbor changed")
                 for name, expected in files.items():
                     entry = path / name
-                    require(not getattr(entry.lstat(), "st_reparse_tag", 0)
-                            and not entry.is_symlink() and entry.is_file()
+                    entry_info = entry.lstat()
+                    require(not is_link(entry_info) and stat.S_ISREG(entry_info.st_mode)
                             and entry.read_bytes() == expected, "DESK-19 neighbor changed")
                 continue
             require(not any(m in path.name for m in markers), "DESK-19 marker in filename")
-            if path.is_dir():
+            if getattr(info, "st_reparse_tag", 0) == AF_UNIX_TAG:
+                continue
+            require(not is_link(info), "Unexpected profile link")
+            if stat.S_ISDIR(info.st_mode):
                 inspect(path)
-            elif path.is_file():
+            elif stat.S_ISREG(info.st_mode):
                 data = path.read_bytes()
                 require(not any(n in data for n in needles), "DESK-19 marker in profile")
 
-    inspect(root)
-    inspect(Path(env["LOCALAPPDATA"]))
+    for folder in (root, local):
+        plain_directory(folder)
+        inspect(folder)
     require(neighbor.is_dir(), "DESK-19 neighbor changed")
 
 
@@ -225,7 +265,7 @@ def capture(user, hwnd, width, height, output):
         head = struct.pack("<IiiHHIIiiII", 40, width, height, 1, 32, 0, len(pixels), 0, 0, 0, 0)
         lines = gdi.GetDIBits(mem, bitmap, 0, height, pixels, c.create_string_buffer(head), 0)
         require(lines == height and len(set(pixels.raw[::4])) > 1, "Incomplete or blank window")
-        output.write_bytes(struct.pack("<2sIII", b"BM", 54 + len(pixels), 0, 54) + head + pixels.raw)
+        write_artifact(output, struct.pack("<2sIII", b"BM", 54 + len(pixels), 0, 54) + head + pixels.raw)
 
 
 def successful(kernel, proc, timeout):
@@ -322,7 +362,7 @@ def smoke(app, root, env, mode, output):
         "pre_status_job_memory_bytes": memory,
     }
     encoded = json.dumps(metrics)
-    (output / "metrics.json").write_text(encoded + "\n", encoding="utf8")
+    write_artifact(output / "metrics.json", (encoded + "\n").encode("utf8"))
     print(encoded)
     print(f"{mode}: {width}x{height}, {state['layout']}, closed normally. {output}")
 
@@ -362,11 +402,10 @@ def main():
     if args.mode.startswith("kit"):
         require(app.with_name("herdr-native-engine.exe").is_file(), "Missing native engine")
     evidence = Path(__file__).resolve().parents[1] / ".evidence"
-    evidence.mkdir(exist_ok=True)
-    output = Path(tempfile.mkdtemp(prefix="windows-smoke-", dir=evidence))
+    output = evidence_output(evidence)
     print("Evidence:", output, flush=True)
     with temporary_profile(prefix="hn-") as tmp:
-        local = Path(tmp).resolve()
+        local = Path(tmp).absolute()
         require(local.drive.lower() == Path(os.environ["SystemRoot"]).drive.lower(),
                 "TEMP must point to a short path on the system drive")
         with temporary_profile(prefix="profile-", dir=output) as scratch:

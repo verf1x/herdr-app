@@ -2,12 +2,25 @@
 import json
 import struct
 import tempfile
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
 import windows_smoke as smoke
+
+
+def reparse_point(path, tag=0xA0000003):
+    original = Path.lstat
+
+    def lstat(entry):
+        info = original(entry)
+        if entry == path:
+            return SimpleNamespace(st_mode=info.st_mode, st_reparse_tag=tag)
+        return info
+
+    return patch.object(Path, "lstat", lstat)
 
 
 class Measurements(unittest.TestCase):
@@ -201,6 +214,52 @@ class NeighborTests(unittest.TestCase):
             with smoke.guard_neighbor(self.root, self.env):
                 fixture = json.loads((self.other / "shared.json").read_bytes())["desk19"]
                 (Path(self.env["HERDR_APP_HOME"]) / Path(fixture["project"]).name).touch()
+
+    def test_junction_in_profile_root_is_rejected_before_creating_fixture(self):
+        with reparse_point(self.root), self.assertRaisesRegex(RuntimeError, "profile link"):
+            with smoke.guard_neighbor(self.root, self.env):
+                self.fail("entered a linked profile")
+        self.assertFalse(self.other.exists())
+
+    def test_replaced_local_root_is_rejected_before_traversal(self):
+        with ExitStack() as stack, self.assertRaisesRegex(RuntimeError, "profile link"):
+            with smoke.guard_neighbor(self.root, self.env):
+                stack.enter_context(reparse_point(self.local))
+
+    def test_windows_socket_is_skipped(self):
+        with ExitStack() as stack, smoke.guard_neighbor(self.root, self.env):
+            entry = Path(self.env["HERDR_NATIVE_HOME"]) / "engine"
+            entry.write_text("desk19-fake-secret")
+            stack.enter_context(reparse_point(entry, tag=0x80000023))
+
+
+class EvidenceTests(unittest.TestCase):
+    def test_existing_evidence_junction_is_rejected_before_allocating_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            evidence = Path(tmp) / ".evidence"
+            evidence.mkdir()
+            with reparse_point(evidence), patch.object(smoke.tempfile, "mkdtemp") as allocate:
+                with self.assertRaisesRegex(RuntimeError, "profile link"):
+                    smoke.evidence_output(evidence)
+                allocate.assert_not_called()
+
+    def test_linked_output_parent_is_rejected_before_writing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            evidence = Path(tmp) / ".evidence"
+            output = evidence / "run"
+            output.mkdir(parents=True)
+            image = output / "window.bmp"
+            with reparse_point(evidence), self.assertRaisesRegex(RuntimeError, "profile link"):
+                smoke.write_artifact(image, b"example")
+            self.assertFalse(image.exists())
+
+    def test_existing_artifact_is_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "window.bmp"
+            image.write_bytes(b"existing")
+            with self.assertRaises(FileExistsError):
+                smoke.write_artifact(image, b"example")
+            self.assertEqual(image.read_bytes(), b"existing")
 
 
 if __name__ == "__main__":
