@@ -182,6 +182,16 @@ fn reopening_one_window_restores_its_split_without_moving_the_other(cx: &mut Tes
         &shop.join("after-right"),
         "right",
     );
+    // Give the right shell a unique cwd, then leave it in the background.
+    let folder = shop.join("split-destination");
+    fs::create_dir(&folder).unwrap();
+    reopened.simulate_input("cd split-destination");
+    reopened.simulate_keystrokes("enter");
+    wait(&mut reopened, "right shell changed directory", |v| {
+        a.read_with(v, |m, _| {
+            m.desk.console().unwrap().line.ends_with("/split-destination")
+        })
+    });
     run(
         &mut reopened,
         one,
@@ -196,6 +206,30 @@ fn reopening_one_window_restores_its_split_without_moving_the_other(cx: &mut Tes
         &site.join("after"),
         "site",
     );
+    assert_eq!(
+        a.read_with(&reopened, |m, _| m.desk.kept.console_layouts[&left]["active"].clone()),
+        json!(left)
+    );
+    let search = reopened.debug_bounds("search").unwrap().center();
+    reopened.simulate_click(search, Default::default());
+    reopened.run_until_parked();
+    reopened.simulate_input("split-destination");
+    wait(&mut reopened, "inactive split search result", |v| {
+        v.debug_bounds("found-0").is_some()
+    });
+    assert!(reopened.debug_bounds("found-1").is_none());
+    reopened.simulate_keystrokes("enter");
+    reopened.run_until_parked();
+    assert_eq!(
+        a.read_with(&reopened, |m, _| m.desk.kept.console_layouts[&left]["active"].clone()),
+        json!(right)
+    );
+    // No pane click here. The selected result must also transfer keyboard focus.
+    reopened.simulate_input("echo $slot > found");
+    reopened.simulate_keystrokes("enter");
+    wait(&mut reopened, "keyboard goes to right shell", |_| {
+        fs::read_to_string(folder.join("found")).is_ok_and(|s| s.trim() == "right")
+    });
     for id in [left.as_str(), right, other.as_str()] {
         core.call("terminal.kill", json!({"terminal":id})).unwrap();
     }
