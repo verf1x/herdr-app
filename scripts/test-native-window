@@ -7,7 +7,7 @@ Build the Linux binaries once (in Linux):
     cargo build --locked --release -p engine --bin herdr-native-engine --example seed --example stand-in
 Then, on a machine with Docker:
     scripts/test-native-window --name shop --speed
-    scripts/test-native-window --name site --compare shop
+    scripts/test-native-window --name site --speed --compare shop
 Pass --bin target/linux for a different build, --theme dark for a single theme.
 A steps file contains a JSON array, for example
 [["move", 700, 500], ["wheel", 4, 8], ["shot", "up"], ["key", "ctrl+k"],
@@ -38,14 +38,16 @@ def name(text):
 def compare(before, after):
     left = json.loads(before.read_text())
     right = json.loads(after.read_text())
-    if left["sample"] != right["sample"] or left["screen"] != right["screen"]:
+    if (left["sample"] != right["sample"] or left["screen"] != right["screen"]
+            or left["clips"].keys() != right["clips"].keys()
+            or left.get("samples", {}).keys() != right.get("samples", {}).keys()):
         raise ValueError(f"{before.name}: incompatible workloads")
     for title in sorted(right["clips"]):
         a, b = left["clips"][title], right["clips"][title]
         for metric in ("first_ms", "last_ms", "longest_gap_ms"):
             print(f"{after.stem}/{title} {metric}: {a[metric]} -> {b[metric]}")
         print(f"  issues: {a['issues']} -> {b['issues']}")
-    for name in sorted(left.get("samples", {}).keys() & right.get("samples", {}).keys()):
+    for name in sorted(right.get("samples", {})):
         a, b = left["samples"][name], right["samples"][name]
         old, new = a["parts"]["window"], b["parts"]["window"]
         print(f"{after.stem}/{name} avg_ms: {old['avg_ms']:.2f} -> {new['avg_ms']:.2f}, "
@@ -71,6 +73,8 @@ def main():
             baseline = RESULTS / args.compare / f"{theme}.json"
             if not baseline.is_file():
                 parser.error(f"missing prior result {baseline}")
+            if args.speed != ("samples" in json.loads(baseline.read_text())):
+                parser.error(f"{baseline}: incompatible --speed setting, match the prior run")
     binary = args.bin.resolve()
     for path in ("herdr-app", "herdr-native-engine", "examples/stand-in", "examples/seed"):
         if not (binary / path).is_file():
@@ -94,7 +98,7 @@ def main():
         "docker", "run", "--rm", "--init", "--pull=never", "--network=none", "--read-only",
         "--cap-drop=ALL", "--security-opt=no-new-privileges", "--user", f"{uid}:{os.getgid()}",
         "--name", f"hn-window-{args.name}", "--cpus=3", "--memory=3g", "--pids-limit=384",
-        "--tmpfs", "/tmp:exec,size=1024m", "--workdir", "/tmp", "-v", f"{BENCH}:/bench:ro",
+        "--tmpfs", "/tmp:exec,size=1024m,mode=1777", "--workdir", "/tmp", "-v", f"{BENCH}:/bench:ro",
         "-v", f"{binary}:/native:ro", "-v", f"{out}:/shots", "--entrypoint", "/usr/bin/env",
         image, "-i", "PATH=/usr/bin:/bin", "HOME=/tmp", "LANG=C.UTF-8", "LP_NUM_THREADS=2",
         "xvfb-run", "-a", "-s", "-screen 0 1440x900x24 -nolisten tcp",
