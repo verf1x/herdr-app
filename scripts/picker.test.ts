@@ -315,3 +315,37 @@ test("visible matches beat earlier hidden matches within and across spaces", () 
   search(view, "falcon");
   expect(view.rows().filter((r: any) => r.kind === "ctx").map((r: any) => r.ctx.id)).toEqual(["b", "c", "a"]);
 });
+
+test("picker can find and focus either live pane of a split tab", () => {
+  const view = picker(0);
+  testSpaces = [
+    { id: "ops", name: "Ops", status: "working", tabs: [
+      { id: "build", name: "Build", named: true },
+      { id: "docs", name: "Docs", named: true },
+    ] },
+  ];
+  testPanes = [
+    { tab: "build", pane: "left", terminal: "t1", title: "bash", cwd: "/build/api" },
+    { tab: "build", pane: "right", terminal: "t2", title: "bash", cwd: "/build/ui" },
+    { tab: "docs", pane: "docs-pane", terminal: "t3", title: "fish", cwd: "/docs" },
+  ];
+  testTerms = ["t1", "t2", "t3"].map(address => ({ address, state: "live" }));
+
+  let tree = search(view, "bash");
+  expect(find(tree, "pk-pane-left")).toBeDefined();
+  expect(find(tree, "pk-pane-right")).toBeDefined();
+  for (const [needle, id, other] of [["/build/api", "left", "right"], ["/build/ui", "right", "left"]]) {
+    commands.length = 0;
+    tree = search(view, needle);
+    expect(find(tree, `pk-pane-${id}`)).toBeDefined();
+    expect(find(tree, `pk-pane-${other}`)).toBeUndefined();
+    view.input.handlers.submit({}, cx);
+    expect(commands).toEqual([["pane.focus", { pane: id }]]);
+  }
+
+  commands.length = 0;
+  tree = search(view, "fish");
+  expect(find(tree, "pk-docs")).toBeDefined();
+  view.input.handlers.submit({}, cx);
+  expect(commands).toEqual([["tab.select", { id: "docs" }]]);
+});
