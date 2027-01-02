@@ -2163,3 +2163,48 @@ fn fresh_thread_matches_kit_at_reference_size(cx: &mut TestAppContext) {
     assert_eq!(field.size.height, px(106.));
     assert!(scene.sees("fresh-bar-title"));
 }
+
+#[gpui::test]
+fn short_tabbed_chat_keeps_the_field_and_footer_in_view(cx: &mut TestAppContext) {
+    let mut scene = Scene::with(cx, Head::default());
+    scene.write("draft");
+    for height in [213., 212., 200., 180., 179., 213.] {
+        scene.cx.simulate_resize(size(px(1180.), px(height)));
+        scene.frame(300);
+        let field = scene.cx.debug_bounds("field: lit").unwrap();
+        let send = scene.cx.debug_bounds("send").unwrap();
+        let footer = scene.cx.debug_bounds("agent-place").unwrap();
+        assert_eq!(scene.sees("thread-tab-0"), height >= 180.);
+        assert!(field.top() >= px(if height >= 180. { 78. } else { 44. }));
+        assert!(send.bottom() <= field.bottom() && field.bottom() <= footer.top());
+        assert!(footer.bottom() <= px(height), "{footer:?} in {height}");
+        if height == 213. {
+            assert_eq!(field.size.height, px(85.));
+            assert_eq!(footer.bottom(), px(height - 12.));
+        }
+    }
+    assert_eq!(scene.field(), "draft");
+}
+
+#[gpui::test]
+fn dragging_the_panel_to_its_limit_preserves_the_chat_minimum(cx: &mut TestAppContext) {
+    let mut scene = Scene::three(cx);
+    scene.cx.simulate_resize(size(px(1400.), px(900.)));
+    scene.frame(300);
+    scene.press("changes-tab");
+    scene.frame(300);
+    let from = scene.cx.debug_bounds("pull-panel").unwrap().center();
+    let to = gpui::point(px(500.), from.y);
+    let (left, none) = (gpui::MouseButton::Left, Modifiers::default());
+    scene.cx.simulate_mouse_down(from, left, none);
+    for at in [from + (to - from) / 2., to, to] {
+        scene.cx.simulate_mouse_move(at, left, none);
+    }
+    scene.cx.simulate_mouse_up(to, left, none);
+    scene.frame(300);
+    let field = scene.cx.debug_bounds("field: lit")
+        .or_else(|| scene.cx.debug_bounds("field: dim")).unwrap();
+    let body = scene.cx.debug_bounds("workspace-body").unwrap();
+    assert_eq!(field.left(), body.left() + px(16.));
+    assert_eq!(field.size.width, px(340. - 32.));
+}
