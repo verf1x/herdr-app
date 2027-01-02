@@ -1860,6 +1860,21 @@ fn pill(id: &'static str, words: &str, look: Look) -> Stateful<gpui::Div> {
 }
 
 fn field_style(look: Look, focused: bool) -> (f32, gpui::Hsla, gpui::Background) {
+    if look.stillglass {
+        use gpui::{linear_color_stop, linear_gradient, rgb};
+
+        let ring = if focused {
+            rgb(0x2c2c31).into()
+        } else {
+            look.border
+        };
+        let fill = linear_gradient(
+            180.,
+            linear_color_stop(look.raised, 0.),
+            linear_color_stop(rgb(0x161619), 1.),
+        );
+        return (22., ring, fill);
+    }
     let ring = if !focused {
         look.border
     } else if !look.dark && look.border.a < 1. {
@@ -1885,9 +1900,16 @@ fn only_stillglass_has_a_gradient_and_a_soft_focused_outline() {
         linear_color_stop(rgb(0x1c1c20), 0.),
         linear_color_stop(rgb(0x161619), 1.),
     );
-    assert_eq!(field_style(glass, true), (22., rgb(0x2c2c31).into(), gradient));
+    assert_eq!(
+        field_style(glass, true),
+        (22., rgb(0x2c2c31).into(), gradient)
+    );
     assert_eq!(field_style(glass, false), (22., glass.border, gradient));
-    for look in [Look::light(), Look::dark(), WindowTheme::AtomOneDark.resolve(Look::dark())] {
+    for look in [
+        Look::light(),
+        Look::dark(),
+        WindowTheme::AtomOneDark.resolve(Look::dark()),
+    ] {
         let fill = if look.dark { look.over } else { look.raised };
         assert_eq!(field_style(look, false), (16., look.border, fill.into()));
         assert_eq!(field_style(look, true), (16., look.focus, fill.into()));
@@ -2060,6 +2082,13 @@ impl Render for Composer {
                 .border_1()
                 .border_color(ring)
                 .bg(fill)
+                .when(look.stillglass, |field| {
+                    // The inner highlights sit inside the rim without adding layout height.
+                    let edge = || div().absolute().left(px(radius)).right(px(radius)).h(px(1.));
+                    field
+                        .child(edge().top_0().bg(gpui::rgb(0x3a3a3e)))
+                        .child(edge().bottom_0().bg(gpui::rgb(0x28282b)))
+                })
                 .shadow_sm()
                 .cursor_text()
                 .on_mouse_down(
