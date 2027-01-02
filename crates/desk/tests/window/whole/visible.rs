@@ -1,4 +1,4 @@
-//! The actual subscriptions of a window with two conversations.
+//! The actual subscriptions of a window with foreground and background conversations.
 use super::*;
 fn create(observer: &mut rig::View, rig: &Rig, chat: &str) {
     assert_eq!(
@@ -243,4 +243,99 @@ fn a_closed_busy_tab_can_be_found_after_restoring_the_window(cx: &mut TestAppCon
     });
     assert!(r.texts().is_empty());
     assert_eq!(r.current().chat, CHAT);
+}
+
+#[gpui::test]
+fn twelve_streaming_chats_keep_input_and_answers_in_their_own_tabs(cx: &mut TestAppContext) {
+    let rig = Rig::new("window-streams", USUAL);
+    let mut observer = rig.view();
+    observer.begin(&rig, "claude");
+    let mut r = open(cx, &rig);
+    let others: Vec<_> = (1..12).map(|n| format!("work-{n}")).collect();
+    let prompt = |chat: &str| format!("{chat} count 64 every 1");
+    let gate = rig.root.join("agent/hold-after-first-count");
+    std::fs::write(&gate, "").unwrap();
+    for chat in &others {
+        assert_eq!(
+            observer.ask(Request::New {
+                chat: chat.clone(),
+                agent: "claude".into(),
+                folder: rig.root.join("work").to_string_lossy().into(),
+                settings: Settings::default(),
+            }),
+            None
+        );
+    }
+
+    // One turn starts in the composer, the other eleven on a separate connection.
+    r.post(&prompt(CHAT));
+    for chat in &others {
+        assert_eq!(
+            observer.ask(Request::Send {
+                chat: chat.clone(),
+                message: Message {
+                    id: format!("start-{chat}"),
+                    text: prompt(chat),
+                    ..Message::default()
+                },
+                now: false,
+            }),
+            None
+        );
+    }
+    let all = |m: &Model, status, ended| {
+        std::iter::once(CHAT)
+            .chain(others.iter().map(String::as_str))
+            .all(|id| {
+                m.desk.row(id).is_some_and(|row| {
+                    row.status == status && row.ended == ended && row.session.is_some()
+                })
+            })
+    };
+    r.till("twelve active sessions", |m, _| all(m, Status::Working, Ended::No));
+    r.scene.frame(240);
+    r.scene.write("first draft");
+    assert_eq!(r.scene.field(), "first draft");
+    let second = &others[0];
+    r.scene.go(Page::Chat(second.clone()));
+    r.till("second active tab", |m, _| {
+        m.here().is_some_and(|o| o.chat == *second && o.head.status == Status::Working)
+    });
+    r.scene.frame(240);
+    assert_eq!(r.scene.field(), "");
+    r.scene.write("second");
+
+    // Each CLI stops after its first number. The second edit therefore
+    // cannot race the final reply even when the window drains a whole batch.
+    r.till("second tab's first number", |m, last| {
+        last.trim() == "1"
+            && m.here().is_some_and(|o| o.chat == *second && o.head.status == Status::Working)
+    });
+    assert_eq!(r.scene.field(), "second");
+    r.scene.write(" draft");
+    assert_eq!(r.scene.field(), "second draft");
+    assert!(r.scene.model(|m| all(m, Status::Working, Ended::No)));
+    std::fs::remove_file(gate).unwrap();
+    r.done("claude", &prompt(second));
+    assert_eq!(r.scene.field(), "second draft");
+    r.scene.press("thread-tab-0");
+    r.done("claude", &prompt(CHAT));
+    r.till("all background answers", |m, _| all(m, Status::Idle, Ended::Done));
+    assert_eq!(r.current().chat, CHAT);
+    assert_eq!(r.scene.field(), "first draft");
+    assert!(!r.texts().contains(&format!("Done: {}", prompt(second))));
+    r.scene.press("thread-tab-1");
+    r.done("claude", &prompt(second));
+    assert_eq!(r.scene.field(), "second draft");
+    r.scene.write("!");
+    assert_eq!(r.scene.field(), "second draft!");
+
+    // An idle row alone cannot prove that the correct reply reached its chat.
+    let numbers = (1..=64).map(|n| n.to_string()).collect::<Vec<_>>().join(" ");
+    for chat in std::iter::once(CHAT).chain(others.iter().map(String::as_str)) {
+        observer.turn_to(chat);
+        let seen = observer.answered_by(&prompt(chat), "claude");
+        let done = format!("Done: {}", prompt(chat));
+        assert_eq!(seen.texts(), [numbers.as_str(), done.as_str()], "{chat}");
+    }
 }

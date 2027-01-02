@@ -1155,6 +1155,10 @@ impl StandIn {
     }
 
     fn say(&mut self, text: &str, pause: u64) {
+        self.stream_words(text, pause, None);
+    }
+
+    fn stream_words(&mut self, text: &str, pause: u64, mut gate: Option<PathBuf>) {
         let (id, mut said) = (self.name(), String::new());
         self.agent.paragraph(&id);
         for word in text.split_inclusive(' ') {
@@ -1163,6 +1167,15 @@ impl StandIn {
             }
             self.agent.word(&id, word);
             said.push_str(word);
+            // The window test releases all counters after editing a draft
+            // against the first delta. A missed release must fail the turn.
+            if let Some(path) = gate.take() {
+                let deadline = Instant::now() + Duration::from_secs(90);
+                while !self.stop && path.try_exists().unwrap() {
+                    assert!(Instant::now() < deadline, "waiting for the window to release count");
+                    self.pause(20);
+                }
+            }
             self.pause(pause);
         }
         self.agent.said(&id, &said);
@@ -1455,7 +1468,8 @@ impl StandIn {
                 false => " ",
             };
             let words: String = (1..=count).map(|n| format!("{n}{}", end(n))).collect();
-            self.say(words.trim_end(), number("every").unwrap_or(2) as u64);
+            let gate = home().join("hold-after-first-count");
+            self.stream_words(words.trim_end(), number("every").unwrap_or(2) as u64, Some(gate));
         }
         if has("crash") {
             die("out of luck");
