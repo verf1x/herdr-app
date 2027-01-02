@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Calibration only. Pass trusted Kit and integrated scratch directories from kit-reference.sh.
+# Experimental Xvfb measurements. Pass trusted Kit and integrated scratch directories from kit-reference.sh.
 set -euo pipefail
 [[ $# == 2 ]] || { echo "usage: $0 KIT_REFERENCE APP_REFERENCE" >&2; exit 2; }
 for src in "$@"; do
@@ -83,7 +83,7 @@ sleep 3
 herdr-app status >status.json
 jq -e '.layout == "kit" and (.errors|length)==0' status.json
 python3 -I - <<'PY'
-import ctypes as c, os, subprocess, time
+import ctypes as c, json, os, statistics, subprocess, time
 x = c.CDLL("libX11.so.6")
 t = c.CDLL("libXtst.so.6")
 x.XOpenDisplay.restype = c.c_void_p
@@ -117,15 +117,39 @@ def shot(label):
     subprocess.run(["import", "-window", "root", "-crop", "1180x780+110+60", "+repage",
                     label + ".png"], check=True)
 
-def pointer(left, top, button=1, count=1):
+def move(left, top):
     assert t.XTestFakeMotionEvent(display, -1, 110 + left, 60 + top, 0)
     x.XSync(display, 0)
     time.sleep(.15)
-    for _ in range(count):
-        for down in (1, 0):
-            assert t.XTestFakeButtonEvent(display, button, down, 0)
-            x.XSync(display, 0)
-        time.sleep(.04)
+
+clock = time.monotonic_ns
+def click(button=1):
+    start = clock()
+    for down in (1, 0):
+        assert t.XTestFakeButtonEvent(display, button, down, 0)
+    x.XFlush(display)
+    return start
+
+# Xvfb depth 24 uses 32 bits per pixel. Read only the text column and
+# compare against the answer heading captured in this run of this app.
+class Image(c.Structure):
+    _fields_ = [("geometry", c.c_int * 4), ("data", c.c_void_p),
+                ("layout", c.c_int * 5), ("stride", c.c_int), ("bits", c.c_int)]
+
+x.XGetImage.restype = c.POINTER(Image)
+def pixels(y=492, height=56):
+    img = x.XGetImage(display, root, 110 + 350, 60 + y, 248, height, c.c_ulong(-1), 2)
+    assert img
+    try:
+        assert img.contents.bits == 32 and img.contents.stride == 248 * 4
+        return c.string_at(img.contents.data, img.contents.stride * height)
+    finally:
+        x.XDestroyImage(img)
+
+def ms(ns):
+    return round(ns / 1e6, 3)
+
+templates = {}
 
 shot("start")
 for query in ("huge talk", "task 1"):
@@ -137,13 +161,92 @@ for query in ("huge talk", "task 1"):
     shot("search-" + label)
     # Click the first result only. Never send Return or submit a draft.
     y = 240 if os.environ["MODE"] == "kit" else 160
-    pointer(460, y)
+    move(460, y)
+    click()
     shot("open-" + label)
 
-pointer(80, 238)
+    templates[label] = pixels()
+
+assert templates["task"] != templates["huge"], "Indistinguishable answers"
+poll_ns = 5_000_000
+def switch(label):
+    move(80, 238 if label == "huge" else 156)
+    target = templates[label]
+    assert pixels() != target, "Already showing target"
+    start = previous = click()
+    gaps = []
+    while True:
+        observed = pixels()
+        now = clock()
+        gaps.append(now - previous)
+        previous = now
+        if observed == target:
+            return dict(target=label, elapsed_ms=ms(now - start), max_poll_gap_ms=ms(max(gaps)))
+        if now - start > 5_000_000_000:
+            shot("miss-" + label)
+            raise RuntimeError(f"No matching {label} answer within 5 seconds")
+        time.sleep(poll_ns / 1e9)
+
+# First revisit of each chat warms the caches. Leave the long one visible.
+for label in ("huge", "task", "huge"):
+    switch(label)
 shot("back-huge")
-pointer(700, 420, 4, 20)
+switches = [switch(label) for _ in range(8) for label in ("task", "huge")]
+move(700, 420)
+assert pixels() == templates["huge"]
+
+# Sample while injecting 20 wheel ticks, then keep sampling through settling.
+# Record each visible change, not compositor frames or inferred FPS.
+last = pixels(100, 520)
+events, changes, samples, frames = [], [], [], [last]
+start = clock()
+while True:
+    if len(events) < 20 and (not events or clock() - events[-1] >= 40_000_000):
+        events.append(click(4))
+    current = pixels(100, 520)
+    now = clock()
+    samples.append(now)
+    if current != last:
+        changes.append(now)
+        frames.append(current)
+        last = current
+    if len(events) == 20 and now - events[-1] >= 750_000_000:
+        break
+    time.sleep(poll_ns / 1e9)
 shot("scroll-huge")
+assert changes and last == pixels(100, 520), "Missing or unsettled scroll"
+
+def intervals(times):
+    return [ms(b - a) for a, b in zip(times, times[1:])]
+
+# Recover downward movement of text by matching whole RGB rows between
+# samples. Include the heading and surrounding whitespace. Report missing data on ambiguous jumps,
+# rather than assuming a fixed pixel distance per wheel tick.
+def shift(before, after):
+    stride = 248 * 4
+    def rows(data):
+        return [data[i:i+stride] for i in range(0, len(data), stride)]
+    old, new = rows(before), rows(after)
+    # Up to two normal wheel ticks. Larger shifts could match the next
+    # repeated paragraph, so require a unique match on the numbered heading.
+    offsets = []
+    for dy in range(1, 161):
+        if all(a == b for a, b in zip(old[30:340], new[30+dy:340+dy])):
+            offsets.append(dy)
+    return offsets[0] if len(offsets) == 1 else None
+
+shifts = [shift(a, b) for a, b in zip(frames, frames[1:])]
+result = dict(mode=os.environ["MODE"], switches=switches,
+              median_ms={label: statistics.median(s["elapsed_ms"] for s in switches
+                                                  if s["target"] == label) for label in templates},
+              scroll=dict(shifts_px=shifts, total_px=sum(shifts) if None not in shifts else None,
+                          wheel_ms=[ms(t - start) for t in events],
+                          changes_ms=[ms(t - start) for t in changes],
+                          max_poll_gap_ms=max(intervals(samples)),
+                          max_visible_gap_ms=max(intervals([events[0], *changes]))))
+with open("history.json", "w") as stream:
+    json.dump(result, stream, indent=2)
+print(json.dumps(result), flush=True)
 PY
 kill -0 "$pid"
 INNER
