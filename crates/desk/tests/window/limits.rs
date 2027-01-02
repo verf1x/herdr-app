@@ -470,4 +470,11 @@ fn the_sidebar_grip_hides_when_a_panel_would_leave_no_chat_room(cx: &mut TestApp
     scene.frame(240);
     assert!(!scene.sees("pull-sidebar"));
     assert!(scene.desk(|d| d.kept.list_hidden));
+    scene.keys("cmd-b");
+    scene.frame(240);
+    assert!(!scene.desk(|d| d.kept.list_hidden));
+    assert_eq!(
+        scene.cx.debug_bounds("desk-sidebar").unwrap().size.width,
+        px(180.)
+    );
 }
