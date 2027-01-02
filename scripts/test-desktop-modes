@@ -24,6 +24,13 @@ set -eu
 hc --version
 echo '{"global":{"ctrl-shift-j":"space.new"}}' > app/keys.json
 cp app/keys.json baseline
+# DESK-19. Seed only the disposable profile. Kit reads shared.json when
+# initializing its own store, so the first launch exercises that path too.
+mkdir "$HOME/desk19-private-project"
+jq -n --arg path "$HOME/desk19-private-project" '{
+    "desk19": {project: $path, machine: "desk19-personal-machine",
+               trusted: "desk19-trusted-device", token: "desk19-fake-secret"}
+}' >app/shared.json
 click() {
     python - "$@" <<'PY'
 import ctypes as c, time, sys
@@ -76,8 +83,16 @@ launch() {
         "$APP" --native shot "$PWD/shot.png"
         test -s shot.png
     fi
-    cmp app/keys.json baseline
-    if [[ $label == kit || $label == override ]]; then timeout 6 "$APP" --native; else timeout 6 "$APP" --classic; fi
+    if [[ $label == clean ]]; then
+        jq -e '.global["ctrl-shift-j"] != "space.new" and (.global | length > 1)' app/keys.json
+    else
+        cmp app/keys.json baseline
+    fi
+    if [[ $label == kit || $label == override || $label == clean ]]; then
+        timeout 6 "$APP" --native
+    else
+        timeout 6 "$APP" --classic
+    fi
     kill -0 "$pid"
     kill "$pid"
     wait "$pid" || true
@@ -93,9 +108,46 @@ jq -e '.layout == "kit"' override.json
 jq -e '.interface == "classic"' app/settings.json
 launch restored
 jq -e '.layout == "main"' restored.json
+
+# Keep the original profile readable. A startup that reuses its settings,
+# keys, paths or private data must fail even with a separate hc session.
+jq -e '.desk19.token == "desk19-fake-secret"' app/shared.json
+(
+    mkdir clean
+    cd clean
+    mkdir -m 700 home app state config cache xdg
+    export HOME=$PWD/home HERDR_APP_HOME=$PWD/app HERDR_NATIVE_HOME=$PWD/state
+    export HERDR_KIT_STATE=$PWD/kit XDG_CONFIG_HOME=$PWD/config XDG_STATE_HOME=$PWD/xdg
+    export XDG_CACHE_HOME=$PWD/cache XDG_RUNTIME_DIR=$HOME
+    export HC_SESSION=test-clean-$$
+    export HERDR_CORE_SESSION=$HC_SESSION
+    launch clean
+    jq -e '.layout == "kit"' clean.json
+    grep -q 'native engine connected' clean.log
+    python - <<'PY'
+import json, os
+from pathlib import Path
+
+fixture = json.loads(Path("../app/shared.json").read_bytes())["desk19"]
+markers = [Path(fixture["project"]).name, fixture["token"], fixture["machine"], fixture["trusted"]]
+for path in Path(".").rglob("*"):
+    if path.is_symlink():
+        data = os.fsencode(os.readlink(path))
+    elif path.is_file():
+        data = path.read_bytes()
+    else:
+        data = b""
+    if any(marker.encode() in data or marker in str(path) for marker in markers):
+        raise SystemExit(f"DESK-19: private profile data found in {path}")
+PY
+)
+cmp app/keys.json baseline
+jq -e '.interface == "classic"' app/settings.json
+echo "DESK-19: fresh Kit profile, separate settings, keys and synthetic markers verified"
 SH
 rc=0
 bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --bind "$root" "$root" --chdir "$root" --unshare-net --unshare-pid --die-with-parent xvfb-run -a -s "-screen 0 1180x780x24 -nolisten tcp" bash ./probe >run.log 2>&1 || rc=$?
 cp ./*.log ./*.json ./*.png "$out/" 2>/dev/null || true
+cp clean/clean.{log,json,png} "$out/" 2>/dev/null || true
 tail -15 run.log
 exit $rc
