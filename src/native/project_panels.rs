@@ -194,7 +194,7 @@ impl Panel {
             Request::Run { name, args } if name == "kit.do" && args.get("picker").is_none() => {
                 Some((
                     self.model.read(cx).desk.page.clone(),
-                    mods::shared("kit.do")?,
+                    args.get(mods::PROJECT_KIT_MESSAGE)?.clone(),
                 ))
             }
             Request::Changed if mods::snapshot_changed(loaded.copy) => None,

@@ -1400,7 +1400,15 @@ fn settings_frame_declarations() -> String {
     format!("{DECLARATIONS}\nexport function unavailableLayoutOptions(): unknown;")
 }
 
+/// Internal argument on a project Run, populated only by the host.
+pub(crate) const PROJECT_KIT_MESSAGE: &str = "_project_kit_message";
+
 fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
+    // The reserved Kit mailbox belongs to the project copy that sends its
+    // Run request. All other shared keys retain profile-wide semantics.
+    let project_message = project.is_some().then(|| Rc::new(RefCell::new(None::<Value>)));
+    let outgoing = project_message.clone();
+    let incoming = project_message.clone();
     let send = move |req| match &project {
         Some(owner) => request(Request::FromProject { owner: owner.clone(), request: Box::new(req) }),
         None => request(req),
@@ -1579,6 +1587,15 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
                     tracing::warn!("final terminal.kill: {error:#}");
                 }
             } else {
+                let args = if name == "kit.do" && args.get("picker").is_none()
+                    && let Some(message) = &outgoing
+                {
+                    let message = message.borrow();
+                    let Some(message) = message.as_ref() else { return Ok(HostValue::Null) };
+                    json!({ (PROJECT_KIT_MESSAGE): message })
+                } else {
+                    args
+                };
                 run(Request::Run { name, args });
             }
             Ok(HostValue::Null)
@@ -1681,12 +1698,21 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
                 if k == "herd.enabled" {
                     return Ok(HostValue::Bool(std::env::var_os("HERDR_HERD").is_some_and(|v| v == "1")));
                 }
+                if k == "kit.do" && let Some(message) = &incoming {
+                    return Ok(message.borrow().as_ref().map(to_host).unwrap_or(HostValue::Null));
+                }
                 record(&reads, &shared_key(k));
                 Ok(with_shared(|s| s.values.get(k).map(to_host).unwrap_or(HostValue::Null)))
             }
         })
-        .function("setShared", |a| {
-            set_shared(a.string(0)?.to_owned(), from_host(a.value(1)?));
+        .function("setShared", move |a| {
+            let key = a.string(0)?;
+            let value = from_host(a.value(1)?);
+            if key == "kit.do" && let Some(message) = &project_message {
+                message.replace(Some(value));
+            } else {
+                set_shared(key.to_owned(), value);
+            }
             Ok(HostValue::Null)
         })
         .cancellable_async_function("watchFolder", HostValue::Array(vec![]), |a| {
