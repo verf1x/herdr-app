@@ -392,14 +392,16 @@ def job_memory(kernel, job):
     return struct.unpack_from("<Q", usage)[0]
 
 
-def smoke(app, root, env, mode, output):
+def smoke(app, root, env, mode, output, kitd_sha256=None):
     user = c.WinDLL("user32", use_last_error=True)
     kernel = c.WinDLL("kernel32", use_last_error=True)
     user.CreateDesktopW.restype = kernel.CreateJobObjectW.restype = w.HANDLE
     kernel.ResumeThread.restype = w.DWORD
     profile = Path(env["HERDR_APP_HOME"])
     native = Path(env["HERDR_NATIVE_HOME"])
-    classic = mode.startswith("classic")
+    reference = mode == "reference"
+    require(reference == bool(kitd_sha256), "Missing or unexpected reference engine")
+    classic = reference or mode.startswith("classic")
     if classic:
         (profile / "settings.json").write_text('{"interface":"classic"}', encoding="utf8")
     keys = b'{"global":{"ctrl-shift-j":"space.new"}}'
@@ -437,9 +439,13 @@ def smoke(app, root, env, mode, output):
         successful(kernel, status, 10000)
         completed = time.monotonic_ns()
         state = json.loads(status_file.read_bytes())
-        require(state["layout"] == ("main" if classic else "kit"), "Wrong layout")
+        require(state["layout"] == ("main" if classic and not reference else "kit"), "Wrong layout")
         require(not state.get("errors"), "Window reported errors")
-        if not classic:
+        if reference:
+            import windows_kit_reference as kit
+            require(state.get("errors") == [] and state.get("overlays") == [] and kit.rendered(env),
+                    "JS Kit chat did not render with the private engine or an overlay obscured it")
+        elif not classic:
             wait_for_engine(native, Path(env["LOCALAPPDATA"]), owned)
         _, width, height = owned()
         capture(user, hwnd, width, height, output / "window.bmp")
@@ -455,6 +461,8 @@ def smoke(app, root, env, mode, output):
         "pre_status_job_memory_bytes": memory,
         "pre_status_window_working_set_bytes": working_set,
     }
+    if reference:
+        metrics.update(kitd_sha256=kitd_sha256, kit_mod_sha256=kit.MOD_SHA256, kit_revision="123d489")
     if core_version is not None:
         metrics["core_version"] = core_version
     encoded = json.dumps(metrics)
@@ -488,9 +496,15 @@ def temporary_profile(**options):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path, help="herdr-app.exe or bin/window.exe of an unpacked candidate")
-    parser.add_argument("mode", choices=["kit", "classic", "kit-local", "classic-local"])
+    parser.add_argument("mode", choices=["kit", "classic", "kit-local", "classic-local", "reference"])
     parser.add_argument("--core", type=Path, help="directory with herdr-core.exe (required for herdr-app.exe)")
+    parser.add_argument("--kit-mod", type=Path, help="reference only: 123d489 herdr/mods/kit")
+    parser.add_argument("--kitd", type=Path, help="reference only: trusted 123d489 herdr-kitd.exe")
     args = parser.parse_args()
+    if args.mode == "reference":
+        require(args.kit_mod and args.kitd, "reference requires --kit-mod and --kitd")
+    else:
+        require(not args.kit_mod and not args.kitd, "Kit sources are only for reference mode")
     require(os.name == "nt" and c.sizeof(c.c_void_p) == 8, "Requires 64-bit Windows Python")
     app, core = launch_paths(args.app, args.core, args.mode)
     evidence = Path(__file__).resolve().parents[1] / ".evidence"
@@ -503,7 +517,11 @@ def main():
         with temporary_profile(prefix="profile-", dir=output) as scratch:
             env = environment(Path(scratch), local, core, args.mode, os.environ)
             with guard_neighbor(Path(scratch), env):
-                smoke(app, Path(scratch), env, args.mode, output)
+                digest = None
+                if args.mode == "reference":
+                    import windows_kit_reference as kit
+                    digest = kit.prepare(env, args.kit_mod, args.kitd)
+                smoke(app, Path(scratch), env, args.mode, output, digest)
             print('DESK-19: neighbor unchanged, no synthetic markers copied')
 
 

@@ -70,7 +70,15 @@ class Measurements(unittest.TestCase):
     def test_direct_build_keeps_startup_measurements_without_running_the_package_probe(self):
         self.check_measurements("herdr-app.exe", packaged=False)
 
-    def check_measurements(self, binary, packaged):
+    def test_reference_requires_render_receipt_in_classic_window(self):
+        with patch("windows_kit_reference.rendered", return_value=True) as rendered:
+            self.check_measurements("herdr-app.exe", packaged=False, reference=True)
+            rendered.assert_called_once()
+        with patch("windows_kit_reference.rendered", return_value=False):
+            with self.assertRaisesRegex(RuntimeError, "JS Kit"):
+                self.check_measurements("herdr-app.exe", packaged=False, reference=True)
+
+    def check_measurements(self, binary, packaged, reference=False):
         events = []
         kernel, user = Mock(), Mock()
         kernel.WaitForSingleObject.return_value = 258
@@ -80,7 +88,7 @@ class Measurements(unittest.TestCase):
             events.append(args[0] if args else "app")
             self.assertEqual((job, stack), ("job", "stack"))
             if args == ("status",):
-                stdout.write_text(json.dumps({"layout": "main"}))
+                stdout.write_text(json.dumps({"layout": "kit" if reference else "main", "overlays": [], "errors": []}))
             if args == ("--version",):
                 self.assertEqual(app, root / "core/herdr-core.exe")
                 stdout.write_text("hc 0.1.23\n")
@@ -120,10 +128,14 @@ class Measurements(unittest.TestCase):
                     100_000_000, 350_000_000, 4_425_000_000, 4_500_000_000
                 ]),
             ):
-                smoke.smoke(root / binary, root, env, "classic", root)
+                mode = "reference" if reference else "classic"
+                smoke.smoke(root / binary, root, env, mode, root, "digest" if reference else None)
+                self.assertEqual(json.loads((root / "settings.json").read_bytes())["interface"], "classic")
             self.assertEqual(events, (["--version"] if packaged else []) + ["app", 4, "memory", "working_set", "status"])
             metrics = json.loads((root / "metrics.json").read_text())
-            self.assertEqual(metrics["mode"], "classic")
+            self.assertEqual(metrics["mode"], mode)
+            if reference:
+                self.assertEqual(metrics["kitd_sha256"], "digest")
             self.assertEqual(metrics["visible_ms"], 250)
             self.assertEqual(metrics["status_elapsed_ms"], 4400)
             self.assertEqual(metrics["status_command_ms"], 75)
