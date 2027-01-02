@@ -549,6 +549,8 @@ fn scan_dir(root: &Path, prefix: &str, previous: &BTreeMap<String, Found>) -> BT
 
 /// What mods ask of the window.
 pub enum Request {
+    // Window actions have no overlay owner, but still need their original grant.
+    IfApproved(Box<(crate::project_mods::Approval, Request)>),
     FromProject { owner: String, generation: String, request: Box<Request> },
     Run { name: String, args: Value },
     OpenOverlay { id: String, spec: Value },
@@ -570,12 +572,18 @@ pub enum Request {
 }
 
 impl Request {
-    fn for_window(self, _approval: Option<&crate::project_mods::Approval>) -> Self {
-        self
+    fn for_window(self, approval: Option<&crate::project_mods::Approval>) -> Self {
+        match approval {
+            Some(grant) => Self::IfApproved(Box::new((grant.clone(), self))),
+            None => self,
+        }
     }
 
     pub(crate) fn at_delivery(self) -> Option<Self> {
-        Some(self)
+        match self {
+            Self::IfApproved(entry) => entry.0.current().then_some(entry.1),
+            other => Some(other),
+        }
     }
 }
 
@@ -1462,15 +1470,29 @@ fn approved_action(
     }
 }
 
+fn check_project(approval: Option<&crate::project_mods::Approval>) -> Result<(), HostError> {
+    if approval.is_some_and(|grant| !grant.current()) {
+        return Err(HostError::new("Project mod approval changed"));
+    }
+    Ok(())
+}
+
+fn window_action(
+    approval: Option<crate::project_mods::Approval>,
+    action: impl Fn(&herdr_shell::HostArguments) -> Result<Request, HostError>,
+) -> impl Fn(&herdr_shell::HostArguments) -> herdr_shell::HostResult {
+    move |args| {
+        check_project(approval.as_ref())?;
+        request(action(args)?.for_window(approval.as_ref()));
+        Ok(HostValue::Null)
+    }
+}
+
 fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule {
     let queued_source = source.as_ref().map(|(owner, approval)| (owner.clone(), approval.generation().to_owned()));
     let (project, approval) = source.unzip();
-    let require_approval = move || {
-        if approval.as_ref().is_some_and(|approval| !approval.current()) {
-            return Err(HostError::new("Project mod approval changed"));
-        }
-        Ok(())
-    };
+    let window_approval = approval.clone();
+    let require_approval = move || check_project(approval.as_ref());
     let final_approval = require_approval.clone();
     let hc_approval = require_approval.clone();
     let exec_approval = require_approval.clone();
@@ -1699,35 +1721,31 @@ fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule 
             AGENT_ORDER.with(|s| *s.borrow_mut() = strings(a.get(0)));
             Ok(HostValue::Null)
         }))
-        .function("setWindowTitle", approved_action(require_approval.clone(), |a| {
+        .function("setWindowTitle", window_action(window_approval.clone(), |a| {
             let title = match a.get(0) {
                 Some(v) if !v.is_null() => Some(a.string(0)?.to_owned()),
                 _ => None,
             };
-            request(Request::SetWindowTitle(title));
-            Ok(HostValue::Null)
+            Ok(Request::SetWindowTitle(title))
         }))
-        .function("setBadge", approved_action(require_approval.clone(), |a| {
+        .function("setBadge", window_action(window_approval.clone(), |a| {
             let text = match a.get(0) {
                 Some(v) if !v.is_null() => Some(a.string(0)?.to_owned()),
                 _ => None,
             };
-            request(Request::SetBadge(text));
-            Ok(HostValue::Null)
+            Ok(Request::SetBadge(text))
         }))
-        .function("systemNotify", approved_action(require_approval.clone(), move |a| {
+        .function("systemNotify", window_action(window_approval.clone(), move |a| {
             let n = from_host(a.value(0)?);
             let field = |k: &str| n.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
             let (tag, title) = (field("tag"), field("title"));
             if tag.is_empty() || title.is_empty() {
                 return Err(HostError::new("systemNotify needs { tag, title }"));
             }
-            request(Request::SystemNotify(crate::alert::notification(&notify_as, &tag, title, field("body"))));
-            Ok(HostValue::Null)
+            Ok(Request::SystemNotify(crate::alert::notification(&notify_as, &tag, title, field("body"))))
         }))
-        .function("withdrawSystemNotification", approved_action(require_approval.clone(), move |a| {
-            request(Request::WithdrawSystemNotification(crate::alert::system_tag(&withdraw_as, a.string(0)?)));
-            Ok(HostValue::Null)
+        .function("withdrawSystemNotification", window_action(window_approval.clone(), move |a| {
+            Ok(Request::WithdrawSystemNotification(crate::alert::system_tag(&withdraw_as, a.string(0)?)))
         }))
         .function("terminals", reader(reads.clone(), "terminals", |s| &s.terminals))
         .function("terminalRows", terminal_rows)
@@ -1766,9 +1784,8 @@ fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule 
             overlay(Request::OpenOverlay { id: id.clone(), spec });
             Ok(id.into())
         })
-        .function("closeOverlay", approved_action(require_approval.clone(), |a| {
-            request(Request::CloseOverlay { id: a.string(0)?.to_owned() });
-            Ok(HostValue::Null)
+        .function("closeOverlay", window_action(window_approval.clone(), |a| {
+            Ok(Request::CloseOverlay { id: a.string(0)?.to_owned() })
         }))
         .function("notify", move |a| {
             let id = new_overlay_id();

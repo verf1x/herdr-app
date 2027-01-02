@@ -4794,6 +4794,9 @@ impl AppWindow {
 
     fn handle(&mut self, req: Request, window: &mut Window, cx: &mut Context<Self>) {
         match req {
+            queued @ Request::IfApproved(_) => {
+                if let Some(action) = queued.at_delivery() { self.handle(action, window, cx); }
+            }
             Request::FromProject { owner, generation, request } => {
                 if !self.project_approval(&owner).is_some_and(|approval| {
                     approval.generation() == generation && approval.current()

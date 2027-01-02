@@ -674,6 +674,7 @@ impl desk::Host for Panels {
         }).detach();
         cx.spawn_in(window, async move |shell, cx| {
             while let Ok(request) = rx.recv().await {
+                let Some(request) = request.at_delivery() else { continue };
                 let project = loaded.borrow().project.clone();
                 if let Some(project) = project.and_then(|p| p.upgrade())
                     && let Ok(Some(pending)) = shell.update_in(cx, |s, _, cx| {
