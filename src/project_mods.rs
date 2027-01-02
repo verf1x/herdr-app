@@ -33,7 +33,7 @@ pub struct View {
 }
 
 #[derive(Clone)]
-pub(crate) struct Approval {
+pub struct Approval {
     home: PathBuf,
     repo: String,
     digest: String,
