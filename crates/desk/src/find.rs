@@ -138,6 +138,7 @@ enum Found {
     Message(usize, talk::recall::Key),
     Project(Project),
     Terminal(String, String, String),
+    Split(crate::SplitPane),
     Panel(String, String),
     /// With the mark of its thread, when it is open here.
     Thread(Past, Option<Mark>),
@@ -150,6 +151,7 @@ enum Target {
     Message(talk::recall::Key),
     Project(String),
     Terminal(String),
+    Split(gpui::EntityId),
     Panel(String),
     Chat(String),
     Session(String, String),
@@ -163,6 +165,7 @@ impl Found {
             (Self::Message(_, key), Target::Message(other)) => key == other,
             (Self::Project(p), Target::Project(path)) => &p.path == path,
             (Self::Terminal(id, _, _), Target::Terminal(other)) => id == other,
+            (Self::Split(pane), Target::Split(other)) => pane.view == *other,
             (Self::Panel(id, _), Target::Panel(other)) => id == other,
             (Self::Thread(p, _), Target::Chat(chat)) => p.chat.as_ref() == Some(chat),
             (Self::Thread(p, _), Target::Session(agent, session)) => {
@@ -179,6 +182,7 @@ impl Found {
             Self::Message(_, key) => Target::Message(key.clone()),
             Self::Project(p) => Target::Project(p.path.clone()),
             Self::Terminal(id, _, _) => Target::Terminal(id.clone()),
+            Self::Split(pane) => Target::Split(pane.view),
             Self::Panel(id, _) => Target::Panel(id.clone()),
             Self::Thread(p, _) => match &p.chat {
                 Some(id) => Target::Chat(id.clone()),
@@ -362,6 +366,14 @@ impl Find {
             Source::Threads(shell) if !words.is_empty() => shell.upgrade(),
             _ => None,
         };
+        let mut splits = panels
+            .as_ref()
+            .and_then(|shell| shell.read(cx).split_search.as_ref())
+            .map(|search| search(cx))
+            .unwrap_or_default();
+        splits.retain(|pane| sought.in_any(&[&pane.title, &pane.folder]));
+        let pages: std::collections::BTreeSet<_> =
+            splits.iter().map(|pane| pane.page.clone()).collect();
         let panels = panels.iter().flat_map(|shell| {
             shell.read(cx).tabs.guests.iter().filter_map(|guest| {
                 let title = guest.label();
@@ -372,9 +384,14 @@ impl Find {
         });
         projects
             .chain(panels)
-            .chain(terminals.iter().map(|(row, title)| {
-                Found::Terminal(row.chat.clone(), title.clone(), row.folder.clone())
+            .chain(terminals.iter().filter_map(|(row, title)| {
+                // A matching pane already leads to this page.
+                if pages.contains(&row.chat) {
+                    return None;
+                }
+                Some(Found::Terminal(row.chat.clone(), title.clone(), row.folder.clone()))
             }))
+            .chain(splits.into_iter().map(Found::Split))
             .chain(threads)
             .collect()
     }
@@ -429,6 +446,11 @@ impl Find {
                         }
                     });
                 }
+            }
+            Found::Split(pane) => {
+                over::close(&self.model, window, cx);
+                (pane.select)(cx);
+                self.model.update(cx, |m, cx| m.visit_console(&pane.page, cx));
             }
             Found::Terminal(id, _, _) => {
                 over::close(&self.model, window, cx);
@@ -494,6 +516,12 @@ impl Find {
                 icon("sliders-horizontal", 14., look.dim).into_any_element(),
                 title.clone(),
                 String::new(),
+                None,
+            ),
+            Found::Split(pane) => (
+                icon("terminal", 14., look.dim).into_any_element(),
+                pane.title.clone(),
+                pane.folder.clone(),
                 None,
             ),
             Found::Terminal(id, title, folder) => (

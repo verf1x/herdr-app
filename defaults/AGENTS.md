@@ -58,8 +58,9 @@ from the same parts you have.
 `herdr-app` controls this app; `hc` controls herdr-core.
 
 In Kit, use the sidebar search to jump to a live terminal by its name or
-folder and to an installed panel by its title. Selecting a panel that
-is already open keeps it visible. Turn off **Continue chats in a terminal**
+folder and to an installed panel by its title. For a split terminal, search
+by current folder, program or terminal address to focus a specific pane.
+Selecting an open panel keeps it visible. Turn off **Continue chats in a terminal**
 in Kit settings to hide the action that resumes a chat in a terminal.
 You can still start a new shell or return a live session to its chat.
 

@@ -69,6 +69,6 @@ pub use model::{ChatAlert, DraftTarget, Happened, Model, Open, ReturnConsole, Te
 pub use notes::{Note, Notes};
 pub use panel::{Panel, Tab};
 pub use shape::{Shape, ready};
-pub use shell::{ConsoleKey, DRAWN, NextThread, PreviousThread, Quit, Shell};
+pub use shell::{ConsoleKey, DRAWN, NextThread, PreviousThread, Quit, Shell, SplitPane};
 pub use talk::wire::VERSION as WIRE;
 pub use talk::{Status as AgentStatus, TerminalProbe};

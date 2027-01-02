@@ -215,10 +215,22 @@ pub enum ConsoleKey {
 
 type ConsoleHandler = Box<dyn Fn(Option<&str>, ConsoleKey, &mut Window, &mut gpui::App) -> bool>;
 
+/// A live pane that shares a sidebar row with another terminal.
+pub struct SplitPane {
+    pub page: String,
+    pub view: gpui::EntityId,
+    pub title: String,
+    pub folder: String,
+    pub select: Box<dyn FnOnce(&mut gpui::App)>,
+}
+
+type SplitSearch = Box<dyn Fn(&gpui::App) -> Vec<SplitPane>>;
+
 pub struct Shell {
     /// With draw diagnostics, report the actual preference on the first frame
     /// to use it. Changing the system flag asks GPUI for a fresh frame.
     last_motion: Option<bool>,
+    pub split_search: Option<SplitSearch>,
     pub console_key: Option<ConsoleHandler>,
     pub console: Option<gpui::AnyView>,
     pub begin_frame: Option<fn()>,
@@ -412,6 +424,7 @@ impl Shell {
         Self {
             last_motion: None,
             console: None,
+            split_search: None,
             console_key: None,
             begin_frame: None,
             tabs: Default::default(),

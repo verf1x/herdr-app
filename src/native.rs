@@ -396,6 +396,10 @@ impl desk::Host for Panels {
         let center =
             cx.new(|cx| terminals::center::Center::new(terminals.clone(), source.clone(), cx));
         shell.console = Some(center.into());
+        let search = terminals.clone();
+        shell.split_search = Some(Box::new(move |cx| {
+            terminals::Terminals::search_splits(&search, cx)
+        }));
         let keys = terminals.downgrade();
         shell.console_key = Some(Box::new(move |page, command, window, cx| {
             keys.update(cx, |p, cx| p.shortcut(page, command, window, cx))

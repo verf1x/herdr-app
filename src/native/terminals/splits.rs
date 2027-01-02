@@ -180,6 +180,42 @@ pub(super) fn prune(groups: &mut Groups, stale: &mut BTreeMap<String, Option<Str
     stale.extend(lost)
 }
 impl Terminals {
+    pub(in crate::native) fn search_splits(
+        owner: &Entity<Self>,
+        cx: &gpui::App,
+    ) -> Vec<desk::SplitPane> {
+        let terminals = owner.read(cx);
+        let mut panes = Vec::new();
+        for (page, group) in &terminals.groups {
+            if group.tree.axis().is_none() {
+                continue;
+            }
+            for address in group.leaves() {
+                let Some(pane) = terminals.main.get(&address) else {
+                    continue;
+                };
+                let view = pane.view.read(cx);
+                if view.ended.is_some() || terminals.returning.contains_key(&address) {
+                    continue;
+                }
+                let folder = view.cwd.as_ref().unwrap_or(&pane.folder);
+                let program = pane.program.as_deref().unwrap_or_else(|| tr::TERMINAL.get());
+                let owner = owner.downgrade();
+                let key = page.clone();
+                panes.push(desk::SplitPane {
+                    page: page.clone(),
+                    view: pane.view.entity_id(),
+                    title: format!("{program} · {address}"),
+                    folder: folder.to_string_lossy().into_owned(),
+                    select: Box::new(move |cx| {
+                        let _ = owner.update(cx, |p, cx| p.select_main(&key, &address, cx));
+                    }),
+                });
+            }
+        }
+        panes
+    }
+
     pub(super) fn group_key(&self, address: &str) -> String {
         self.groups
             .iter()
