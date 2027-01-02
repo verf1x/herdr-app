@@ -1027,6 +1027,52 @@ mod tests {
     }
 
     #[gpui::test]
+    fn code_paths_keep_literal_hash_percent_and_line_ranges(cx: &mut gpui::TestAppContext) {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        std::fs::create_dir(root.join("C#")).unwrap();
+        for path in ["C", "C#/a.cs", "a%41.rs", "aA.rs", "bB.rs", "index.html", "page.rs"] {
+            std::fs::write(root.join(path), "one\ntwo\nthree\n").unwrap();
+        }
+        cx.update(gpui_base::init);
+        let feed = cx.new(|cx| {
+            let head = Head::default();
+            let rows = Rows::new(0, vec![], &head);
+            Feed::new(rows, head, root.to_str().unwrap(), "Claude Code", cx)
+        });
+        let absolute = root.join("C#").join("a.cs");
+        let absolute = absolute.to_str().unwrap();
+        let cases = [
+            (format!("{absolute}:2-3"), "C#/a.cs", Some((2, 3)), ""),
+            ("C#/a.cs:2".into(), "C#/a.cs", Some((2, 2)), ""),
+            ("a%41.rs".into(), "a%41.rs", None, ""),
+            ("index.html#intro".into(), "index.html", None, "#intro"),
+            ("page.rs#L1-L3".into(), "page.rs", Some((1, 3)), ""),
+        ];
+        feed.update(cx, |feed, cx| {
+            for (words, ..) in &cases {
+                feed.prose.borrow_mut().visual_links(&format!("`{words}`"));
+            }
+            feed.prose.borrow_mut().visual_links("`b%42.rs`");
+            feed.look_for_places(cx);
+        });
+        cx.run_until_parked();
+        feed.read_with(cx, |feed, _| {
+            for (words, name, lines, suffix) in cases {
+                let shown = feed.prose.borrow_mut().visual_links(&format!("`{words}`"));
+                let url = shown.split_once("](<").unwrap().1.strip_suffix(">)").unwrap();
+                let Some(Leads::File(place)) = feed.target(url) else {
+                    panic!("expected a file for {words}");
+                };
+                assert_eq!(std::path::Path::new(&place.path), root.join(name), "{words}");
+                assert_eq!(place.lines(), lines, "{words}");
+                assert_eq!(place.suffix, suffix, "{words}");
+            }
+            assert_eq!(feed.prose.borrow_mut().visual_links("`b%42.rs`"), "`b%42.rs`");
+        });
+    }
+
+    #[gpui::test]
     fn missing_paths_do_not_redraw_the_feed_or_strand_queued_links(cx: &mut gpui::TestAppContext) {
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(folder.path().join("found.js"), "").unwrap();
