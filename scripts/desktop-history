@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# Calibration only. Pass trusted Kit and integrated scratch directories from kit-reference.sh.
+set -euo pipefail
+[[ $# == 2 ]] || { echo "usage: $0 KIT_REFERENCE APP_REFERENCE" >&2; exit 2; }
+for src in "$@"; do
+    [[ $src =~ ^/var/tmp/desktop-reference\.[a-zA-Z0-9]{8}$ && -O $src &&
+       $(realpath "$src") == "$src" && -f $src/processes.txt ]] || exit 2
+done
+[[ -f $1/kit.json && -f $2/integrated.png ]] || exit 2
+out=$(mktemp -d /var/tmp/desktop-history.XXXXXXXX)
+echo "$out"
+
+# Generate two synthetic Claude logs once, in the format of Kit v0.24.2 tests/seed.ts.
+# The path embedded in both copies is the same inside each private mount namespace.
+python3 -I - "$out" <<'PY'
+import json, sys
+from pathlib import Path
+for n, title in enumerate(("Huge talk", "Task 1"), 1):
+    project = f"project-{n}"
+    cwd = f"/trial/work/{project}"
+    (Path(sys.argv[1]) / "seed/work" / project).mkdir(parents=True)
+    folder = Path(sys.argv[1]) / "seed/.claude/projects" / cwd.replace("/", "-")
+    folder.mkdir(parents=True)
+    session = f"{n:08x}-0000-4000-8000-000000000000"
+    with (folder / f"{session}.jsonl").open("w") as stream:
+        for i in range(500 if n == 1 else 12):
+            for role in ("user", "assistant"):
+                uid = f"{n}-{i}-{role}"
+                if role == "user":
+                    message = dict(role=role, content=f"{title} request {i}")
+                else:
+                    text = f"## {title} response {i}\n\n" + ("Reading synthetic history. " * 12)
+                    message = dict(role=role, id=uid, stop_reason="end_turn",
+                                   content=[dict(type="text", text=text)])
+                row = dict(type=role, uuid=uid, cwd=cwd, sessionId=session, entrypoint="cli",
+                           timestamp=f"2026-01-0{n}T00:{i//60:02}:{i%60:02}Z", message=message)
+                print(json.dumps(row, separators=(",", ":")), file=stream)
+PY
+
+for mode in kit app; do
+    src=$1
+    [[ $mode == kit ]] || src=$2
+    run=$out/$mode
+    cp -a "$out/seed" "$run"
+    mkdir -p "$run/.local/bin" "$run/.config/herdr-app" "$run/runtime"
+    cp -L "$src"/.local/bin/{herdr-app,herdr-core} "$run/.local/bin/"
+    ln -s herdr-core "$run/.local/bin/hc"
+    if [[ $mode == kit ]]; then
+        cp "$src/.local/bin/herdr-kitd" "$run/.local/bin/"
+        cp -a "$src/kit" "$run/kit"
+    else
+        cp "$src/.local/bin/herdr-native-engine" "$run/.local/bin/"
+    fi
+
+    env -i HOME=/trial PATH=/trial/.local/bin:/usr/bin:/bin SHELL=/bin/bash LANG=C.UTF-8 MODE="$mode" \
+      HERDR_APP_HOME=/trial/.config/herdr-app HC_SESSION="history-$mode-$$" XDG_RUNTIME_DIR=/trial/runtime \
+      HERDR_NATIVE_HOME=/trial/state HERDR_NATIVE_LANG=en VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json \
+      bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --ro-bind /etc /etc \
+      --symlink usr/lib /lib --symlink usr/lib /lib64 --symlink usr/bin /bin --proc /proc --dev /dev \
+      --tmpfs /tmp --bind "$run" /trial --chdir /trial bash -eu <<'INNER'
+chmod 700 runtime
+Xvfb -displayfd 3 -screen 0 1400x900x24 -nolisten tcp 3>display >x.log 2>&1 &
+for i in {1..100}; do test -s display && break; sleep .1; done
+test -s display
+export DISPLAY=:$(cat display)
+if [[ $MODE == kit ]]; then
+    echo '{"frame.welcomed":true}' >"$HERDR_APP_HOME/shared.json"
+    echo '{"interface":"classic"}' >"$HERDR_APP_HOME/settings.json"
+fi
+herdr-app >app.log 2>&1 &
+pid=$!
+for i in {1..150}; do
+    kill -0 "$pid"
+    herdr-app status >status.json 2>/dev/null && break
+    sleep .2
+done
+test -s status.json
+if [[ $MODE == kit ]]; then
+    herdr-kitd setup "$HOME/kit"
+    herdr-app do layout.switch --name kit
+fi
+sleep 3
+herdr-app status >status.json
+jq -e '.layout == "kit" and (.errors|length)==0' status.json
+python3 -I - <<'PY'
+import ctypes as c, os, subprocess, time
+x = c.CDLL("libX11.so.6")
+t = c.CDLL("libXtst.so.6")
+x.XOpenDisplay.restype = c.c_void_p
+display = c.c_void_p(x.XOpenDisplay(None))
+assert display
+root = x.XDefaultRootWindow(display)
+children = c.POINTER(c.c_ulong)()
+count = c.c_uint()
+parent, tree = c.c_ulong(), c.c_ulong()
+assert x.XQueryTree(display, root, c.byref(tree), c.byref(parent), c.byref(children), c.byref(count))
+windows = []
+for wid in children[:count.value]:
+    geom = [c.c_uint() for _ in range(7)]
+    if x.XGetGeometry(display, wid, *(c.byref(v) for v in geom)) and geom[3].value >= 500:
+        windows.append(wid)
+assert len(windows) == 1, windows
+x.XMoveResizeWindow(display, windows[0], 110, 60, 1180, 780)
+x.XSetInputFocus(display, windows[0], 2, 0)
+x.XSync(display, 0)
+
+def keys(*names):
+    for down, order in [(1, names), (0, reversed(names))]:
+        for name in order:
+            code = x.XKeysymToKeycode(display, x.XStringToKeysym(name.encode()))
+            assert code and t.XTestFakeKeyEvent(display, code, down, 0)
+            x.XSync(display, 0)
+    time.sleep(.06)
+
+def shot(label):
+    time.sleep(2)
+    subprocess.run(["import", "-window", "root", "-crop", "1180x780+110+60", "+repage",
+                    label + ".png"], check=True)
+
+def pointer(left, top, button=1, count=1):
+    assert t.XTestFakeMotionEvent(display, -1, 110 + left, 60 + top, 0)
+    x.XSync(display, 0)
+    time.sleep(.15)
+    for _ in range(count):
+        for down in (1, 0):
+            assert t.XTestFakeButtonEvent(display, button, down, 0)
+            x.XSync(display, 0)
+        time.sleep(.04)
+
+shot("start")
+for query in ("huge talk", "task 1"):
+    keys("Control_L", "Shift_L", "k")
+    time.sleep(.4)
+    for letter in query:
+        keys("space" if letter == " " else letter)
+    label = query.split()[0]
+    shot("search-" + label)
+    # Click the first result only. Never send Return or submit a draft.
+    y = 240 if os.environ["MODE"] == "kit" else 160
+    pointer(460, y)
+    shot("open-" + label)
+
+pointer(80, 238)
+shot("back-huge")
+pointer(700, 420, 4, 20)
+shot("scroll-huge")
+PY
+kill -0 "$pid"
+INNER
+done
