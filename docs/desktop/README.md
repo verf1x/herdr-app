@@ -14,8 +14,17 @@
 
 ```sh
 bash scripts/test-desktop-modes "$APP" "$HC_DIR" .evidence/modes
+bash scripts/test-desktop-network "$APP" "$HC_DIR"
 bash scripts/test-native-terminal --desktop
 ```
+
+Для проверки сети нужны `strace`, `bwrap`, Xvfb, xauth, jq и Python 3.
+Если `strace` установлен вне PATH, задайте абсолютный путь в `STRACE`.
+Скрипт оставляет включёнными проверки обновлений и фоновые запросы.
+В изолированной сети он отслеживает `connect`, `sendto` и `sendmsg`
+приложения и его дочерних процессов до ответа `status` и ещё 9 секунд.
+Тест требует локального соединения, журнала и сокета движка. Попытка
+обратиться по IPv4 или IPv6 за это время приводит к ошибке.
 
 На Linux выполните `just check-desktop` в отдельном тестовом окружении.
 Команда собирает тестовый процесс `stand-in` и проверяет окно, движок и
