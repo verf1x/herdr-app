@@ -301,7 +301,11 @@ impl Feed {
 }
 
 fn bubble_fill(look: Look) -> gpui::Hsla {
-    look.raised
+    if look.stillglass {
+        gpui::rgba(0xffffff19).into()
+    } else {
+        look.raised
+    }
 }
 
 /// Markdown may report the width it wrapped to before the window grew.

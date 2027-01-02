@@ -51,6 +51,8 @@ const LONG: usize = 20_000;
 const NARROW: f32 = 400.;
 /// And in this one the model is told without its effort.
 const TIGHT: f32 = 330.;
+/// Below this width the glass controls wrap into two rows.
+const STACK: f32 = 360.;
 /// Above this percentage of the context the bar turns red.
 const FULL: u128 = 85;
 
@@ -87,6 +89,8 @@ pub struct Composer {
     pub(crate) watches: Option<gpui::Task<()>>,
     /// How wide the field is on the screen.
     wide: Rc<Cell<f32>>,
+    over_controls: bool,
+    dim_controls: Option<gpui::Task<()>>,
     /// The field holds the draft of another page until it was filled anew.
     filling: bool,
     /// The words before the last change.
@@ -180,6 +184,10 @@ impl Composer {
                     }
                 }
                 InputEvent::Change => {}
+                InputEvent::Blur => {
+                    composer.dim_controls = None;
+                    cx.notify();
+                }
                 _ => cx.notify(),
             },
         )
@@ -307,6 +315,8 @@ impl Composer {
             job: None,
             watches: None,
             wide: Rc::new(Cell::new(f32::MAX)),
+            over_controls: false,
+            dim_controls: None,
             filling: false,
             was: String::new(),
             recall: Recall::default(),
@@ -383,6 +393,7 @@ impl Composer {
 
     /// The draft of the page that is on the screen now.
     pub(crate) fn fill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dim_controls = None;
         self.recall = Recall::default();
         let model = self.model.read(cx);
         let draft = model
@@ -491,6 +502,24 @@ impl Composer {
         }
         self.changed(cx);
         self.offer.look(&self.model, cx);
+        if self.offer.is_open() {
+            self.dim_controls = None;
+        } else if edits.is_some()
+            && !self.over_controls
+            && Look::of(cx).stillglass
+            && self.field.focus_handle(cx).is_focused(window)
+        {
+            // Replacing the task cancels the previous wakeup.
+            self.dim_controls = Some(cx.spawn(async move |composer, cx| {
+                let pause = std::time::Duration::from_millis(2800);
+                cx.background_executor().timer(pause).await;
+                let _ = composer.update(cx, |composer, cx| {
+                    composer.dim_controls = None;
+                    cx.notify();
+                });
+            }));
+            cx.notify();
+        }
     }
 
     fn take_hint(
@@ -822,6 +851,7 @@ impl Composer {
 
     /// Enter in the field, or a press on the round button. `now`: into the turn that goes on.
     pub fn enter(&mut self, now: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.dim_controls = None;
         if !self.delegation_ok(cx) {
             return;
         }
@@ -1218,9 +1248,9 @@ impl Composer {
                 .flex()
                 .flex_wrap()
                 .items_end()
-                .gap(px(6.))
-                .px(px(12.))
-                .pt(px(10.))
+                .gap(px(if look.stillglass { 8. } else { 6. }))
+                .px(px(if look.stillglass { 13. } else { 12. }))
+                .pt(px(if look.stillglass { 13. } else { 10. }))
                 .children(chips)
                 .into_any_element()
         })
@@ -1333,7 +1363,13 @@ impl Composer {
 
     // Layout follows KirillSachkov/herdr-kit@ee91d78220cf5ca15662f83687308ade901e33b2
     // (chat.js, composer.js and fresh.js, MIT, see licenses/herdr-kit-MIT.txt).
-    fn controls(&self, look: Look, cx: &mut Context<Self>) -> gpui::Div {
+    fn controls(
+        &self,
+        look: Look,
+        short: bool,
+        chat_spacing: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let model = self.model.read(cx);
         let settings = model.desk.in_force();
         let wide = self.wide.get();
@@ -1466,12 +1502,19 @@ impl Composer {
                 composer.model.update(cx, |model, _| model.ask_commands());
             }))
         });
-        div()
-            .flex()
-            .items_center()
-            .gap(px(3.))
-            .px(px(8.))
-            .pb(px(8.))
+        let group = || div().flex().items_center().gap(px(4.));
+        let left = if look.stillglass {
+            group()
+        } else {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(3.))
+                .px(px(8.))
+                .pb(px(8.))
+                .when(chat_spacing, |row| row.min_h(px(44.)).pb(px(4.)))
+        };
+        let left = left
             .child(
                 button("attach".into(), "plus", tr::ATTACH_FILES.get(), look)
                     .debug_selector(|| "attach".into())
@@ -1529,8 +1572,13 @@ impl Composer {
                 )
             })
             .children(self.goal_button(look, cx))
-            .children(self.later_button(look, cx))
-            .child(div().flex_1().min_w_0())
+            .children(self.later_button(look, cx));
+        let (left, right) = if look.stillglass {
+            (Some(left), group().min_w_0())
+        } else {
+            (None, left.child(div().flex_1().min_w_0()))
+        };
+        let right = right
             .children(used)
             .when(!install, |d| {
                 d.child(on_button(
@@ -1542,8 +1590,39 @@ impl Composer {
                 ))
             })
             .child(model_menu.flex_shrink(1.).min_w_0())
-            .children(self.at_once(look, cx))
-            .child(self.round(look, cx))
+            .children(self.at_once(look, cx));
+        let send = self.round(look, cx);
+        let Some(left) = left else {
+            return right.child(send).into_any_element();
+        };
+        let stacked = !short && wide < STACK;
+        let opacity = if self.dim_controls.is_some() { 0.43 } else { 1. };
+        div()
+            .id("compose-tools")
+            .flex()
+            .w_full()
+            .px(px(9.))
+            .pb(px(5.))
+            .gap(px(4.))
+            .when(stacked, |d| d.flex_col())
+            .when(!stacked, |d| d.h(px(44.)).items_center())
+            .on_hover(cx.listener(|composer, over: &bool, _, cx| {
+                composer.over_controls = *over;
+                if *over && composer.dim_controls.take().is_some() {
+                    cx.notify();
+                }
+            }))
+            .child(left.opacity(opacity))
+            .child(
+                group()
+                    .min_w_0()
+                    .justify_end()
+                    .when(stacked, |d| d.w_full().h(px(34.)))
+                    .when(!stacked, |d| d.flex_1())
+                    .child(right.opacity(opacity))
+                    .child(send),
+            )
+            .into_any_element()
     }
 
     fn access(&self, look: Look, cx: &App) -> gpui::Div {
@@ -1867,17 +1946,13 @@ fn field_style(look: Look, focused: bool) -> (f32, gpui::Hsla, gpui::Background)
     if look.stillglass {
         use gpui::{linear_color_stop, linear_gradient, rgb};
 
-        let ring = if focused {
-            rgb(0x2c2c31).into()
-        } else {
-            look.border
-        };
+        let ring = rgb(if focused { 0x55555d } else { 0x2c2c31 }).into();
         let fill = linear_gradient(
             180.,
-            linear_color_stop(look.raised, 0.),
-            linear_color_stop(rgb(0x161619), 1.),
+            linear_color_stop(rgb(0x1c1c20), 0.),
+            linear_color_stop(rgb(0x17171a), 1.),
         );
-        return (22., ring, fill);
+        return (20., ring, fill);
     }
     let ring = if !focused {
         look.border
@@ -1969,7 +2044,7 @@ impl Render for Composer {
         let measure = gpui::canvas(
             move |bounds, _, cx| {
                 let now = f32::from(bounds.size.width);
-                let kind = |w: f32| (w < TIGHT, w < NARROW);
+                let kind = |w: f32| (w < TIGHT, w < STACK, w < NARROW);
                 if kind(wide.replace(now)) != kind(now) {
                     cx.defer(move |cx| me.update(cx, |_, cx| cx.notify()));
                 }
@@ -1983,6 +2058,8 @@ impl Render for Composer {
         let chat_spacing = !short && !look.stillglass && self.model.read(cx).desk.open().is_some();
         let (above, below) = if short {
             (2., 2.)
+        } else if look.stillglass {
+            (13., 5.)
         } else if self.model.read(cx).desk.page == Page::New {
             (13., 9.)
         } else if chat_spacing {
@@ -1991,10 +2068,11 @@ impl Render for Composer {
         } else {
             (12., 8.)
         };
+        let line = if look.stillglass { 21. } else { 22. };
         let tall = if !short && self.model.read(cx).desk.page == Page::New {
-            44.
+            2. * line
         } else {
-            22.
+            line
         };
         let text = self.field.read(cx).value();
         self.style_draft(&text, look, cx);
@@ -2097,11 +2175,13 @@ impl Render for Composer {
                 .when(look.stillglass, |field| {
                     // The inner highlights sit inside the rim without adding layout height.
                     let edge = || div().absolute().left(px(radius)).right(px(radius)).h(px(1.));
+                    let top = if focused { 0xffffff36 } else { 0xffffff23 };
                     field
-                        .child(edge().top_0().bg(gpui::rgb(0x3a3a3e)))
-                        .child(edge().bottom_0().bg(gpui::rgb(0x28282b)))
+                        .shadow_md()
+                        .child(edge().top_0().bg(gpui::rgba(top)))
+                        .child(edge().bottom_0().bg(gpui::rgba(0xffffff12)))
                 })
-                .shadow_sm()
+                .when(!look.stillglass, |field| field.shadow_sm())
                 .cursor_text()
                 .on_mouse_down(
                     MouseButton::Left,
@@ -2115,21 +2195,18 @@ impl Render for Composer {
                 .children(self.files(look, cx))
                 .child(
                     div()
-                        .px(px(14.))
+                        .px(px(if look.stillglass { 16. } else { 14. }))
                         .pt(px(above))
                         .pb(px(below))
                         .min_h(px(tall + above + below))
                         .text_size(px(TEXT))
-                        .line_height(px(22.))
+                        .line_height(px(line))
                         // The field lets it go on when it is a wish to send, and it
                         // would come back as a new line.
                         .on_action(|_: &Enter, _, _| {})
                         .child(self.with_chips(look, cx)),
                 )
-                .child(
-                    self.controls(look, cx)
-                        .when(chat_spacing, |row| row.min_h(px(44.)).pb(px(4.))),
-                );
+                .child(self.controls(look, short, chat_spacing, cx));
         div()
             .w_full()
             .text_color(look.text)
@@ -2137,6 +2214,7 @@ impl Render for Composer {
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .capture_action(
                 cx.listener(|composer, _: &gpui_base::input::Escape, window, cx| {
+                    composer.dim_controls = None;
                     if composer.close_later(window, cx) || composer.close_goals(window, cx) {
                         cx.stop_propagation();
                     }
