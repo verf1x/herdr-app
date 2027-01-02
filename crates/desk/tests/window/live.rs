@@ -1174,3 +1174,44 @@ fn preview_switch_keeps_html_as_text_until_enabled(cx: &mut TestAppContext) {
     toggle(&mut pages);
     assert_eq!(pages.count(), 2);
 }
+
+#[gpui::test]
+fn the_reload_key_follows_the_html_setting_across_native_and_editor_focus(cx: &mut TestAppContext) {
+    let mut pages = Pages::open(cx);
+    pages.keys("cmd-l");
+    pages.write("keep this draft");
+    pages.shop();
+    let toggle = |pages: &mut Pages| {
+        pages.keys("cmd-,");
+        assert_eq!(over(pages), Some("app-settings"));
+        pages.press("search-settings");
+        pages.write("html");
+        pages.press("settings-web-preview");
+        pages.keys("escape");
+    };
+
+    pages.take_keyboard();
+    pages.keys("cmd-r");
+    assert_eq!(pages.calls(), ["reload"]);
+    toggle(&mut pages);
+    assert!(pages.sees("paper-body") && !pages.sees("live-page"));
+    assert!(pages.calls().iter().any(|call| call == "closed"));
+    pages.press("paper-body");
+    pages.keys("cmd-r");
+    assert_eq!(pages.count(), 1);
+    assert!(pages.calls().is_empty());
+    assert!(!pages.sees("paper-reload"));
+
+    toggle(&mut pages);
+    assert_eq!(pages.count(), 2);
+    pages.tell(Event::Shown);
+    // A delayed navigation from the closed page cannot take over its replacement.
+    let old = feed::places::file_url(&format!("{}/notes.md", pages.root), "");
+    pages.tell_from(0, Event::Link(old));
+    assert!(pages.sees("live-page"));
+    pages.take_keyboard();
+    pages.keys("cmd-r");
+    assert_eq!(pages.calls(), ["reload"]);
+    assert_eq!(pages.count(), 2);
+    assert_eq!(pages.field(), "keep this draft");
+}
