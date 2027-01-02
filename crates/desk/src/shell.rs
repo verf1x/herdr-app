@@ -760,6 +760,10 @@ impl Shell {
             .map(|r| name(of(r)).to_owned());
         let show_project = (model.remote_machine().is_none() && !model.panel_project().is_empty())
             || self.guest_visible("@project-mods", cx);
+        // Keep the active tab reachable so it can still be closed after navigation.
+        let visible_guests = self.tabs.guests.iter().enumerate()
+            .filter(|(_, g)| g.id != "@project-mods" || show_project);
+        let guest_count = visible_guests.clone().count();
         let tabs = bar()
             .when(look.stillglass, |bar| bar.relative().top(px(side::GLASS_TOP)))
             .flex_1()
@@ -854,10 +858,7 @@ impl Shell {
             }))
             .child(self.tab(Tab::Files, window, look, cx))
             .child(self.tab(Tab::Changes, window, look, cx))
-            .children(self.tabs.guests.iter().enumerate().filter(|(_, g)| {
-                // Keep the active tab reachable so it can still be closed after navigation.
-                g.id != "@project-mods" || show_project
-            }).map(|(index, g)| {
+            .children(visible_guests.map(|(index, g)| {
                 let id = g.id.clone();
                 let selector = format!("guest-{id}");
                 let model = self.model.read(cx);
@@ -872,7 +873,7 @@ impl Shell {
                     } else {
                         0.
                     };
-                    width >= controls + NAMED + 70. * self.tabs.guests.len() as f32
+                    width >= controls + NAMED + 70. * guest_count as f32
                 };
                 let mark = match &g.icon {
                     Some(icon) => gpui::svg()
