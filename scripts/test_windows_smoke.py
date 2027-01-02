@@ -178,6 +178,103 @@ class Guards(unittest.TestCase):
                     self.assertTrue(Path(env[key]).is_relative_to(root))
 
 
+class LaunchPaths(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.manifest = {
+            "format": 2, "repo": "verf1x/herdr-app", "tag": "v1.2.3",
+            "target": "herdr-desktop-windows-x64.zip", "wire": 58,
+        }
+
+    def package(self):
+        for name in (
+            "bin/window.exe", "bin/herdr-desktop.exe", "bin/herdr-native-engine.exe",
+            "THIRD-PARTY-NOTICES", "core/herdr-core.exe", "core/LICENSE",
+            "core/THIRD-PARTY-NOTICES", "core/conpty/conpty.dll",
+            "core/conpty/x64/OpenConsole.exe",
+        ):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"fixture")
+        (self.root / "build.json").write_text(json.dumps(self.manifest), encoding="utf8")
+        return self.root / "bin/window.exe"
+
+    def test_selects_the_window_and_core_from_the_candidate_zip_layout(self):
+        app = self.package()
+        for mode in ("classic", "kit-local"):
+            self.assertEqual(smoke.launch_paths(app, None, mode), (app, self.root / "core"))
+        self.assertEqual(
+            smoke.launch_paths(app, self.root / "core", "kit"), (app, self.root / "core")
+        )
+        with self.assertRaisesRegex(RuntimeError, "bundled core"):
+            smoke.launch_paths(app, self.root / "bin", "kit")
+
+    def test_window_exe_is_accepted_only_under_bin(self):
+        self.package()
+        app = self.root / "window.exe"
+        app.write_bytes(b"fixture")
+        with self.assertRaisesRegex(RuntimeError, "bin/window.exe"):
+            smoke.launch_paths(app, None, "kit")
+
+    def test_required_zip_files_are_ordinary_and_nonempty(self):
+        app = self.package()
+        for name in ("bin/window.exe", "bin/herdr-native-engine.exe", "bin/herdr-desktop.exe",
+                     "build.json", "core/herdr-core.exe",
+                     "core/conpty/conpty.dll", "core/conpty/x64/OpenConsole.exe",
+                     "THIRD-PARTY-NOTICES", "core/LICENSE", "core/THIRD-PARTY-NOTICES"):
+            with self.subTest(name=name):
+                path = self.root / name
+                path.unlink()
+                with self.assertRaisesRegex(RuntimeError, "Required package file"):
+                    smoke.launch_paths(app, None, "classic")
+                path.touch()
+                with self.assertRaisesRegex(RuntimeError, "Required package file"):
+                    smoke.launch_paths(app, None, "classic")
+                path.write_bytes(b"fixture")
+                if name == "build.json":
+                    path.write_text(json.dumps(self.manifest), encoding="utf8")
+        manifest = self.root / "build.json"
+        with reparse_point(manifest), self.assertRaisesRegex(RuntimeError, "Required package file"):
+            smoke.launch_paths(app, None, "kit")
+        with reparse_point(self.root / "core/conpty"), self.assertRaisesRegex(RuntimeError, "profile link"):
+            smoke.launch_paths(app, None, "kit")
+
+    def test_manifest_belongs_to_a_windows_format_two_candidate(self):
+        app = self.package()
+        manifest = self.root / "build.json"
+        for key, value in (
+            ("format", 1), ("format", 2.0), ("repo", "other/herdr-app"),
+            ("target", "herdr-desktop-linux-x64.zip"), ("wire", 0), ("wire", True),
+            ("tag", "v1.2.3-rc.1"), ("tag", "../v1.2.3"),
+        ):
+            with self.subTest(key=key, value=value):
+                manifest.write_text(json.dumps(dict(self.manifest, **{key: value})), encoding="utf8")
+                with self.assertRaisesRegex(RuntimeError, "build.json"):
+                    smoke.launch_paths(app, None, "classic")
+        manifest.write_bytes(b" " * 4096 + json.dumps(self.manifest).encode())
+        with self.assertRaisesRegex(RuntimeError, "build.json"):
+            smoke.launch_paths(app, None, "kit")
+        manifest.write_text('{"format": 1, ' + json.dumps(self.manifest)[1:], encoding="utf8")
+        with self.assertRaisesRegex(RuntimeError, "build.json"):
+            smoke.launch_paths(app, None, "kit")
+
+    def test_direct_herdr_app_still_uses_an_explicit_core(self):
+        app = self.root / "herdr-app.exe"
+        core = self.root / "core"
+        app.write_bytes(b"fixture")
+        core.mkdir()
+        (core / "herdr-core.exe").write_bytes(b"fixture")
+        self.assertEqual(smoke.launch_paths(app, core, "classic"), (app, core))
+        with self.assertRaisesRegex(RuntimeError, "--core"):
+            smoke.launch_paths(app, None, "classic")
+        with self.assertRaisesRegex(RuntimeError, "native engine"):
+            smoke.launch_paths(app, core, "kit")
+        app.with_name("herdr-native-engine.exe").write_bytes(b"fixture")
+        self.assertEqual(smoke.launch_paths(app, core, "kit"), (app, core))
+
+
 class NeighborTests(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()

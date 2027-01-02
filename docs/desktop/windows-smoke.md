@@ -4,9 +4,18 @@
 
 ## Подготовка
 
-Понадобятся интерактивный сеанс Windows, 64-разрядный Python 3.10 или новее и доверенная сборка `herdr-app.exe` с функцией `native`. Для Kit рядом нужен `herdr-native-engine.exe`. В `--core` передайте каталог распакованного `herdr-core.exe` с компонентами ConPTY. Временный каталог Python должен находиться на системном диске, а его путь должен быть достаточно коротким для сокетов Windows.
+Понадобятся интерактивный сеанс Windows и 64-разрядный Python 3.10 или новее. Временный каталог Python должен находиться на системном диске, а его путь должен быть достаточно коротким для сокетов Windows.
 
-В PowerShell из корня репозитория укажите пути к своей сборке. Пример использует каталог сборки Cargo и распакованный пакет Desktop.
+Для проверки DESK-19 из доверенного тестового ZIP формата 2 распакуйте весь архив в отдельный каталог. Передайте путь к `bin/window.exe`. Скрипт проверит `build.json`, соседние программы, файлы лицензий и компоненты ConPTY, затем использует `core` из того же пакета. Проверка структуры и манифеста рассчитана на уже доверенный архив.
+
+```powershell
+$python = uv python find --offline
+$window = Resolve-Path .\.evidence\unpacked\bin\window.exe
+& $python -B scripts/windows_smoke.py $window kit
+& $python -B scripts/windows_smoke.py $window classic
+```
+
+Для прямого запуска укажите доверенную сборку `herdr-app.exe` с функцией `native` и передайте в `--core` каталог распакованного `herdr-core.exe` с компонентами ConPTY. Для Kit рядом с `herdr-app.exe` нужен `herdr-native-engine.exe`.
 
 ```powershell
 $python = uv python find --offline

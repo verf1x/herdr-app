@@ -6,6 +6,7 @@ from contextlib import ExitStack, contextmanager
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import struct
 import subprocess
@@ -15,6 +16,12 @@ import uuid
 
 
 AF_UNIX_TAG = 0x80000023
+PACKAGE_FILES = (
+    "build.json", "THIRD-PARTY-NOTICES", "bin/window.exe", "bin/herdr-desktop.exe",
+    "bin/herdr-native-engine.exe", "core/herdr-core.exe", "core/LICENSE",
+    "core/THIRD-PARTY-NOTICES", "core/conpty/conpty.dll",
+    "core/conpty/x64/OpenConsole.exe",
+)
 
 
 class Startup(c.Structure):
@@ -66,6 +73,68 @@ def write_artifact(path, data):
     plain_directory(path.parent)
     with path.open("xb") as file:
         file.write(data)
+
+
+def package_manifest(path):
+    def fields(pairs):
+        record = dict(pairs)
+        if len(record) != len(pairs):
+            raise ValueError("duplicate field")
+        return record
+
+    with path.open("rb") as file:
+        raw = file.read(4097)
+    require(len(raw) <= 4096, "Package build.json is too large")
+    try:
+        data = json.loads(raw.decode("utf8"), object_pairs_hook=fields)
+    except ValueError as error:
+        raise RuntimeError("Invalid package build.json") from error
+    require(isinstance(data, dict), "Invalid package build.json")
+    tag = data.get("tag")
+    release = isinstance(tag, str) and len(tag) <= 100 and re.fullmatch(
+        r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", tag
+    )
+    wire = data.get("wire")
+    require(
+        type(data.get("format")) is int and data["format"] == 2
+        and data.get("repo") == "verf1x/herdr-app"
+        and data.get("target") in ("herdr-desktop-windows-x64.zip", "herdr-desktop-windows-arm64.zip")
+        and release and all(int(part) < 1 << 64 for part in release.groups())
+        and type(wire) is int and 0 < wire < 1 << 32,
+        "Expected a Windows format-2 release candidate in build.json",
+    )
+
+
+def launch_paths(app, core, mode):
+    if app.name.lower() == "herdr-app.exe":
+        app = app.resolve(strict=True)
+        require(app.name.lower() == "herdr-app.exe" and app.is_file(), "Expected herdr-app.exe")
+        require(core is not None, "Direct herdr-app.exe launch requires --core")
+        core = core.resolve(strict=True)
+        require((core / "herdr-core.exe").is_file(), "Missing herdr-core.exe")
+        if mode.startswith("kit"):
+            require(app.with_name("herdr-native-engine.exe").is_file(), "Missing native engine")
+        return app, core
+
+    # Keep these paths lexical until the directory and file checks have
+    # rejected junctions and links in the unpacked candidate.
+    app = app.absolute()
+    require(app.name == "window.exe" and app.parent.name == "bin",
+            "Expected herdr-app.exe or bin/window.exe from an unpacked format-2 candidate")
+    root = app.parent.parent
+    bundled = root / "core"
+    require(core is None or core.absolute() == bundled, "Use only the candidate's bundled core")
+    for name in PACKAGE_FILES:
+        path = root / name
+        plain_directory(path.parent)
+        try:
+            info = path.lstat()
+        except FileNotFoundError as error:
+            raise RuntimeError(f"Required package file is missing: {name}") from error
+        require(not is_link(info) and stat.S_ISREG(info.st_mode) and info.st_size > 0,
+                f"Required package file must be ordinary and nonempty: {name}")
+    package_manifest(root / "build.json")
+    return app, bundled
 
 
 def environment(root, local, core, mode, system):
@@ -391,16 +460,12 @@ def temporary_profile(**options):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("app", type=Path)
+    parser.add_argument("app", type=Path, help="herdr-app.exe or bin/window.exe of an unpacked candidate")
     parser.add_argument("mode", choices=["kit", "classic", "kit-local", "classic-local"])
-    parser.add_argument("--core", type=Path, required=True, help="directory with herdr-core.exe")
+    parser.add_argument("--core", type=Path, help="directory with herdr-core.exe (required for herdr-app.exe)")
     args = parser.parse_args()
     require(os.name == "nt" and c.sizeof(c.c_void_p) == 8, "Requires 64-bit Windows Python")
-    app, core = args.app.resolve(strict=True), args.core.resolve(strict=True)
-    require(app.name.lower() == "herdr-app.exe" and app.is_file(), "Expected herdr-app.exe")
-    require((core / "herdr-core.exe").is_file(), "Missing herdr-core.exe")
-    if args.mode.startswith("kit"):
-        require(app.with_name("herdr-native-engine.exe").is_file(), "Missing native engine")
+    app, core = launch_paths(args.app, args.core, args.mode)
     evidence = Path(__file__).resolve().parents[1] / ".evidence"
     output = evidence_output(evidence)
     print("Evidence:", output, flush=True)
