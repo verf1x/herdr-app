@@ -86,7 +86,7 @@ fi
 sleep 3
 herdr-app status >status.json
 jq -e '.layout == "kit" and (.errors|length)==0' status.json
-python3 -I - <<'PY'
+cat > drive.py <<'PY'
 import ctypes as c, json, os, statistics, subprocess, time
 x = c.CDLL("libX11.so.6")
 t = c.CDLL("libXtst.so.6")
@@ -153,6 +153,12 @@ def pixels(y=492, height=56):
 def ms(ns):
     return round(ns / 1e6, 3)
 
+from pathlib import Path
+if os.getenv("REOPEN"):
+    shot("reopened")
+    assert pixels() == Path("task.rgb").read_bytes(), "Expected the short chat after reopening"
+    raise SystemExit
+
 templates = {}
 
 shot("start")
@@ -178,6 +184,7 @@ def switch(label):
     target = templates[label]
     assert pixels() != target, "Already showing target"
     start = previous = click()
+    switch.clicked = start
     gaps = []
     while True:
         observed = pixels()
@@ -251,7 +258,65 @@ result = dict(mode=os.environ["MODE"], switches=switches,
 with open("history.json", "w") as stream:
     json.dump(result, stream, indent=2)
 print(json.dumps(result), flush=True)
+if os.environ["MODE"] == "app":
+    # Test the real quit hook while the 400 ms autosave is pending.
+    import select
+    path = Path("state/window.json")
+    before = json.loads(path.read_bytes())
+    assert before["folder"] == "/trial/work/project-1"
+
+    class ClientMessage(c.Structure):
+        _fields_ = [("type", c.c_int), ("serial", c.c_ulong), ("send", c.c_int),
+                    ("display", c.c_void_p), ("window", c.c_ulong), ("message", c.c_ulong),
+                    ("format", c.c_int), ("data", c.c_long * 5)]
+
+    class Event(c.Union):
+        _fields_ = [("client", ClientMessage), ("pad", c.c_long * 24)]
+
+    event = Event()
+    event.client = ClientMessage(33, 0, 1, display, windows[0],
+                                 x.XInternAtom(display, b"WM_PROTOCOLS", 0), 32)
+    event.client.data[0] = x.XInternAtom(display, b"WM_DELETE_WINDOW", 0)
+    # The long answer was scrolled. Switch to the short one and confirm
+    # its pixels changed before requesting a normal window close.
+    tabs = before["thread_tabs"]
+    assert set(tabs) == {"/trial/work/project-1", "/trial/work/project-2"}
+    for ids in tabs.values():
+        assert len(ids) == 1 and isinstance(ids[0], str) and ids[0]
+    target = tabs["/trial/work/project-2"][0]
+    assert before["open"] == tabs[before["folder"]][0] != target
+    Path("task.rgb").write_bytes(templates["task"])
+    poll = select.poll()
+    poll.register(os.pidfd_open(int(os.environ["WINDOW_PID"])), select.POLLIN)
+    switch("task")
+    assert json.loads(path.read_bytes())["open"] == before["open"], "Already saved"
+    assert x.XSendEvent(display, windows[0], 0, 0, c.byref(event))
+    x.XSync(display, 0)
+    assert poll.poll(3000), "Window process did not exit"
+    elapsed = ms(clock() - switch.clicked)
+    print("Click to exit (ms)", elapsed, flush=True)
+    assert elapsed < 400, "Did not exit within the autosave delay"
+    saved = json.loads(path.read_bytes())
+    assert saved["open"] == target and saved["thread_tabs"] == tabs
+    assert saved["folder"] == "/trial/work/project-2"
 PY
+WINDOW_PID="$pid" python3 -I drive.py
+if [[ $MODE == app ]]; then
+    wait "$pid"
+    cp state/window.json closed.json
+    herdr-app >reopen.log 2>&1 &
+    pid=$!
+    for i in {1..100}; do
+        kill -0 "$pid"
+        herdr-app status >reopened.json 2>/dev/null && break
+        sleep .2
+    done
+    jq -e '.chat and .cwd=="/trial/work/project-2"' reopened.json
+    sleep 2
+    REOPEN=1 python3 -I drive.py
+    jq -e --slurpfile prev closed.json '.open==$prev[0].open and
+        .thread_tabs==$prev[0].thread_tabs' state/window.json
+fi
 kill -0 "$pid"
 INNER
 done
