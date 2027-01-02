@@ -3,6 +3,47 @@ use super::*;
 mod resets;
 
 #[gpui::test]
+fn compact_stillglass_limits_show_placeholders_without_requesting_plans(cx: &mut TestAppContext) {
+    let mut scene = Scene::starting(cx, None);
+    scene.hear(vec![Word::Here]);
+    for id in ["claude", "codex"] {
+        let mut missing = agent(id);
+        missing.installed = false;
+        scene.hear(vec![Word::News(News::Agent(missing))]);
+    }
+    scene.frame(240);
+    assert!(scene.sees("limits-caption: Limits"));
+    assert!(!scene.sees("placeholder-claude: –"));
+    scene.asked();
+    scene.cx.update(|window, cx| {
+        Look {
+            stillglass: true,
+            ..Look::dark()
+        }
+        .install(cx);
+        window.refresh();
+    });
+    scene.frame(240);
+    assert!(scene.sees("placeholder-claude: –"));
+    assert!(scene.sees("placeholder-codex: –"));
+    assert!(!scene.sees("limits-caption: Limits"));
+    assert!(!scene.sees("limits-caption: Left"));
+    let button = scene.cx.debug_bounds("limits-line").unwrap();
+    assert_eq!(button.size.height, gpui::px(26.));
+    assert!(!scene.asked().iter().any(|r| matches!(r, Request::Plans)));
+    scene.adapter(true);
+    assert_eq!(scene.control("Limits")["aria"]["role"], "Button");
+    scene.press("limits-line");
+    assert!(scene.sees("limits"));
+    scene.keys("escape");
+    scene.hear(vec![Word::News(News::Agent(agent("claude")))]);
+    scene.frame(240);
+    assert!(!scene.sees("placeholder-claude: –"));
+    assert!(!scene.sees("placeholder-codex: –"));
+    assert!(scene.sees("limits-line"));
+}
+
+#[gpui::test]
 fn the_empty_sidebar_still_opens_limits_without_a_dangling_caption(cx: &mut TestAppContext) {
     let mut scene = Scene::starting(cx, None);
     scene.hear(vec![Word::Here]);
