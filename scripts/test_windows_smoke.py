@@ -23,6 +23,33 @@ def reparse_point(path, tag=0xA0000003):
     return patch.object(Path, "lstat", lstat)
 
 
+class CoreVersion(unittest.TestCase):
+    def test_reads_version_only_from_a_successful_private_probe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            core = root / "core/herdr-core.exe"
+            env = {"HERDR_CORE_DIRS": str(core.parent)}
+            stdout = root / "core-version.txt"
+            for value, expected in (("hc 0.1.23\r\n", "0.1.23"), ("hc 0.2.0-rc.2\n", "0.2.0-rc.2")):
+                with patch.object(smoke, "launch", return_value=("core", 42)) as launch:
+                    with patch.object(smoke, "successful") as successful:
+                        stdout.write_bytes(value.encode())
+                        self.assertEqual(smoke.probe_core("kernel", "job", root, env, "stack"), expected)
+                        launch.assert_called_once_with(
+                            "kernel", "job", core, root, env, "stack",
+                            args=("--version",), stdout=stdout,
+                        )
+                        successful.assert_called_once_with("kernel", "core", 10000)
+            with patch.object(smoke, "launch", return_value=("core", 42)):
+                with patch.object(smoke, "successful", side_effect=RuntimeError("exit 1")):
+                    with self.assertRaisesRegex(RuntimeError, "exit 1"):
+                        smoke.probe_core("kernel", "job", root, env, "stack")
+                with patch.object(smoke, "successful"):
+                    stdout.write_text("unrelated executable 0.1.23", encoding="utf8")
+                    with self.assertRaisesRegex(RuntimeError, "Core version"):
+                        smoke.probe_core("kernel", "job", root, env, "stack")
+
+
 class Measurements(unittest.TestCase):
     def test_only_the_private_job_supplies_current_memory_not_peak(self):
         def query(job, kind, buffer, length, returned):
@@ -37,16 +64,26 @@ class Measurements(unittest.TestCase):
         kernel.QueryInformationJobObject.return_value = False
         self.assertIsNone(smoke.job_memory(kernel, "private"))
 
-    def test_memory_precedes_status_and_elapsed_time_includes_the_fixed_wait(self):
+    def test_package_probes_core_before_gui_and_keeps_startup_measurements(self):
+        self.check_measurements("window.exe", packaged=True)
+
+    def test_direct_build_keeps_startup_measurements_without_running_the_package_probe(self):
+        self.check_measurements("herdr-app.exe", packaged=False)
+
+    def check_measurements(self, binary, packaged):
         events = []
         kernel, user = Mock(), Mock()
         kernel.WaitForSingleObject.return_value = 258
         user.IsHungAppWindow.return_value = False
 
-        def launch(kernel, job, app, root, env, stack, status=False):
-            events.append("status" if status else "app")
-            if status:
-                (root / "status.json").write_text(json.dumps({"layout": "main"}))
+        def launch(kernel, job, app, root, env, stack, *, args=(), stdout=None):
+            events.append(args[0] if args else "app")
+            self.assertEqual((job, stack), ("job", "stack"))
+            if args == ("status",):
+                stdout.write_text(json.dumps({"layout": "main"}))
+            if args == ("--version",):
+                self.assertEqual(app, root / "core/herdr-core.exe")
+                stdout.write_text("hc 0.1.23\n")
             return "process", 42
 
         def memory(kernel, job):
@@ -55,7 +92,8 @@ class Measurements(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            env = dict(HERDR_APP_HOME=tmp, HERDR_NATIVE_HOME=tmp, HC_SESSION="test")
+            env = dict(HERDR_APP_HOME=tmp, HERDR_NATIVE_HOME=tmp, HC_SESSION="test",
+                       HERDR_CORE_DIRS=str(root / "core"))
             private = nullcontext(("desktop", "job", "stack"))
             with (
                 patch.object(smoke.c, "WinDLL", create=True, side_effect=[user, kernel]),
@@ -71,8 +109,8 @@ class Measurements(unittest.TestCase):
                     100_000_000, 350_000_000, 4_425_000_000, 4_500_000_000
                 ]),
             ):
-                smoke.smoke("app", root, env, "classic", root)
-            self.assertEqual(events, ["app", 4, "memory", "status"])
+                smoke.smoke(root / binary, root, env, "classic", root)
+            self.assertEqual(events, (["--version"] if packaged else []) + ["app", 4, "memory", "status"])
             metrics = json.loads((root / "metrics.json").read_text())
             self.assertEqual(metrics["mode"], "classic")
             self.assertEqual(metrics["visible_ms"], 250)
@@ -80,6 +118,10 @@ class Measurements(unittest.TestCase):
             self.assertEqual(metrics["status_command_ms"], 75)
             self.assertEqual(metrics["test_wait_ms"], 4000)
             self.assertEqual(metrics["pre_status_job_memory_bytes"], 987654)
+            if packaged:
+                self.assertEqual(metrics["core_version"], "0.1.23")
+            else:
+                self.assertNotIn("core_version", metrics)
 
 
 class Guards(unittest.TestCase):

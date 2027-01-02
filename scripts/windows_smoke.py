@@ -230,7 +230,7 @@ def resume_owned(kernel, job, process, thread):
         raise
 
 
-def launch(kernel, job, app, root, env, stack, status=False):
+def launch(kernel, job, app, root, env, stack, *, args=(), stdout=None):
     import msvcrt
     si = Startup()
     si.cb = c.sizeof(si)
@@ -240,22 +240,20 @@ def launch(kernel, job, app, root, env, stack, status=False):
     block = c.create_unicode_buffer("\0".join(
         f"{key}={env[key]}" for key in sorted(env, key=str.upper)
     ) + "\0")
-    args = [str(app)]
     flags = 0x404  # CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT
     pi = Info()
     with ExitStack() as streams:
-        if status:
-            args.append("status")
+        if stdout is not None:
             flags |= 0x08000000  # CREATE_NO_WINDOW
             si.flags = 0x100  # STARTF_USESTDHANDLES
             for index, (file, mode) in enumerate([
-                (os.devnull, "rb"), (root / "status.json", "wb"), (root / "status.err", "wb")
+                (os.devnull, "rb"), (stdout, "xb"), (stdout.with_suffix(".err"), "xb")
             ]):
                 stream = streams.enter_context(open(file, mode))
                 os.set_inheritable(stream.fileno(), True)
                 si.handles[index] = msvcrt.get_osfhandle(stream.fileno())
-        cmd = c.create_unicode_buffer(subprocess.list2cmdline(args))
-        checked(kernel.CreateProcessW(str(app), cmd, None, None, status, flags,
+        cmd = c.create_unicode_buffer(subprocess.list2cmdline([str(app), *args]))
+        checked(kernel.CreateProcessW(str(app), cmd, None, None, stdout is not None, flags,
                                      block, str(root), c.byref(si), c.byref(pi)))
         proc, thread = w.HANDLE(pi.proc), w.HANDLE(pi.thread)
         stack.callback(kernel.CloseHandle, proc)
@@ -344,6 +342,17 @@ def successful(kernel, proc, timeout):
     require(code.value == 0, f"Test process exited with {code.value}")
 
 
+def probe_core(kernel, job, root, env, stack):
+    core = Path(env["HERDR_CORE_DIRS"]) / "herdr-core.exe"
+    stdout = root / "core-version.txt"
+    proc, _ = launch(kernel, job, core, root, env, stack, args=("--version",), stdout=stdout)
+    successful(kernel, proc, 10000)
+    output = stdout.read_text(encoding="utf8").strip()
+    version = re.fullmatch(r"hc ([0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?)", output)
+    require(version, "Unexpected bundled Core version output")
+    return version.group(1)
+
+
 def wait_for_engine(native, local, owned):
     deadline = time.monotonic() + 20
     while True:
@@ -385,7 +394,10 @@ def smoke(app, root, env, mode, output):
         (profile / "settings.json").write_text('{"interface":"classic"}', encoding="utf8")
     keys = b'{"global":{"ctrl-shift-j":"space.new"}}'
     (profile / "keys.json").write_bytes(keys)
+    core_version = None
     with isolated_job(kernel, user, env["HC_SESSION"]) as (desktop, job, stack):
+        if app.name == "window.exe":
+            core_version = probe_core(kernel, job, root, env, stack)
         start = time.monotonic_ns()
         proc, pid = launch(kernel, job, app, root, env, stack)
         for _ in range(80):
@@ -409,10 +421,11 @@ def smoke(app, root, env, mode, output):
         require((profile / "keys.json").read_bytes() == keys, "Edited keys were replaced")
         memory = job_memory(kernel, job)
         before_status = time.monotonic_ns()
-        status, _ = launch(kernel, job, app, root, env, stack, status=True)
+        status_file = root / "status.json"
+        status, _ = launch(kernel, job, app, root, env, stack, args=("status",), stdout=status_file)
         successful(kernel, status, 10000)
         completed = time.monotonic_ns()
-        state = json.loads((root / "status.json").read_bytes())
+        state = json.loads(status_file.read_bytes())
         require(state["layout"] == ("main" if classic else "kit"), "Wrong layout")
         require(not state.get("errors"), "Window reported errors")
         if not classic:
@@ -430,6 +443,8 @@ def smoke(app, root, env, mode, output):
         "test_wait_ms": test_wait * 1000,
         "pre_status_job_memory_bytes": memory,
     }
+    if core_version is not None:
+        metrics["core_version"] = core_version
     encoded = json.dumps(metrics)
     write_artifact(output / "metrics.json", (encoded + "\n").encode("utf8"))
     print(encoded)
