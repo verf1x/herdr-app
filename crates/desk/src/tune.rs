@@ -18,26 +18,6 @@ const WIDTH: f32 = 336.;
 /// Percents, for one press.
 const STEP: u32 = 5;
 
-const CLASSIC_INTERFACE: tr::Text = tr::Text {
-    en: "Use the classic interface after restart",
-    ru: "Классический интерфейс после перезапуска",
-};
-
-const PANEL_FILES: tr::Text = tr::Text {
-    en: "Open panel file requests in Herdr",
-    ru: "Открывать файлы по запросу панелей в Herdr",
-};
-
-const WEB_PREVIEW: tr::Text = tr::Text {
-    en: "Preview local HTML pages in the app",
-    ru: "Предпросмотр локальных HTML-страниц в приложении",
-};
-
-const TERMINAL_RESUME: tr::Text = tr::Text {
-    en: "Continue chats in a terminal",
-    ru: "Продолжать чаты в терминале",
-};
-
 pub(crate) fn open_settings(model: &Entity<Model>, window: &mut Window, cx: &mut gpui::App) {
     crate::over::open(
         model,
@@ -460,9 +440,15 @@ impl Tune {
             )
             .when_some(
                 self.model.read(cx).classic_interface.filter(|_| {
-                    filter.matches(&[CLASSIC_INTERFACE], &["Kit", "Classic"])
+                    filter.matches(&[tr::CLASSIC_INTERFACE_AFTER_RESTART], &["Kit", "Classic"])
                 }),
-                |d, on| d.child(check(("settings-interface", CLASSIC_INTERFACE.get(), on))),
+                |d, on| {
+                    d.child(check((
+                        "settings-interface",
+                        tr::CLASSIC_INTERFACE_AFTER_RESTART.get(),
+                        on,
+                    )))
+                },
             )
             .when(filter.matches(&[tr::SEND_KEY], &["Enter"]), |d| {
                 d.child(send_key)
@@ -560,24 +546,24 @@ impl Tune {
                     )))
                 },
             )
-            .when(filter.has(&[PANEL_FILES]), |d| {
+            .when(filter.has(&[tr::OPEN_PANEL_FILE_REQUESTS]), |d| {
                 d.child(check((
                     "settings-panel-files",
-                    PANEL_FILES.get(),
+                    tr::OPEN_PANEL_FILE_REQUESTS.get(),
                     !self.model.read(cx).desk.kept.ignore_panel_files,
                 )))
             })
-            .when(filter.has(&[WEB_PREVIEW]), |d| {
+            .when(filter.has(&[tr::PREVIEW_LOCAL_HTML_PAGES]), |d| {
                 d.child(check((
                     "settings-web-preview",
-                    WEB_PREVIEW.get(),
+                    tr::PREVIEW_LOCAL_HTML_PAGES.get(),
                     !self.model.read(cx).desk.kept.disable_web_preview,
                 )))
             })
-            .when(filter.has(&[TERMINAL_RESUME]), |d| {
+            .when(filter.has(&[tr::CONTINUE_CHATS_IN_TERMINAL]), |d| {
                 d.child(check((
                     "settings-terminal-resume",
-                    TERMINAL_RESUME.get(),
+                    tr::CONTINUE_CHATS_IN_TERMINAL.get(),
                     !self.model.read(cx).desk.kept.disable_terminal_resume,
                 )))
             })

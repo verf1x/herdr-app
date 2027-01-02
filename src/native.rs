@@ -359,12 +359,13 @@ impl desk::Host for Panels {
     fn mount(&self, shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         control::listen(window, cx);
         if !self.core_available {
-            let (title, body) = if feed::lang::is_russian() {
-                ("Терминалы недоступны", "Проверьте путь к hc в settings.json или откройте herdr-app --classic для настройки herdr-core.")
-            } else {
-                ("Terminals unavailable", "Check the hc path in settings.json or open herdr-app --classic to set up herdr-core.")
-            };
-            shell.model.update(cx, |m, cx| m.warn(title, body.into(), cx));
+            shell.model.update(cx, |m, cx| {
+                m.warn(
+                    feed::lang::book::TERMINALS_UNAVAILABLE.get(),
+                    feed::lang::book::TERMINALS_UNAVAILABLE_SETUP.get().into(),
+                    cx,
+                )
+            });
         }
         shell.model.update(cx, |m, _| {
             m.set_classic_interface(settings::load_interface() == settings::Interface::Classic);

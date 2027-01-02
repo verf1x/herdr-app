@@ -66,6 +66,14 @@ macro_rules! counts {
 }
 
 labels! {
+    MOVE_OR_RENAME: "Move or rename", "Переместить или переименовать";
+    CLOSE_AFFECTED_FILE_DRAFTS: "Close affected files and resolve their drafts first.", "Сначала закройте затронутые файлы и разберите их черновики.";
+    CLASSIC_INTERFACE_AFTER_RESTART: "Use the classic interface after restart", "Классический интерфейс после перезапуска";
+    OPEN_PANEL_FILE_REQUESTS: "Open panel file requests in Herdr", "Открывать файлы по запросу панелей в Herdr";
+    PREVIEW_LOCAL_HTML_PAGES: "Preview local HTML pages in the app", "Предпросмотр локальных HTML-страниц в приложении";
+    CONTINUE_CHATS_IN_TERMINAL: "Continue chats in a terminal", "Продолжать чаты в терминале";
+    TERMINALS_UNAVAILABLE: "Terminals unavailable", "Терминалы недоступны";
+    TERMINALS_UNAVAILABLE_SETUP: "Check the hc path in settings.json or open herdr-app --classic to set up herdr-core.", "Проверьте путь к hc в settings.json или откройте herdr-app --classic для настройки herdr-core.";
     ACCEPT_PLAN: "Accept the plan", "Принять план";
     ACTIVE: "Active", "Активные";
     ACTUAL_SIZE: "Actual size", "Исходный масштаб";
@@ -167,7 +175,6 @@ labels! {
     ANSWER_PENDING_FILE: "Waiting for attachments…", "Жду вложения…";
     ANSWER_ONLY_FILES: "Answer without the draft", "Ответить без черновика";
     ANY_CALL_OF: "any call of", "любой вызов";
-    APPROVE: "Approve", "Разрешить";
     ASKED_FOR_BRIEF: "Asked for a brief", "Запросили сводку";
     ASKING_FOR_LIST_OF_MODELS: "Asking for the list of models…", "Узнаю список моделей…";
     ASK_BEFORE_EDITS_AND_COMMANDS: "Asks before every edit and command", "Разрешение на каждую правку и команду";
@@ -220,8 +227,6 @@ labels! {
     CHART: "Chart", "График";
     CHAT_STILL_EMPTY: "The chat is still empty", "Чат ещё пуст";
     CHECK_LIST_BEFORE_RESENDING: "Connection lost. Check the list before sending again.", "Связь прервалась. Проверьте список перед повторной отправкой.";
-    CHECK_PAIRING_CODE: "Approve only if both numbers match. This phone can read chats, send messages and grant permissions.", "Сверьте цифры на двух экранах. Телефон сможет читать чаты, писать сообщения и выдавать разрешения.";
-    CHECK_SSH_AND_RELAY_RETRYING: "Check SSH and the relay. Retrying…", "Проверьте SSH и сервер. Пробую снова…";
     CHECK_THREADS_BEFORE_RETRY: "Connection lost. Check the thread list before trying again.", "Связь прервалась. Перед повтором проверьте список тредов.";
     ACTION_NOT_CONFIRMED: "No confirmation. Check the thread before trying again.", "Подтверждения нет. Перед повтором проверьте тред.";
     REQUEST_NOT_RECEIVED: "The engine did not receive the request. You can try again.", "Движок не получил запрос. Можно повторить.";
@@ -300,7 +305,6 @@ labels! {
     MERGE_FAILED: "Couldn’t read these versions as text. You can still edit the file.", "Не удалось прочитать версии как текст. Файл можно править вручную.";
     CONNECTED: "Online", "В сети";
     CONNECTING: "Connecting…", "Подключаюсь…";
-    CONNECT_YOUR_SERVER: "Connect your server", "Подключите свой сервер";
     CONTENTS_ARE_SAME: "The contents are the same", "Содержимое не изменилось";
     CONTEXT: "Context", "Контекст";
     CONTEXT_COMPACTED: "Context compacted", "Контекст сжат";
@@ -329,7 +333,6 @@ labels! {
     CONVERSATION_UNAVAILABLE: "This conversation is unavailable or still busy", "Этот разговор недоступен или ещё занят";
     COPIED: "Copied", "Скопировано";
     COPY: "Copy", "Скопировать";
-    COPY_ADDRESS: "Copy address", "Скопировать адрес";
     COPY_ANSWER: "Copy the answer", "Скопировать ответ";
     COPY_AS_TABLE: "Copy as a table", "Скопировать таблицей";
     COPY_AS_TEXT: "Copy as text", "Скопировать текстом";
@@ -622,7 +625,6 @@ labels! {
     HISTORY_UNAVAILABLE: "no longer has the conversation as it was there", "больше не хранит разговор таким, каким он был в этом месте";
     HOME_FOLDER: "Home folder", "Домашняя папка";
     HOUR_ABBR: "h", " ч";
-    HTTPS_ADDRESS: "HTTPS address", "Адрес HTTPS";
     HTTPS_EXAMPLE: "https://shop.example", "https://shop.example";
     ICON: "Icon", "Значок";
     IDLE: "Idle", "Без дела";
@@ -630,10 +632,6 @@ labels! {
     INCLUDES_THIS_MESSAGE: "Includes this message. Later messages and tasks stay here.", "До этого сообщения включительно. Дальнейшая переписка и задачи останутся здесь.";
     INDEPENDENT: "Independent", "Отдельно";
     INSIDE: "Inside", "Внутри";
-    OPEN_BESIDE: "Open beside current thread", "Открыть рядом с текущим разговором";
-    PREVIOUS_BESIDE: "Show previous thread beside this one", "Открыть предыдущий разговор рядом";
-    FOCUS_OTHER: "Switch to the other thread", "Перейти к соседнему разговору";
-    SINGLE_THREAD: "Show only the active thread", "Оставить только текущий разговор";
     INBOX: "Inbox", "Входящие";
     INBOX_EMPTY: "No pending questions or unread replies", "Нет вопросов и непрочитанных ответов";
     RESUME_INTERRUPTED: "Resume interrupted threads…", "Продолжить прерванные треды…";
@@ -764,8 +762,6 @@ labels! {
     MINUTE_ABBR: "m", " мин";
     MISSING_BLOCK_TYPE: "Missing block type", "Нет типа блока";
     MISSING_X_AXIS: "Missing x axis", "Нет оси x";
-    MOBILE_ACCESS: "Mobile access", "Доступ с телефона";
-    MOBILE_ACCESS_OFF: "Mobile access is off", "Доступ выключен";
     MODEL: "Model", "Модель";
     MODEL_HAS_CHANGED: "The model has changed", "Модель сменилась";
     MODEL_REFUSED_TO_ANSWER: "The model refused to answer", "Модель отказалась отвечать";
@@ -795,7 +791,6 @@ labels! {
     NETWORK_LABEL: "The network:", "Сеть:";
     NEW: "New", "Новый";
     NEW_CHAT_WITH: "New chat with", "Новый чат с";
-    NEW_CODE: "New code", "Новый код";
     NEW_FILE: "A new file,", "Новый файл,";
     NEW_LINE: "New line", "Новая строка";
     NEW_MESSAGES: "New messages", "Новые сообщения";
@@ -843,7 +838,6 @@ labels! {
     NO_THREADS_YET: "No threads yet", "Тредов пока нет";
     NO_THREAD_WAS_CLOSED: "No thread was closed", "Закрытых тредов нет";
     OF: "of", "из";
-    OFFLINE: "Offline", "Не в сети";
     ONE: "One", "Один";
     ONE_LINE: "One line", "Одна строка";
     ONE_TREE_THREADS_SHOW_WHAT_THEY: "One tree, threads show what they are busy with", "Одно дерево, у тредов видно, чем они заняты";
@@ -873,8 +867,6 @@ labels! {
     PAGES_CANT_BE_SHOWN_HERE_ON: "Pages can't be shown here on this system yet", "На этой системе страницы здесь пока не показать";
     PAGE_COULD_NOT_BE_OPENED: "The page could not be opened", "Страницу не удалось открыть";
     PAGE_PROCESS_ENDED: "The page has closed: its process ended twice", "Страница закрылась: её процесс завершился дважды";
-    PAIRED_PHONES: "Paired phones", "Подключённые телефоны";
-    PAIR_PHONE: "Pair a phone", "Подключить телефон";
     PANE_LEFT: "Pane on the left", "Панель слева";
     PANE_RIGHT: "Pane on the right", "Панель справа";
     PANE_ZOOM: "Zoom the pane", "Развернуть панель терминала";
@@ -883,11 +875,6 @@ labels! {
     PASTE_IMAGE: "Paste an image", "Вставить изображение";
     PDF_IS_PROTECTED_BY_PASSWORD: "The PDF is protected by a password", "PDF защищён паролем";
     PENDING_BEFORE_CLEAR: "Finish pending work and empty the queue before clearing the conversation", "Перед очисткой разговора дождитесь окончания работы и освободите очередь";
-    PHONE_ACCESS_FAILED: "Could not update phone access. Check the connection.", "Не удалось обновить доступ. Проверьте соединение.";
-    PHONE_ADDRESS_HINT: "Open this address on a paired phone or add it to your home screen. Turn access off to disconnect all phones.", "Откройте этот адрес на привязанном телефоне или добавьте его на домашний экран. Выключите доступ, чтобы отключить все телефоны.";
-    PHONE_FIRST_PAIR: "Scan a QR code and confirm the number here. Your computer needs to be awake.", "Отсканируйте QR-код и подтвердите число здесь. Компьютер должен оставаться включённым и не спать.";
-    PHONE_RECONNECT_HINT: "Turn access on to reconnect paired phones. Your computer needs to be awake.", "Включите доступ, и привязанные телефоны подключатся снова. Компьютер должен оставаться включённым и не спать.";
-    PHONE_SETUP_FAILED: "Check the SSH host, HTTPS address and computer name (up to 48 characters).", "Проверьте хост SSH, адрес HTTPS и имя компьютера (до 48 символов).";
     PICTURE: "Picture", "Картинка";
     PICTURE_ACTUAL: "Show at full size", "Показать в полный размер";
     PICTURE_FIT: "Fit", "Вписать";
@@ -902,7 +889,6 @@ labels! {
     PLAYER_UNAVAILABLE: "There is nothing to play it with: install ffmpeg", "Воспроизвести нечем: установите ffmpeg";
     PLEASE_WAIT: "Please wait…", "Подождите…";
     POINT: "Point", "Точка";
-    PREPARING_QR_CODE: "Preparing a QR code…", "Готовлю QR-код…";
     PRESS_TO_START_NEW_THREAD_HERE: "Press to start a new thread here", "Нажмите, чтобы начать здесь новый тред";
     PREVIOUS: "Previous", "Предыдущая";
     PROJECTS: "Projects", "Проекты";
@@ -964,7 +950,6 @@ labels! {
     READ_ONLY_ACCESS_HINT: "Reads and proposes, changes nothing", "Читает и предлагает, ничего не меняет";
     RECENT: "Recent", "Недавние";
     RECONNECTING: "Reconnecting…", "Восстанавливаю соединение…";
-    RELAY_SETUP: "Use your own Herdr Kit relay. Set up SSH on this computer first.", "Нужен свой сервер Herdr Kit. На этом компьютере настройте SSH.";
     RELOAD_PREVIEW: "Reload preview", "Обновить просмотр";
     REMOTE_CHATS: "Chats over SSH", "Чаты по SSH";
     SSH_CONNECT: "Connect", "Подключиться";
@@ -1039,20 +1024,17 @@ labels! {
     REVIEW_TURN_HINT: "This draft includes excerpts from the saved turn.", "В черновик попадут фрагменты изменений этого хода.";
     REVIEW_LIMIT: "Choose a smaller change set or a single commit.", "Выбери меньше изменений или один коммит.";
     REVIEW_UNRANKED: "The agent skipped this file.", "Агент пропустил этот файл.";
-    REVOKE: "Revoke", "Отозвать доступ";
     ROW: "Row", "Строка";
     RUN_IN_TERMINAL: "Open a terminal and run", "Открой терминал и выполни";
     RUN_THIS_COMMAND: "Run this command?", "Выполнить команду?";
     SAME_AS_TERMINAL: "Same as terminal", "Как в терминале";
     SAME_RIGHTS: "the same rights", "те же права";
     SAVE: "Save", "Сохранить";
-    SAVE_AND_CONNECT: "Save and connect", "Сохранить и подключиться";
     SAVE_A_COPY_TO: "Save a copy to…", "Сохранить копию в…";
     SAVE_FILE: "Save the file", "Сохранить файл";
     SAVE_TO_DOWNLOADS: "Save to Downloads", "Сохранить в «Загрузки»";
     SAVE_VIDEO_FRAME: "Save video frame", "Сохранить кадр видео";
     SAVE_WINDOW_FAILED: "Window settings and drafts could not be saved.", "Не удалось сохранить настройки окна и черновики.";
-    SCAN_WITH_YOUR_CAMERA_OR_ENTER: "Scan with your phone camera", "Наведите камеру телефона на QR-код";
     SCROLL_ONE_PAGE: "Scroll a page", "Прокрутить на страницу";
     SEARCH: "Search", "Поиск";
     SEARCHING_OLD_THREADS_TOO: "Searching old threads too", "Ищу и в старых тредах";
@@ -1127,7 +1109,6 @@ labels! {
     SPLIT_DOWN: "Split down", "Разделить вниз";
     SPLIT_RIGHT: "Split to the right", "Разделить вправо";
     SSH_EXAMPLE: "ssh-host", "ssh-host";
-    SSH_HOST: "SSH host", "Хост SSH";
     STANDARD: "Standard", "Обычная";
     STARTS_FROM_CURRENT_COMMIT: "Starts from the current commit without uncommitted changes.", "Начнёт с текущего коммита без незакоммиченных изменений.";
     START_AGENT_IN_TERMINAL: "Start the agent in a terminal", "Запустить агента в терминале";
@@ -1227,8 +1208,6 @@ labels! {
     TO_SUBAGENT: "To the subagent:", "Субагенту:";
     TRYING_AGAIN: "Trying again", "Пробую снова";
     TRY_AGAIN: "Try again", "Повторить";
-    TURN_OFF: "Turn off mobile access", "Выключить доступ с телефона";
-    TURN_ON: "Turn on mobile access", "Включить доступ с телефона";
     TWO_LINES: "Two lines", "Две строки";
     TWO_PARTS: "Two parts", "Две части";
     UNAVAILABLE: "Unavailable", "Нет данных";
@@ -1255,7 +1234,6 @@ labels! {
     UP_CHECKING: "Checking for updates…", "Проверка обновлений…";
     UP_CHECKSUM: "The checksum does not match. Check for updates again.", "Контрольная сумма не совпала. Ещё раз проверь обновления.";
     UP_CURRENT: "Herdr Native is up to date", "Установлена актуальная версия Herdr Native";
-    UP_CUSTOM: "Custom", "Свой";
     UP_DOWNLOADING: "Downloading package…", "Загрузка пакета…";
     UP_ENGINE: "Could not check the engine. Reopen Herdr Native and try again.", "Нет связи с движком. Открой Herdr Native заново и повтори попытку.";
     UP_EVERY: "Check every", "Проверять каждые";
@@ -1280,7 +1258,6 @@ labels! {
     UP_PLATFORM: "No build for this system and CPU. Choose another channel.", "Нет сборки для этой системы и процессора. Выбери другой канал.";
     UP_PREFETCH: "Download in background", "Загружать в фоне";
     UP_PREPARING: "Wait for the transfer or work tree to finish.", "Дождись завершения передачи или создания work tree.";
-    UP_PREVIEW: "Pre-releases", "Предрелизы";
     UP_PROOF: "Could not verify the package source. Check gh and try again.", "Не удалось подтвердить источник пакета. Проверь gh и повтори попытку.";
     UP_RELEASES: "Releases", "Релизы";
     UP_REPO: "owner/repository", "owner/repository";
@@ -1293,7 +1270,6 @@ labels! {
     UP_STARTUP: "The new build failed to start. Your previous version is still in place.", "Новая сборка не запустилась. Сохранена предыдущая версия.";
     UP_STORAGE: "Check free space and access to the updates folder.", "Проверь свободное место и доступ к папке обновлений.";
     UP_SUCCESS: "Herdr Native updated", "Herdr Native обновлён";
-    UP_TRUST: "Trust source", "Доверять источнику";
     UP_UNMANAGED: "Updates are available in installed copies of Herdr Native. This separate build stays as it is.", "Обновления доступны в установленном Herdr Native. Эта отдельная сборка останется без изменений.";
     UP_VERIFYING: "Verifying package…", "Проверка пакета…";
     UP_WINDOW: "Close all windows and repeat the update or rollback in a terminal.", "Закрой все окна и повтори обновление или откат в терминале.";
@@ -1302,10 +1278,8 @@ labels! {
     USUAL: "Usual", "Обычное";
     VALUE: "Value", "Значение";
     VISUAL_TOO_LARGE: "Visual too large", "Слишком большая визуализация";
-    WAITING_FOR_SERVER: "Waiting for the server…", "Жду ответа сервера…";
     WAIT_BEFORE_RESENDING: "Wait for an answer or stop the agent before sending again", "Дождитесь ответа или остановите агента, прежде чем отправить сообщение снова";
     WATCH_IN_APP: "Watch in an app", "Смотреть в программе";
-    WEB_BROWSER: "Web browser", "Браузер";
     WEB_SEARCH: "Web search", "Поиск в сети";
     WEEK: "Week", "Неделя";
     WHAT_AGENTS_OWN_SETTINGS_SAY: "What the agent's own settings say", "Как в настройках самого агента";

@@ -2,15 +2,6 @@ use super::*;
 use gpui_base::Button;
 use std::path::Path;
 
-const MOVE: tr::Text = tr::Text {
-    en: "Move or rename",
-    ru: "Переместить или переименовать",
-};
-const BLOCKED: tr::Text = tr::Text {
-    en: "Close affected files and resolve their drafts first.",
-    ru: "Сначала закройте затронутые файлы и разберите их черновики.",
-};
-
 pub(super) struct Form {
     path: String,
     pub(super) target: Entity<InputState>,
@@ -27,7 +18,11 @@ impl FilesView {
         cx: &Context<Self>,
     ) -> AnyElement {
         Button::new(("manage-entry", n))
-            .accessibility_label(format!("{} / {}", MOVE.get(), tr::DELETE.get()))
+            .accessibility_label(format!(
+                "{} / {}",
+                tr::MOVE_OR_RENAME.get(),
+                tr::DELETE.get()
+            ))
             .flex_none()
             .cursor_pointer()
             .p(px(3.))
@@ -76,7 +71,7 @@ impl FilesView {
         let mut buttons = div().flex().flex_wrap().gap(px(4.));
         if !form.deleting {
             buttons = buttons.child(
-                button("move-entry", MOVE.get())
+                button("move-entry", tr::MOVE_OR_RENAME.get())
                     .on_click(cx.listener(|v, _, w, cx| v.apply_entry(w, cx))),
             );
         }
@@ -153,7 +148,8 @@ impl FilesView {
                 .papers
                 .values()
                 .any(|paper| affected.contains(&paper.read(cx).doc.full));
-            (open || drafts.has_draft_at(&affected)).then(|| BLOCKED.get().to_owned())
+            (open || drafts.has_draft_at(&affected))
+                .then(|| tr::CLOSE_AFFECTED_FILE_DRAFTS.get().to_owned())
         };
         let reason = conflict(self).or_else(|| {
             cx.global::<Editors>()
