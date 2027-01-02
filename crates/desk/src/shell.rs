@@ -1771,7 +1771,15 @@ impl Render for Shell {
                 crate::model::resume::open(&shell.model, window, cx)
             }))
             .on_action(
-                cx.listener(|shell, _: &ToggleList, _, cx| {
+                cx.listener(|shell, _: &ToggleList, window, cx| {
+                    let narrow_panel = f32::from(window.viewport_size().width)
+                        - crate::panel::TALK * 2.
+                        < 180.;
+                    if narrow_panel {
+                        if let Some(tab) = shell.model.read(cx).desk.kept.panel.tab {
+                            shell.turn_panel(tab, window, cx);
+                        }
+                    }
                     if shell.auto_hidden_sidebar {
                         shell.auto_hide_suppressed = true;
                     }
