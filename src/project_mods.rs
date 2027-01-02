@@ -40,6 +40,10 @@ pub(crate) struct Approval {
 }
 
 impl Approval {
+    pub(crate) fn generation(&self) -> &str {
+        &self.digest
+    }
+
     pub(crate) fn current(&self) -> bool {
         generation_current(&self.home, &self.repo, &self.digest)
     }

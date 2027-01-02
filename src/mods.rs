@@ -549,7 +549,7 @@ fn scan_dir(root: &Path, prefix: &str, previous: &BTreeMap<String, Found>) -> BT
 
 /// What mods ask of the window.
 pub enum Request {
-    FromProject { owner: String, request: Box<Request> },
+    FromProject { owner: String, generation: String, request: Box<Request> },
     Run { name: String, args: Value },
     OpenOverlay { id: String, spec: Value },
     CloseOverlay { id: String },
@@ -1436,6 +1436,7 @@ pub(crate) const PROJECT_KIT_MESSAGE: &str = "_project_kit_message";
 type ProjectCopy = (String, crate::project_mods::Approval);
 
 fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule {
+    let queued_source = source.as_ref().map(|(owner, approval)| (owner.clone(), approval.generation().to_owned()));
     let (project, approval) = source.unzip();
     let require_approval = move || {
         if approval.as_ref().is_some_and(|approval| !approval.current()) {
@@ -1453,8 +1454,10 @@ fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule 
         .then(|| Rc::new(RefCell::new(ProjectMailbox::default())));
     let outgoing = project_message.clone();
     let incoming = project_message.clone();
-    let send = move |req| match &project {
-        Some(owner) => request(Request::FromProject { owner: owner.clone(), request: Box::new(req) }),
+    let send = move |req| match &queued_source {
+        Some((owner, generation)) => request(Request::FromProject {
+            owner: owner.clone(), generation: generation.clone(), request: Box::new(req),
+        }),
         None => request(req),
     };
     let run = send.clone();

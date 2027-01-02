@@ -191,7 +191,8 @@ impl Panel {
             return None;
         }
         let request = match request {
-            Request::FromProject { owner, request } if *owner == loaded.owner => request.as_ref(),
+            Request::FromProject { owner, generation, request }
+                if *owner == loaded.owner && *generation == loaded.generation => request.as_ref(),
             Request::Changed | Request::Refresh => request,
             _ => return None,
         };

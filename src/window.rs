@@ -4788,8 +4788,10 @@ impl AppWindow {
 
     fn handle(&mut self, req: Request, window: &mut Window, cx: &mut Context<Self>) {
         match req {
-            Request::FromProject { owner, request } => {
-                if !self.project_request_current(&owner) { return; }
+            Request::FromProject { owner, generation, request } => {
+                if !self.project_approval(&owner).is_some_and(|approval| {
+                    approval.generation() == generation && approval.current()
+                }) { return; }
                 self.projects.opener = Some(owner);
                 self.handle(*request, window, cx);
                 self.projects.opener = None;
@@ -7619,7 +7621,7 @@ mod tests {
             assert_eq!(this.project_palette(window, cx)[0]["id"], id);
             this.run("mod.open", json!({"name":id}), window, cx);
             assert!(this.shown_overlays().any(|o| o.kind == super::OverlayKind::Window));
-            this.handle(Request::FromProject {owner:id.clone(), request:Box::new(Request::OpenOverlay {
+            this.handle(Request::FromProject {owner:id.clone(), generation:offer.digest.clone(), request:Box::new(Request::OpenOverlay {
                 id:"layout".into(), spec:json!({"kind":"window","layout":{"type":"block","content":{"mod":"heavy"}}})
             })}, window, cx);
             let slot = format!("overlay:mod-{id}");
@@ -7651,7 +7653,7 @@ mod tests {
             this.close_overlay("mod-heavy", window, cx);
             let denied = this.run_as("mod.open", json!({"name":id}), false, window, cx);
             assert!(denied["error"].as_str().unwrap().contains("another project"));
-            this.handle(Request::FromProject {owner:id.clone(), request:Box::new(Request::OpenOverlay {
+            this.handle(Request::FromProject {owner:id.clone(), generation:offer.digest.clone(), request:Box::new(Request::OpenOverlay {
                 id:"hidden".into(), spec:json!({"kind":"popup","mod":"heavy"})
             })}, window, cx);
             assert!(!this.shown_overlays().any(|o| o.kind.modal_keys()));
@@ -7665,7 +7667,7 @@ mod tests {
             instance
         }));
         cx.run_until_parked();
-        let queued = Request::FromProject {owner:id.clone(), request:Box::new(Request::OpenOverlay {
+        let queued = Request::FromProject {owner:id.clone(), generation:offer.digest.clone(), request:Box::new(Request::OpenOverlay {
             id:"queued-by-old-copy".into(), spec:json!({"kind":"window","mod":"heavy"})
         })};
         std::fs::write(dir.join("main.js"), heavy_mod(1, 1)).unwrap();
@@ -7677,6 +7679,11 @@ mod tests {
             assert_ne!(this.copies[&format!("overlay:mod-{id}")].id, instance);
             this.handle(queued, window, cx);
             assert!(!this.overlays.iter().any(|o| o.id == "queued-by-old-copy"));
+            this.handle(Request::FromProject {owner:id.clone(), generation:update.digest.clone(), request:Box::new(Request::OpenOverlay {
+                id:"queued-by-current-copy".into(), spec:json!({"kind":"window","mod":"heavy"})
+            })}, window, cx);
+            assert!(this.overlays.iter().any(|o| o.id == "queued-by-current-copy"));
+            this.close_overlay("queued-by-current-copy", window, cx);
             let saved = Node::block("saved", Content::Mod { name: id.clone(), props: json!({}) });
             this.model.add_tab_unselected("s", Tab::with_pane("saved-tab", "", saved));
             for task in this.apply_projects(Some("another"), Default::default(), Default::default(), window, cx) { task.detach(); }
@@ -7801,7 +7808,7 @@ export default function App() {
         let error = crate::mods::shared("project.removal.exec").unwrap();
         assert!(error.as_str().unwrap().contains("Project mod approval changed"), "{error}");
         cx.update(|window, cx| view.update(cx, |this, cx| {
-            this.handle(Request::FromProject {owner:id.clone(), request:Box::new(Request::OpenOverlay {
+            this.handle(Request::FromProject {owner:id.clone(), generation:offer.digest.clone(), request:Box::new(Request::OpenOverlay {
                 id:"revoked".into(), spec:json!({"kind":"window","mod":"heavy"})
             })}, window, cx);
             assert!(!this.overlays.iter().any(|o| o.id == "revoked"));

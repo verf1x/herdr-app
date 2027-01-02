@@ -183,6 +183,7 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
     );
     mods::request(mods::Request::FromProject {
         owner: "not-the-visible-copy".into(),
+        generation: String::new(),
         request: Box::new(mods::Request::Run {
             name: "kit.do".into(),
             args: Value::Null,
