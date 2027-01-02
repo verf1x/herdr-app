@@ -755,9 +755,17 @@ impl Shell {
         }
     }
 
+    fn available_room(&self, model: &Model, window: &Window, look: Look) -> f32 {
+        if self.auto_hidden_sidebar && !model.desk.list_hidden() && model.desk.drawer.is_none() {
+            f32::from(window.viewport_size().width)
+        } else {
+            room(model, window, look)
+        }
+    }
+
     fn top(&self, window: &Window, look: Look, cx: &mut Context<Self>) -> gpui::Div {
         let model = self.model.read(cx);
-        let width = room(model, window, look);
+        let width = self.available_room(model, window, look);
         let compact = width < NAMED;
         let hidden = model.desk.list_hidden();
         let left = if hidden { side::lights(window) } else { 12. };
@@ -954,7 +962,7 @@ impl Shell {
     ) -> gpui::Stateful<gpui::Div> {
         let model = self.model.read(cx);
         let on = model.desk.kept.panel.tab == Some(tab);
-        let named = room(model, window, look) >= NAMED;
+        let named = self.available_room(model, window, look) >= NAMED;
         let (id, mark, words, key) = match tab {
             Tab::Guest => unreachable!("installed tabs have their own buttons"),
             Tab::Files => ("files-tab", "files", tr::FILES.get(), "files"),
@@ -1039,17 +1047,9 @@ impl Shell {
         let tab = tab?;
         let model = self.model.read(cx);
         let panel = &model.desk.kept.panel;
-        let available = room(model, window, look);
+        let available = self.available_room(model, window, look);
         if available < crate::panel::TALK + crate::panel::LEAST {
-            let restore_list = self.auto_collapsed_list;
             self.turn_panel(tab, window, cx);
-            if restore_list {
-                self.model.update(cx, |model, cx| {
-                    model.desk.kept.list_hidden = false;
-                    model.save(cx);
-                    cx.notify();
-                });
-            }
             self.auto_hidden_sidebar = false;
             self.auto_collapsed_list = false;
             self.auto_hide_suppressed = false;
@@ -1526,7 +1526,7 @@ impl Render for Shell {
         let right = -arrive("native-panel", show_panel);
         let panel = self.panel(window, look, right, cx);
         let width = window.viewport_size().width;
-        let available = room(self.model.read(cx), window, look);
+        let available = self.available_room(self.model.read(cx), window, look);
         let left_width = f32::from(width) - available;
         let inset = if look.stillglass {
             side::GLASS_LEFT
@@ -1948,7 +1948,7 @@ impl Render for Shell {
                                     let wide = f32::from(end - event.event.position.x).round();
                                     shell.model.update(cx, |model, cx| {
                                         let most =
-                                            room(model, window, Look::of(cx)) - crate::panel::TALK;
+                                            shell.available_room(model, window, Look::of(cx)) - crate::panel::TALK;
                                         let wide = wide.min(most).max(crate::panel::LEAST);
                                         let files = model.desk.kept.panel.tab == Some(Tab::Files);
                                         if model.desk.kept.panel.tab == Some(Tab::Guest)
