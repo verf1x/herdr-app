@@ -95,6 +95,55 @@ mod tests {
     }
 
     #[test]
+    fn chat_and_local_terminals_send_the_same_documents_to_the_viewer() {
+        use crate::links::{find, remote_url, resolve};
+
+        struct Scratch(std::path::PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let dir = crate::test_tmp().join(format!("kit documents {}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let _scratch = Scratch(dir.clone());
+        let folder = dir.to_str().unwrap();
+        let rules = handlers();
+        // DESK-13 checks the handoff here. The desk tests exercise the readers.
+        for ext in [
+            "md", "html", "pdf", "png", "jpg", "svg", "webp", "csv", "tsv", "xlsx", "ods",
+            "docx", "pptx", "ipynb", "sqlite", "db", "zip", "tar.gz", "tar.bz2", "tar.xz",
+            "mp3", "wav", "mp4", "webm",
+        ] {
+            let name = format!("report.{ext}");
+            let path = dir.join(&name);
+            std::fs::write(&path, b"").unwrap();
+            let disk = path.to_str().unwrap();
+            let expected = Leads::File(Place {
+                path: places::slash(disk).into_owned(),
+                ..Place::default()
+            });
+            for raw in [format!("./{name}"), places::file_url(disk, "")] {
+                let Some(Leads::File(mut chat)) = places::leads(&raw) else {
+                    panic!("chat missed {raw}");
+                };
+                chat.path = places::resolve(folder, &chat.path);
+                assert_eq!(Leads::File(chat), expected, "{raw}");
+
+                let span = find(&raw, raw.len() - 1).expect("terminal file link");
+                assert_eq!(&raw[span.clone()], raw, "{raw}");
+                let click = resolve(&raw[span], Some(&dir), false)
+                    .click(&rules)
+                    .expect("desktop handler");
+                assert_eq!(destination("t1", &click).as_ref(), Some(&expected), "{raw}");
+                assert!(remote_url(&raw).is_none(), "{raw}");
+                assert_eq!(destination("site/t1", &click), None, "{raw}");
+            }
+        }
+    }
+
+    #[test]
     fn terminal_files_keep_lines_and_remote_paths_stay_remote() {
         let dir = crate::test_tmp().join("terminal-links");
         std::fs::create_dir_all(&dir).unwrap();
