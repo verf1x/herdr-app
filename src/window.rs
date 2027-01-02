@@ -7698,7 +7698,17 @@ mod tests {
         let dir = checkout.join(".herdr/mods/probe");
         std::fs::create_dir_all(&dir).unwrap();
         assert!(crate::spawn::command("git").arg("init").arg(&checkout).status().unwrap().success());
-        std::fs::write(dir.join("main.js"), heavy_mod(0, 1)).unwrap();
+        std::fs::write(dir.join("main.js"), r#"
+import {exec, nextCommand, setShared} from "herdr";
+export default function App() {
+  (async () => {
+    await nextCommand();
+    try { await exec("herdr_test_missing_command_638", []); }
+    catch (error) { setShared("project.removal.exec", String(error)); }
+  })();
+  return null;
+}
+"#).unwrap();
         let cwd = checkout.to_str().unwrap();
         let repo = project::main_checkout(cwd).unwrap().unwrap();
         let offer = project::offer(&repo, &Default::default()).unwrap().unwrap();
@@ -7711,15 +7721,20 @@ mod tests {
             this.track_projects(window, cx, true);
         }));
         cx.run_until_parked();
-        cx.update(|window, cx| view.update(cx, |this, cx| {
+        let copy = cx.update(|window, cx| view.update(cx, |this, cx| {
             assert_eq!(this.project_palette(window, cx)[0]["id"], id);
             this.run("mod.open", json!({"name":id}), window, cx);
-            assert!(this.copies.contains_key(&format!("overlay:mod-{id}")));
+            this.copies[&format!("overlay:mod-{id}")].id
         }));
+        cx.run_until_parked();
 
         std::fs::remove_dir_all(&dir).unwrap();
         let removal = project::offer(&repo, &records[&repo]).unwrap().unwrap();
         removal.decide_current(&home, cwd, true).unwrap();
+        assert!(crate::mods::send_command_to(copy, "continue"));
+        cx.run_until_parked();
+        let error = crate::mods::shared("project.removal.exec").unwrap();
+        assert!(error.as_str().unwrap().contains("Project mod approval changed"), "{error}");
         cx.update(|window, cx| view.update(cx, |this, cx| {
             this.handle(Request::FromProject {owner:id.clone(), request:Box::new(Request::OpenOverlay {
                 id:"revoked".into(), spec:json!({"kind":"window","mod":"heavy"})
