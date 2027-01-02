@@ -2168,7 +2168,7 @@ fn fresh_thread_matches_kit_at_reference_size(cx: &mut TestAppContext) {
 fn short_tabbed_chat_keeps_the_field_and_footer_in_view(cx: &mut TestAppContext) {
     let mut scene = Scene::with(cx, Head::default());
     scene.write("draft");
-    for height in [213., 212., 200., 180., 179., 213.] {
+    for height in [217., 216., 213., 212., 200., 180., 179., 217.] {
         scene.cx.simulate_resize(size(px(1180.), px(height)));
         scene.frame(300);
         let field = scene.cx.debug_bounds("field: lit").unwrap();
@@ -2178,7 +2178,7 @@ fn short_tabbed_chat_keeps_the_field_and_footer_in_view(cx: &mut TestAppContext)
         assert!(field.top() >= px(if height >= 180. { 78. } else { 44. }));
         assert!(send.bottom() <= field.bottom() && field.bottom() <= footer.top());
         assert!(footer.bottom() <= px(height), "{footer:?} in {height}");
-        if height == 213. {
+        if height == 217. {
             assert_eq!(field.size.height, px(85.));
             assert_eq!(footer.bottom(), px(height - 12.));
         }
