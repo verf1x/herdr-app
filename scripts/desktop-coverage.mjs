@@ -1,0 +1,183 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const revision = "dacf1bc53c9047129b4af040428d4029a33ef4cb";
+const reference = `${revision}:docs/native/parity.md`;
+const name = "[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*";
+const rustReference = new RegExp(`^([\\w./-]+\\.rs)(?:::(${name}))?$`);
+const rustName = new RegExp(`^${name}$`);
+const resultLine = new RegExp(`^test (${name}) \\.\\.\\. (ok|FAILED|ignored)(?:, .+)?$`);
+
+function sourceRows(markdown) {
+  const rows = new Map();
+  for (const [index, line] of markdown.split(/\r?\n/).entries()) {
+    const cells = /^\| ([A-Z]{2}-\d+) \| (.+) \|$/.exec(line);
+    if (!cells) continue;
+    const [, id, body] = cells;
+    const columns = body.split(" | ");
+    if (columns.length !== 5 || rows.has(id)) {
+      throw new Error(`${id}: неоднозначная строка источника`);
+    }
+    rows.set(id, { testHere: columns[3], line: index + 1 });
+  }
+  return rows;
+}
+
+function sourceChecks(testHere) {
+  if (testHere === "–") return { checks: [], unsupported: false };
+  const checks = new Map();
+  let path;
+  let previousPath;
+  let foundName = false;
+  let unsupported = false;
+  const tokens = testHere.split(/(`[^`]+`)/);
+  for (const token of tokens) {
+    if (!token.startsWith("`")) {
+      if (!/^(?:[\s,;.]|\band\b)*$/.test(token)) {
+        unsupported = true;
+        path = undefined;
+      }
+      continue;
+    }
+    const value = token.slice(1, -1);
+    const reference = rustReference.exec(value);
+    if (reference) {
+      if (previousPath && !foundName) unsupported = true;
+      [, path] = reference;
+      previousPath = path;
+      foundName = false;
+    }
+    const test = reference ? reference[2] : value;
+    if (path && test && rustName.test(test)) {
+      checks.set(`${path}:${test}`, { path, test });
+      foundName = true;
+    } else if (!reference) {
+      unsupported = true;
+      path = undefined;
+    }
+  }
+  return { checks: [...checks.values()], unsupported: unsupported || Boolean(previousPath && !foundName) };
+}
+
+const leaf = (test) => test.split("::").at(-1);
+
+function indexLogs(logs) {
+  const tests = new Map();
+  for (const { path, text } of logs) {
+    let suite;
+    for (const [index, line] of text.replace(/\u001b\[[0-9;]*m/g, "").split(/\r?\n/).entries()) {
+      // Cargo prints the binary path in parentheses. Drop its build hash.
+      const running = /^\s*Running (.+) \(([^)]+)\)$/.exec(line);
+      if (running) {
+        const binary = running[2].split(/[\\/]/).at(-1).replace(/-[a-f0-9]{16}(?:\.exe)?$/, "");
+        suite = `${running[1]} (${binary})`;
+      }
+      const result = resultLine.exec(line.trim());
+      if (!result) continue;
+      const [, test, status] = result;
+      const observations = tests.get(test) ?? [];
+      observations.push({ test, status, path, line: index + 1, ...(suite && { suite }) });
+      tests.set(test, observations);
+    }
+  }
+  return tests;
+}
+
+function matchCheck(check, tests, leaves, origins) {
+  const qualified = check.test.includes("::");
+  const names = qualified ? [check.test] : leaves.get(check.test) ?? [];
+  if (names.length > 1 || (!qualified && origins.get(check.test)?.size > 1)) {
+    return { ...check, status: "ambiguous", names };
+  }
+  const observations = tests.get(names[0]) ?? [];
+  if (new Set(observations.map(({ suite }) => suite).filter(Boolean)).size > 1) {
+    return { ...check, status: "ambiguous", names };
+  }
+  const results = new Set(observations.map(({ status }) => status));
+  const status = results.has("FAILED") ? "failed"
+    : results.has("ok") ? "matched"
+    : results.has("ignored") ? "ignored"
+    : "missing";
+  return { ...check, status, observations };
+}
+
+function group(checks, unsupported) {
+  if (checks.some(({ status }) => status === "failed")) return "failed";
+  const matched = checks.filter(({ status }) => status === "matched").length;
+  if (matched) return matched === checks.length && !unsupported ? "matched" : "partial";
+  if (checks.some(({ status }) => status === "ignored")) return "ignored";
+  return "missing";
+}
+
+export function analyze(baseline, markdown, logs) {
+  const source = sourceRows(markdown);
+  const tests = indexLogs(logs);
+  const leaves = new Map();
+  for (const test of tests.keys()) {
+    const key = leaf(test);
+    const names = leaves.get(key) ?? [];
+    names.push(test);
+    leaves.set(key, names);
+  }
+
+  const origins = new Map();
+  const inputs = baseline.map(({ id, result }) => {
+    const row = source.get(id);
+    if (!row) throw new Error(`${id}: нет строки в источнике Native`);
+    const parsed = sourceChecks(row.testHere);
+    for (const { path, test } of parsed.checks) {
+      const key = leaf(test);
+      const paths = origins.get(key) ?? new Set();
+      paths.add(path);
+      origins.set(key, paths);
+    }
+    return { id, result, ...row, ...parsed };
+  });
+
+  const summary = { matched: 0, partial: 0, missing: 0, failed: 0, ignored: 0 };
+  const rows = inputs.map((row) => {
+    const checks = row.checks.map((check) => matchCheck(check, tests, leaves, origins));
+    const status = group(checks, row.unsupported);
+    summary[status]++;
+    return { ...row, checks, status };
+  });
+  return { reference, logs: logs.map(({ path }) => path), summary, rows };
+}
+
+function read(file) {
+  const bytes = readFileSync(file);
+  const utf16 = bytes[0] === 0xff && bytes[1] === 0xfe;
+  return bytes.toString(utf16 ? "utf16le" : "utf8").replace(/^\uFEFF/, "");
+}
+
+function main([repo, ...paths]) {
+  if (!repo || !paths.length) {
+    throw new Error("Укажите путь к клону Herdr Native и хотя бы один журнал Rust.");
+  }
+  const markdown = execFileSync("git", ["-C", repo, "show", reference], {
+    encoding: "utf8",
+    maxBuffer: 8 * 1024 * 1024,
+  });
+  const baseline = read(new URL("../docs/desktop/parity-baseline.jsonl", import.meta.url))
+    .trimEnd()
+    .split(/\r?\n/)
+    .map((line) => JSON.parse(line));
+  const report = analyze(baseline, markdown, paths.map((path) => ({ path, text: read(path) })));
+  const folder = new URL("../.evidence/", import.meta.url);
+  mkdirSync(folder, { recursive: true });
+  const output = new URL("desktop-coverage.json", folder);
+  writeFileSync(output, JSON.stringify(report, null, 2) + "\n");
+  console.log(JSON.stringify(report.summary));
+  console.log(fileURLToPath(output));
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    main(process.argv.slice(2));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}
