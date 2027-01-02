@@ -230,6 +230,29 @@ fn reopening_one_window_restores_its_split_without_moving_the_other(cx: &mut Tes
     wait(&mut reopened, "keyboard goes to right shell", |_| {
         fs::read_to_string(folder.join("found")).is_ok_and(|s| s.trim() == "right")
     });
+    b.read_with(&second, |m, _| {
+        assert_eq!(m.desk.page.terminal(), Some(other.as_str()));
+        assert!(m.desk.kept.console_layouts.is_empty());
+        assert_eq!(m.desk.kept.visible_console.as_ref(), Some(&other));
+    });
+    let second_search = second.debug_bounds("search").unwrap().center();
+    second.simulate_click(second_search, Default::default());
+    second.run_until_parked();
+    second.simulate_input("split-destination");
+    second.executor().advance_clock(Duration::from_millis(250));
+    second.run_until_parked();
+    assert!(b.read_with(&second, |m, _| m.over.as_ref().is_some_and(|o| o.of == "find")));
+    assert!(second.debug_bounds("found-0").is_none());
+    second.simulate_keystrokes("escape");
+    second.run_until_parked();
+    run(
+        &mut second,
+        two,
+        "echo $slot > after-search",
+        &site.join("after-search"),
+        "site",
+    );
+
     for id in [left.as_str(), right, other.as_str()] {
         core.call("terminal.kill", json!({"terminal":id})).unwrap();
     }
