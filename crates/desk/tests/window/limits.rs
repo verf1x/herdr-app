@@ -426,3 +426,33 @@ fn returning_to_system_restores_the_imported_window_palette(cx: &mut TestAppCont
     choose(&mut scene, "theme-auto");
     assert_eq!(scene.cx.update(|_, cx| Look::of(cx)), edited);
 }
+
+#[gpui::test]
+fn dragging_the_sidebar_keeps_the_width_without_the_glass_inset(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, point, px, size};
+    let mut scene = Scene::new(cx, None, vec![]);
+    scene.cx.simulate_resize(size(px(1180.), px(780.)));
+    scene.frame(240);
+    scene.press("preferences");
+    scene.frame(240);
+    scene.press("theme-glass");
+    scene.keys("escape");
+    scene.frame(240);
+    for (x, expected) in [(350., 344.), (600., 480.), (150., 220.)] {
+        let from = scene.cx.debug_bounds("desk-sidebar").unwrap();
+        let start = point(from.right(), from.center().y);
+        let end = point(px(x), start.y);
+        let (left, mods) = (MouseButton::Left, Modifiers::default());
+        scene.cx.simulate_mouse_down(start, left, mods);
+        for at in [start + (end - start) / 2., end, end] {
+            scene.cx.simulate_mouse_move(at, left, mods);
+        }
+        scene.cx.simulate_mouse_up(end, left, mods);
+        scene.frame(240);
+        assert_eq!(scene.desk(|d| d.kept.sidebar), Some(expected));
+        assert_eq!(
+            scene.cx.debug_bounds("desk-sidebar").unwrap().size.width,
+            px(expected)
+        );
+    }
+}
