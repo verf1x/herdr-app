@@ -1844,7 +1844,8 @@ impl Render for Shell {
                             .on_drag_move(cx.listener(
                                 |shell, event: &DragMoveEvent<Pull>, window, cx| {
                                     shell.pulled = true;
-                                    let end = window.viewport_size().width;
+                                    // The panel ends inside the Stillglass frame.
+                                    let end = event.bounds.right();
                                     let wide = f32::from(end - event.event.position.x).round();
                                     shell.model.update(cx, |model, cx| {
                                         let most =
