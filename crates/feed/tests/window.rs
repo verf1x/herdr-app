@@ -337,6 +337,29 @@ fn over(mut item: Item) -> Item {
 }
 
 #[gpui::test]
+fn message_actions_sit_beside_the_bubble_without_a_blank_row_before_the_answer(
+    cx: &mut TestAppContext,
+) {
+    let mut scene = Scene::new(
+        cx,
+        Path::new("/w/shop"),
+        vec![said("u", "request"), over(text("a", "## Response\n\nDetails"))],
+    );
+    let bubble = scene.cx.debug_bounds("bubble-u").unwrap();
+    let row = scene.cx.debug_bounds("said-u").unwrap();
+    scene.cx
+        .simulate_mouse_move(bubble.center(), None, Modifiers::default());
+    scene.rest();
+    let copy = scene.cx.debug_bounds("copy-u-said").unwrap();
+    assert!(copy.right() <= bubble.left());
+    assert!(copy.top() >= bubble.top() && copy.bottom() <= bubble.bottom());
+    assert!(row.bottom() - bubble.bottom() <= px(10.));
+    assert_eq!(scene.cx.debug_bounds("said-u").unwrap(), row);
+    scene.click("copy-u-said");
+    assert_eq!(scene.copied(), "request");
+}
+
+#[gpui::test]
 fn a_long_bubble_grows_up_to_its_column_and_copies_the_whole_message(cx: &mut TestAppContext) {
     let words = (1..=16)
         .map(|i| format!("Line {i} of the delivery and pickup details"))
