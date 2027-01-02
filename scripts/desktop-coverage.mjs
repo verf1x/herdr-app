@@ -215,7 +215,9 @@ export function analyze(baseline, markdown, logs, readRust = () => "") {
     for (const { path, test } of parsed.checks) {
       const key = leaf(test);
       const paths = origins.get(key) ?? new Set();
-      paths.add(path);
+      // The pinned Native table spells app sources relative to both the
+      // repository and crates/. Keep the original spelling in each check.
+      paths.add(path.replace(/^\.\.\/(?=src\/native(?:\.rs$|\/))/, ""));
       origins.set(key, paths);
     }
     return { id, result, ...row, ...parsed };

@@ -166,3 +166,17 @@ test("combines Cargo paths across Windows and Linux without hiding a failure", (
   assert.equal(report.rows[0].status, "failed");
   assert.equal(report.rows[0].checks[0].observations.length, 2);
 });
+
+test("recognizes root and crates-relative native references but not different source files", () => {
+  const source = [
+    row("TH-1", "`../src/native.rs` `panel`, `same`"),
+    row("TH-2", "`src/native.rs` `panel`"),
+    row("TH-3", "`desk/src/native.rs` `same`"),
+  ].join("\n");
+  const report = analyze(baseline("TH-1", "TH-2", "TH-3"), source, [
+    log("test native::tests::panel ... ok\ntest native::tests::same ... ok"),
+  ]);
+  assert.deepEqual(report.rows.map(r => r.status), ["partial", "matched", "missing"]);
+  assert.equal(report.rows[0].checks[0].path, "../src/native.rs");
+  assert.equal(report.rows[2].checks[0].status, "ambiguous");
+});
