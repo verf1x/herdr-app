@@ -29,6 +29,26 @@ pub struct View {
     pub manifest: Value,
     pub repo: String,
     pub name: String,
+    digest: String,
+}
+
+#[derive(Clone)]
+pub(crate) struct Approval {
+    home: PathBuf,
+    repo: String,
+    digest: String,
+}
+
+impl Approval {
+    pub(crate) fn current(&self) -> bool {
+        generation_current(&self.home, &self.repo, &self.digest)
+    }
+}
+
+impl View {
+    pub(crate) fn approval(&self, home: PathBuf) -> Approval {
+        Approval { home, repo: self.repo.clone(), digest: self.digest.clone() }
+    }
 }
 
 pub struct Offer {
@@ -85,7 +105,7 @@ pub fn views(home: &Path, records: &Records) -> BTreeMap<String, View> {
             let dir = generation(home, repo, digest).join(&id);
             if dir.join("main.js").is_file() {
                 let manifest = fs::read(dir.join("mod.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-                out.insert(id, View { dir, manifest, repo: repo.clone(), name: name.clone() });
+                out.insert(id, View { dir, manifest, repo: repo.clone(), name: name.clone(), digest: digest.clone() });
             }
         }
     }
@@ -222,7 +242,7 @@ pub(crate) fn approved_view(home: &Path, repo: &str, id: &str, digest: &str) -> 
     let dir = generation(home, repo, digest).join(id);
     ensure!(&installed_hash(&dir)? == expected, "The approved copy has changed");
     let manifest = fs::read(dir.join("mod.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    Ok(View { dir, manifest, repo: repo.to_owned(), name: name.clone() })
+    Ok(View { dir, manifest, repo: repo.to_owned(), name: name.clone(), digest: digest.to_owned() })
 }
 
 pub(crate) fn generation_current(home: &Path, repo: &str, digest: &str) -> bool {

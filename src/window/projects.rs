@@ -277,13 +277,17 @@ impl AppWindow {
     }
 
     fn project_view_current(view: &ProjectView) -> bool {
-        let digest = view.dir.parent().and_then(|dir| dir.file_name()).and_then(|name| name.to_str());
-        digest.is_some_and(|digest| project::generation_current(&mods::app_dir(), &view.repo, digest))
+        view.approval(mods::app_dir()).current()
+    }
+
+    pub(super) fn project_approval(&self, owner: &str) -> Option<project::Approval> {
+        if self.folders.contains_key(owner) { return None; }
+        let (_, view) = self.projects.views.get(owner)?;
+        Some(view.approval(mods::app_dir()))
     }
 
     pub(super) fn project_request_current(&self, owner: &str) -> bool {
-        !self.folders.contains_key(owner) && self.projects.views.get(owner)
-            .is_some_and(|(_, view)| Self::project_view_current(view))
+        self.project_approval(owner).is_some_and(|approval| approval.current())
     }
 
     pub(super) fn project_palette(&self, window: &Window, cx: &App) -> Vec<Value> {

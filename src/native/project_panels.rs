@@ -300,7 +300,7 @@ impl Panel {
                         view,
                     }) => {
                         let repo = view.repo.clone();
-                        match mount(id, generation.clone(), view, window, cx) {
+                        match mount(id, generation.clone(), view, &panel.home, window, cx) {
                             Ok(loaded) => {
                                 panel.loaded = Some(loaded);
                                 panel.watch_generation(repo, generation, window, cx);
@@ -361,6 +361,7 @@ fn mount(
     id: String,
     generation: String,
     view: project::View,
+    home: &Path,
     window: &mut Window,
     cx: &mut App,
 ) -> anyhow::Result<Mounted> {
@@ -375,12 +376,15 @@ fn mount(
         mods::KIT_VIEW_OWNER,
         NEXT.fetch_add(1, Ordering::Relaxed)
     );
-    let copy = mods::prepare_load(
+    let approval = view.approval(home.to_path_buf());
+    anyhow::ensure!(approval.current(), "Project mod approval changed");
+    let copy = mods::prepare_project_load(
         &mods::Instance {
             name: id.clone(),
             props: Value::Null,
         },
-        Some(owner.clone()),
+        owner.clone(),
+        approval,
     );
     let root = runtime.try_load(&view.dir, window, cx)?;
     Ok(Mounted {

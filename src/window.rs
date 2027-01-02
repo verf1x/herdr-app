@@ -2164,11 +2164,15 @@ impl AppWindow {
         let project = copy.inst.props.get("overlay").and_then(Value::as_str)
             .and_then(|id| self.overlays.iter().find(|o| o.id == id)).and_then(|o| o.project.clone())
             .or_else(|| self.project_owner(&copy.inst.name));
-        if project.as_ref().is_some_and(|owner| !self.project_request_current(owner)) {
-            copy.error = Some("Project mod approval changed".into());
-            return copy;
-        }
-        copy.id = mods::prepare_load(&copy.inst, project);
+        copy.id = if let Some(owner) = project {
+            let Some(approval) = self.project_approval(&owner).filter(|approval| approval.current()) else {
+                copy.error = Some("Project mod approval changed".into());
+                return copy;
+            };
+            mods::prepare_project_load(&copy.inst, owner, approval)
+        } else {
+            mods::prepare_load(&copy.inst, None)
+        };
         self.mod_stamps.borrow_mut().entry(copy.inst.name.clone()).or_insert_with(|| crate::files::mod_stamp(&folder.dir));
         match runtime.try_load(&folder.dir, window, cx) {
             Ok(root) => {

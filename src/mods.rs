@@ -1432,7 +1432,16 @@ fn settings_frame_declarations() -> String {
 pub(crate) const KIT_VIEW_OWNER: &str = "kit-panel:";
 pub(crate) const PROJECT_KIT_MESSAGE: &str = "_project_kit_message";
 
-fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
+fn module(inst: Instance, copy: u64, project: Option<String>, approval: Option<crate::project_mods::Approval>) -> HostModule {
+    let require_approval = move || {
+        if approval.as_ref().is_some_and(|approval| !approval.current()) {
+            return Err(HostError::new("Project mod approval changed"));
+        }
+        Ok(())
+    };
+    let exec_approval = require_approval.clone();
+    let read_approval = require_approval.clone();
+    let write_approval = require_approval.clone();
     // The reserved Kit mailbox belongs to the project copy that sends its
     // Run request. All other shared keys retain profile-wide semantics.
     let project_message = project.as_deref()
@@ -1468,12 +1477,14 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
     let click_mod = inst.name.clone();
     let (notify_as, withdraw_as) = (inst.name.clone(), inst.name.clone());
     let module = HostModule::new("herdr")
-        .async_function("exec", |a| {
+        .async_function("exec", move |a| {
+            exec_approval()?;
             let command = a.string(0)?.to_owned();
             if checking() { tracing::warn!("check: mod exec'd `{command}`; the child runs for real"); }
             Ok(exec_future(command, strings(a.get(1)), opt_str(a.get(2), "cwd"), opt_str(a.get(2), "on"), exec_limit(a.get(2))?))
         })
-        .async_function("readTextFile", |a| {
+        .async_function("readTextFile", move |a| {
+            read_approval()?;
             let path = a.string(0)?.to_owned();
             let on = opt_str(a.get(1), "on");
             let read = crate::mod_files::read_with(on, path, |on, path| match on {
@@ -1491,13 +1502,15 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
                 Ok(text.map(HostValue::from).unwrap_or(HostValue::Null))
             })
         })
-        .async_function("writeTextFile", |a| {
+        .async_function("writeTextFile", move |a| {
+            write_approval()?;
             let expected = a.get(2).and_then(|v| match v { HostValue::Str(s) => Some(s.clone()), _ => None });
             let path = a.string(0)?.to_owned();
             if checking() { tracing::warn!("check: mod wrote `{path}`; the write lands for real"); }
             Ok(crate::mod_files::write_text(path, a.string(1)?.to_owned(), expected))
         })
-        .async_function("hc", |a| {
+        .async_function("hc", move |a| {
+            require_approval()?;
             if checking() { tracing::warn!("check: mod called hc; it runs for real"); }
             Ok(exec_future("hc".into(), strings(a.get(0)), None, None, EXEC_LIMIT))
         })
@@ -1868,12 +1881,18 @@ pub fn install_policy() -> async_channel::Receiver<Request> {
 /// module. Persistent storage is shared by path.
 /// Readies the next load of `inst`; returns the copy's number (for commands).
 pub fn prepare_load(inst: &Instance, project: Option<String>) -> u64 {
-    let (copy, policy) = mod_policy(inst, project);
+    let (copy, policy) = mod_policy(inst, project, None);
     herdr_shell::policy::set_default(policy);
     copy
 }
 
-fn mod_policy(inst: &Instance, project: Option<String>) -> (u64, herdr_shell::policy::Policy) {
+pub(crate) fn prepare_project_load(inst: &Instance, owner: String, approval: crate::project_mods::Approval) -> u64 {
+    let (copy, policy) = mod_policy(inst, Some(owner), Some(approval));
+    herdr_shell::policy::set_default(policy);
+    copy
+}
+
+fn mod_policy(inst: &Instance, project: Option<String>, approval: Option<crate::project_mods::Approval>) -> (u64, herdr_shell::policy::Policy) {
     let copy = COPY_SEQ.with(|s| {
         s.set(s.get() + 1);
         s.get()
@@ -1885,7 +1904,7 @@ fn mod_policy(inst: &Instance, project: Option<String>) -> (u64, herdr_shell::po
         // The shipped palette reads manifests even when the app home is outside the login home.
         .with_capabilities(capabilities_at(home(), app_dir(), inst.name == "frame-palette"))
         .with_shared_storage_path(path)
-        .with_host_module(module(inst.clone(), copy, project))
+        .with_host_module(module(inst.clone(), copy, project, approval))
         .expect("herdr module is valid");
     (copy, policy)
 }
@@ -1910,7 +1929,7 @@ pub fn handle_link(
     cx: &mut App,
 ) -> impl std::future::Future<Output = anyhow::Result<String>> + use<> {
     use std::{future::{Future, poll_fn}, pin::pin, task::Poll};
-    let (_, policy) = mod_policy(&Instance { name: name.to_owned(), props: Value::Null }, None);
+    let (_, policy) = mod_policy(&Instance { name: name.to_owned(), props: Value::Null }, None, None);
     let call = herdr_shell::ShellRuntime::call_module(dir, "link.js", "handleLink", click, Rc::new(policy), window, cx);
     let timeout = cx.background_executor().timer(Duration::from_secs(30));
     async move {
@@ -2412,13 +2431,13 @@ mod tests {
     fn loading_copies_reclaims_closed_command_channels_without_dispatch() {
         std::thread::spawn(|| {
             let inst = Instance { name: "test".into(), props: Value::Null };
-            let live = module(inst.clone(), 1, None);
+            let live = module(inst.clone(), 1, None, None);
             for copy in 2..102 {
-                drop(module(inst.clone(), copy, None));
+                drop(module(inst.clone(), copy, None, None));
                 COMMANDS.with_borrow(|commands| assert!(commands.len() <= 2));
             }
             drop(live);
-            let last = module(inst, 102, None);
+            let last = module(inst, 102, None, None);
             COMMANDS.with_borrow(|commands| assert_eq!(commands.len(), 1));
             drop(last);
         }).join().unwrap();
