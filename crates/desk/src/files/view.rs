@@ -1438,7 +1438,7 @@ impl Render for FilesView {
         let live = self.paper().and_then(|p| p.read(cx).live(cx));
         self.previews.look_at(live, window, cx);
         let model = self.model.read(cx);
-        let room = crate::shell::room(model, window);
+        let room = crate::shell::room(model, window, look);
         let width = model.desk.kept.panel.width(self.paper().is_some(), room);
         let paper = self.paper().cloned();
         let view = div()

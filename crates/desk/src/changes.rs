@@ -1691,7 +1691,7 @@ impl Render for ChangesView {
         let waits = model.root().is_some() && !checkout.is_some_and(Checkout::is_read);
         self.wait(waits, before, cx);
         let model = self.model.read(cx);
-        let room = crate::shell::room(model, window);
+        let room = crate::shell::room(model, window, look);
         let width = model.desk.kept.panel.width(true, room);
         let height = f32::from(window.viewport_size().height) - BAR;
         let remote = model.remote_machine().is_some();

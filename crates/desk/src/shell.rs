@@ -729,7 +729,7 @@ impl Shell {
 
     fn top(&self, window: &Window, look: Look, cx: &mut Context<Self>) -> gpui::Div {
         let model = self.model.read(cx);
-        let width = room(model, window);
+        let width = room(model, window, look);
         let compact = width < NAMED;
         let hidden = model.desk.list_hidden();
         let left = if hidden { side::lights(window) } else { 12. };
@@ -914,7 +914,7 @@ impl Shell {
     ) -> gpui::Stateful<gpui::Div> {
         let model = self.model.read(cx);
         let on = model.desk.kept.panel.tab == Some(tab);
-        let named = room(model, window) >= NAMED;
+        let named = room(model, window, look) >= NAMED;
         let (id, mark, words, key) = match tab {
             Tab::Guest => unreachable!("installed tabs have their own buttons"),
             Tab::Files => ("files-tab", "files", tr::FILES.get(), "files"),
@@ -999,7 +999,7 @@ impl Shell {
         let tab = tab?;
         let model = self.model.read(cx);
         let panel = &model.desk.kept.panel;
-        let available = room(model, window);
+        let available = room(model, window, look);
         let cached = |view: gpui::AnyView| view.cached(StyleRefinement::default().size_full());
         let (panel_view, width) = match tab {
             Tab::Guest => {
@@ -1339,8 +1339,8 @@ impl Shell {
 }
 
 /// Leave the title bar reachable when a wide sidebar is restored on a small screen.
-fn list_width(model: &Model, window: &Window) -> f32 {
-    let inset = if model.desk.kept.window_theme == crate::launch::WindowTheme::Stillglass {
+fn list_width(model: &Model, window: &Window, look: Look) -> f32 {
+    let inset = if look.stillglass {
         side::GLASS_LEFT
     } else {
         0.
@@ -1349,10 +1349,10 @@ fn list_width(model: &Model, window: &Window) -> f32 {
 }
 
 /// The width of the conversation and the panel together.
-pub fn room(model: &Model, window: &Window) -> f32 {
+pub fn room(model: &Model, window: &Window, look: Look) -> f32 {
     let list = match model.desk.list_hidden() || model.desk.drawer.is_some() {
         true => 0.,
-        false => list_width(model, window),
+        false => list_width(model, window, look),
     };
     f32::from(window.viewport_size().width) - list
 }
@@ -1416,7 +1416,7 @@ impl Render for Shell {
         let right = -arrive("native-panel", show_panel);
         let panel = self.panel(window, look, right, cx);
         let width = window.viewport_size().width;
-        let available = room(self.model.read(cx), window);
+        let available = room(self.model.read(cx), window, look);
         let left_width = f32::from(width) - available;
         let right_width = panel.as_ref().map_or(0., |(_, width)| width.min(available));
         // The middle of the free space is offset from the window's centre
@@ -1441,7 +1441,7 @@ impl Render for Shell {
                 .relative()
                 .left(px(left))
                 .h_full()
-                .w(px(list_width(model, window)))
+                .w(px(list_width(model, window, look)))
                 .when(drawer, |d| d.absolute().inset_0().size_full().occlude())
                 .flex_none()
                 .when(look.stillglass && !drawer, |d| {
@@ -1787,7 +1787,7 @@ impl Render for Shell {
                                     let end = window.viewport_size().width;
                                     let wide = f32::from(end - event.event.position.x).round();
                                     shell.model.update(cx, |model, cx| {
-                                        let most = room(model, window) - crate::panel::TALK;
+                                        let most = room(model, window, Look::of(cx)) - crate::panel::TALK;
                                         let wide = wide.min(most).max(crate::panel::LEAST);
                                         let files = model.desk.kept.panel.tab == Some(Tab::Files);
                                         if model.desk.kept.panel.tab == Some(Tab::Guest)
