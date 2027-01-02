@@ -1462,23 +1462,23 @@ impl Render for Shell {
             self.auto_hidden_sidebar = false;
             self.auto_hide_suppressed = false;
         }
-        let auto_hide_list = {
-            let model = self.model.read(cx);
-            panel_open
-                && !self.auto_hidden_sidebar
-                && !self.auto_hide_suppressed
-                && !model.desk.kept.list_hidden
-                && f32::from(window.viewport_size().width)
-                    - crate::panel::TALK * 2.
-                    < 180.
-        };
+        let narrow_panel = f32::from(window.viewport_size().width)
+            - crate::panel::TALK * 2.
+            < 180.;
+        let auto_hide_list = panel_open
+            && !self.auto_hidden_sidebar
+            && !self.auto_hide_suppressed
+            && narrow_panel;
         if auto_hide_list {
+            let already_hidden = self.model.read(cx).desk.kept.list_hidden;
             self.auto_hidden_sidebar = true;
-            self.model.update(cx, |model, cx| {
-                model.desk.kept.list_hidden = true;
-                model.save(cx);
-                cx.notify();
-            });
+            if !already_hidden {
+                self.model.update(cx, |model, cx| {
+                    model.desk.kept.list_hidden = true;
+                    model.save(cx);
+                    cx.notify();
+                });
+            }
         }
         let model = self.model.read(cx);
         let show_list = !model.desk.list_hidden();
