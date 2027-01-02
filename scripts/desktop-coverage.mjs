@@ -115,7 +115,7 @@ function indexLogs(logs) {
       const running = /^\s*Running (.+) \(([^)]+)\)$/.exec(line);
       if (running) {
         const binary = running[2].split(/[\\/]/).at(-1).replace(/-[a-f0-9]{16}(?:\.exe)?$/, "");
-        suite = `${running[1]} (${binary})`;
+        suite = `${running[1].replaceAll("\\", "/")} (${binary})`;
       }
       const result = resultLine.exec(line.trim());
       const inferred = split?.get(index);

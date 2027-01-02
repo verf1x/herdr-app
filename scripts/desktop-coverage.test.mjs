@@ -157,3 +157,12 @@ test("partial, nested, overlapping and inconsistent nocapture evidence stays unr
   }
   assert.equal(costReport(...release.split("\nok\n")).summary.missing, 2);
 });
+
+test("combines Cargo paths across Windows and Linux without hiding a failure", () => {
+  const report = analyze(baseline("TH-1"), row("TH-1", "`client/src/home.rs` `same`"), [
+    log("Running unittests src/lib.rs (/tmp/client-f0f1536fb90865bb)\ntest home::same ... ok"),
+    log("Running unittests src\\lib.rs (D:\\tmp\\client-2172b04ea3b343f7.exe)\r\ntest home::same ... FAILED", "win.log"),
+  ]);
+  assert.equal(report.rows[0].status, "failed");
+  assert.equal(report.rows[0].checks[0].observations.length, 2);
+});
