@@ -143,7 +143,8 @@ fn stillglass_insets_the_sidebar_and_aligns_the_window_title(cx: &mut TestAppCon
     assert_eq!(title.center().y, plain_title.center().y + px(4.));
     assert_eq!(bounds(&mut scene, "search").top(), px(58.));
     let body = bounds(&mut scene, "workspace-body");
-    assert_eq!((body.right(), body.bottom()), (px(1172.), px(772.)));
+    assert_eq!((body.right(), body.bottom()), (px(1166.), px(768.)));
+    assert_eq!(body.top(), px(50.));
 
     scene.press("preferences");
     scene.frame(240);

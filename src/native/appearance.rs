@@ -184,6 +184,9 @@ fn shipped_native_themes_survive_restart_and_keep_profile_keys() {
         if name == "paper" {
             assert_eq!(look.back, Look::light().back);
             assert_eq!(look.side, settings::color("chrome"));
+        } else if name == "stillglass" {
+            assert_eq!(look.back, settings::color("background"));
+            assert_eq!(look.side, settings::color("chrome"));
         } else if !light {
             assert_eq!(look.back, settings::color("chrome"));
             assert_eq!(look.side, settings::color("background"));
