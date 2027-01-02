@@ -34,6 +34,8 @@ fn switching_agents_during_model_search_shows_the_new_catalogue_above_the_draft(
     scene.write("keep this draft");
     scene.adapter(true);
     scene.press("model");
+    let agents = scene.cx.debug_bounds("choice: codex").unwrap();
+    assert!(agents.bottom() <= scene.cx.debug_bounds("pick-model-m0").unwrap().top());
     scene.spoken_click("More: 8");
     scene.write("m12");
     assert!(scene.sees("pick-model-m12") && !scene.sees("pick-model-m0"));
@@ -45,7 +47,10 @@ fn switching_agents_during_model_search_shows_the_new_catalogue_above_the_draft(
     assert!(scene.sees("pick-model-big") && scene.sees("pick-model-small"));
     assert!(!scene.sees("pick-model-m12"));
     scene.keys("escape");
+    assert!(!scene.sees("popup: model"));
     assert_eq!(scene.field(), "keep this draft");
+    scene.write("!");
+    assert_eq!(scene.field(), "keep this draft!");
     assert!(scene.sent().is_empty());
 }
 

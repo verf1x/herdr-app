@@ -89,7 +89,26 @@ pub(crate) fn model_lines(model: &Model, words: &str) -> Lines {
     let told = model.here().and_then(|o| o.head.model.clone());
     let known = desk.model(told.as_deref());
     let is_whole = menu::is_whole(model, "model");
-    let mut lines = vec![Line::Head(agent_label(model, agent))];
+    let agents: Vec<_> = desk.agents.iter().filter(|a| a.installed).collect();
+    // Buttons above search results leave Up, Down and Enter to the models.
+    // Keep individual keyboard choices for larger teams in the short menu.
+    let heading = if agents.len() == 2 || (is_whole && agents.len() > 2) {
+        Line::Buttons(
+            agents
+                .iter()
+                .map(|a| {
+                    (
+                        agent_label(model, a),
+                        a.agent == agent.agent,
+                        Do::Agent(a.agent.clone()),
+                    )
+                })
+                .collect(),
+        )
+    } else {
+        Line::Head(agent_label(model, agent))
+    };
+    let mut lines = vec![heading];
     if agent.models.is_empty() {
         // Where the agent can say it only once it has started.
         let words = match model.commands() {
@@ -109,36 +128,16 @@ pub(crate) fn model_lines(model: &Model, words: &str) -> Lines {
         &mut lines,
     );
     if !is_whole {
-        let agents = desk
-            .agents
-            .iter()
-            .filter(|a| a.installed)
-            .collect::<Vec<_>>();
-        if agents.len() > 1 {
+        if agents.len() > 2 {
             lines.push(Line::Rule);
-            if agents.len() == 2 {
-                lines.push(Line::Buttons(
-                    agents
-                        .into_iter()
-                        .map(|a| {
-                            (
-                                agent_label(model, a),
-                                a.agent == agent.agent,
-                                Do::Agent(a.agent.clone()),
-                            )
-                        })
-                        .collect(),
-                ));
-            } else {
-                lines.extend(agents.into_iter().map(|a| {
-                    Line::pick(
-                        agent_label(model, a),
-                        a.agent == agent.agent,
-                        Do::Agent(a.agent.clone()),
-                    )
-                    .with(feed::icons::agent_mark(&a.agent))
-                }));
-            }
+            lines.extend(agents.into_iter().map(|a| {
+                Line::pick(
+                    agent_label(model, a),
+                    a.agent == agent.agent,
+                    Do::Agent(a.agent.clone()),
+                )
+                .with(feed::icons::agent_mark(&a.agent))
+            }));
         }
         if installable(model).next().is_some() {
             lines.push(Line::pick(tr::INSTALL_AGENT.get(), false, Do::Installers).with("plus"));

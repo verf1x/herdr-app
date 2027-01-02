@@ -373,6 +373,19 @@ fn take(model: &Entity<Model>, act: Do, window: &mut Window, cx: &mut App) {
             _ => {}
         }
     }
+    if matches!(act, Do::Agent(_)) && is_whole(model.read(cx), "model") {
+        model.update(cx, |m, cx| {
+            let Some(menu) = &mut m.menu else { return };
+            menu.focus.focus(window, cx);
+            menu.field = None;
+            menu.whole = false;
+            menu.chosen = None;
+            menu.scroll.scroll_to_item(0);
+            m.run(act, window, cx);
+            refresh(m, false, cx);
+        });
+        return;
+    }
     if act == Do::Installers {
         model.update(cx, |m, cx| {
             let Some(menu) = &mut m.menu else { return };
@@ -838,6 +851,18 @@ fn draw_line(n: usize, line: &Line, chosen: bool, model: &Entity<Model>, look: L
                     .text_size(px(SMALL))
                     .text_color(if *on { look.text } else { look.muted })
                     .hover(|s| s.text_color(look.text))
+                    .when_some(
+                        match act {
+                            Do::Agent(id) => Some(feed::icons::agent_mark(id)),
+                            _ => None,
+                        },
+                        |d, mark| {
+                            d.flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .child(feed::icons::glyph(mark, 13., look.muted, look))
+                        },
+                    )
                     .child(name.clone())
                     .on_click(press(act))
             });

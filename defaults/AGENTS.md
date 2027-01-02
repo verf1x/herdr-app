@@ -17,7 +17,9 @@ offers System, Light, Dark, Stillglass, Atom One Dark and Win98. The choice is s
 External browsers and video playback remain available. In a chat, right-click
 selected text on a local page and choose “Quote selection in draft”. The user
 can edit the quote before sending it.
-The built-in model picker is the default. To use the optional Codex Orbit mod,
+The built-in model picker is the default. In the full model list, use the
+agent buttons above the results to switch catalogues. This clears the search
+and keeps the message draft. To use the optional Codex Orbit mod,
 install it in `mods/orbit` and set `"model_picker": "orbit"` in settings.json.
 Remove that setting to return to the built-in picker. Turn off “Open panel
 file requests in Herdr” to ignore requests from panels. Turn off “Intercept agent
