@@ -45,7 +45,16 @@ fn received(r: &mut Real) -> Vec<String> {
 
 #[gpui::test]
 fn the_first_answer_while_away_is_marked_on_the_resumed_page(cx: &mut TestAppContext) {
-    let rig = Rig::new("return-marker", USUAL);
+    background_answer(cx, "return-marker", "row-c1");
+}
+
+#[gpui::test]
+fn returning_by_tab_marks_the_background_answer_without_moving_the_draft(cx: &mut TestAppContext) {
+    background_answer(cx, "return-tab", "thread-tab-0");
+}
+
+fn background_answer(cx: &mut TestAppContext, name: &'static str, via: &'static str) {
+    let rig = Rig::new(name, USUAL);
     let mut observer = rig.view();
     observer.begin(&rig, "claude");
     create(&mut observer, &rig, "site");
@@ -71,7 +80,7 @@ fn the_first_answer_while_away_is_marked_on_the_resumed_page(cx: &mut TestAppCon
     assert_eq!(r.scene.field(), "site draft");
     assert!(r.texts().is_empty());
 
-    r.scene.press("thread-tab-0");
+    r.scene.press(via);
     r.done("claude", "hold stream");
     assert_eq!(r.current().chat, CHAT);
     assert_eq!(r.texts(), ["Working", "Done: hold stream"]);
