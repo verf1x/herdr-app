@@ -259,6 +259,8 @@ pub struct Shell {
     viewport: Pixels,
     pulled: bool,
     sidebar_grab: f32,
+    /// Bounds fixed for the duration of a sidebar drag.
+    sidebar_bounds: Option<(f32, f32)>,
     pub(crate) blur_applied: bool,
     /// The field (or another control) covered by the temporary thread list.
     drawer_back: Option<FocusHandle>,
@@ -449,6 +451,7 @@ impl Shell {
             viewport: window.viewport_size().width,
             pulled: false,
             sidebar_grab: 0.,
+            sidebar_bounds: None,
             blur_applied: false,
             drawer_back: None,
         }
@@ -1389,7 +1392,16 @@ fn list_width(model: &Model, window: &Window, look: Look) -> f32 {
     } else {
         0.
     };
-    (side::width(model) + inset).min((f32::from(window.viewport_size().width) - 320.).max(180.))
+    let panel_reserve = model
+        .desk
+        .kept
+        .panel
+        .tab
+        .is_some()
+        .then_some(crate::panel::LEAST)
+        .unwrap_or(0.);
+    (side::width(model) + inset)
+        .min((f32::from(window.viewport_size().width) - 320. - panel_reserve).max(180.))
 }
 
 /// The width of the conversation and the panel together.
@@ -1932,16 +1944,21 @@ impl Render for Shell {
                         .on_mouse_down(
                             gpui::MouseButton::Left,
                             cx.listener(move |shell, event: &gpui::MouseDownEvent, _, _| {
+                                let current = (left_width - inset).clamp(180., 600.);
+                                let lower = current.min(220.);
+                                let upper = sidebar_limit.max(current).min(600.);
                                 shell.sidebar_grab =
                                     f32::from(event.position.x) - left_width - left;
+                                shell.sidebar_bounds = Some((lower, upper));
                             }),
                         )
                         .on_drag(PullSidebar, |_, _, _, cx| cx.new(|_| Empty))
                         .on_drag_move(cx.listener(
                             move |shell, event: &DragMoveEvent<PullSidebar>, _, cx| {
-                                let current = (left_width - inset).clamp(180., 600.);
-                                let lower = current.min(220.);
-                                let upper = sidebar_limit.max(current).min(600.);
+                                let (lower, upper) = shell.sidebar_bounds.unwrap_or_else(|| {
+                                    let current = (left_width - inset).clamp(180., 600.);
+                                    (current.min(220.), sidebar_limit.max(current).min(600.))
+                                });
                                 let width = (f32::from(event.event.position.x)
                                     - inset
                                     - shell.sidebar_grab)

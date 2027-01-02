@@ -462,6 +462,7 @@ fn dragging_the_sidebar_keeps_the_width_without_the_glass_inset(cx: &mut TestApp
 
 #[gpui::test]
 fn the_sidebar_grip_hides_when_a_panel_would_leave_no_chat_room(cx: &mut TestAppContext) {
+    use gpui::{px, size};
     let mut scene = Scene::new(cx, None, vec![]);
     scene.cx.simulate_resize(size(px(800.), px(780.)));
     scene.frame(240);
