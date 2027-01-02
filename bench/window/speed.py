@@ -115,6 +115,12 @@ def measure(window):
             state = window.state()
             if state.get("open") != window.chat or state.get("panel", {}).get("tab") != tab:
                 raise RuntimeError(f"{name}: wrong thread or panel")
+            if name in {"source", "markdown"}:
+                window.shot(name + "-opened")
+                if name == "markdown" and (
+                    window.out / "markdown-opened.png"
+                ).read_bytes() == (window.out / "source-opened.png").read_bytes():
+                    raise RuntimeError("markdown: opening README did not change the visible file")
             report.update(processes=system, exited_since_start=exited(before, after),
                           cpu_scope="present_at_end", storage=storage(window.home / "state"))
             samples[name] = report

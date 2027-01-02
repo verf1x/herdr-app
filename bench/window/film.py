@@ -140,5 +140,7 @@ if __name__ == "__main__":
     args = cli.parse_args()
     result = read(args.clip, prove=args.prove)
     print(json.dumps(result, indent=2))
-    if args.check and (result["issues"] or not result["changes"]):
+    # A side panel can change while the feed stays completely still. This is
+    # a feed-scroll check, so require feed motion when re-validating a clip.
+    if args.check and (result["issues"] or not result["changes"] or not result["motion"]):
         raise SystemExit(1)

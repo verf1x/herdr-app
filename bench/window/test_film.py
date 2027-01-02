@@ -36,6 +36,16 @@ class Transitions(unittest.TestCase):
         result = self.inspect([0] * len(self.base), [0] * len(self.base))
         self.assertFalse(result["issues"])
 
+    def test_side_pane_changes_do_not_count_as_feed_motion(self):
+        result = film.inspect(
+            [-17, 0, 17],
+            {"feed": [self.base, self.base, self.base],
+             "list": [self.base, self.other, self.base]},
+            ["feed", "list"],
+        )
+        self.assertTrue(result["changes"])
+        self.assertFalse(result["motion"])
+
     def test_no_match_is_invented_for_a_repeated_line(self):
         self.assertEqual(film.scroll([1, 2, 3] * 40, [2, 3, 1] * 40), 0)
 
