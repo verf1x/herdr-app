@@ -49,9 +49,9 @@ fn stillglass_insets_the_sidebar_and_aligns_the_window_title(cx: &mut TestAppCon
     let mut scene = Scene::new(cx, None, vec![]);
     scene.cx.simulate_resize(size(px(1180.), px(780.)));
     scene.frame(240);
-    let bounds = |scene: &Scene, id| scene.cx.debug_bounds(id).unwrap();
-    let plain = bounds(&scene, "desk-sidebar");
-    let plain_title = bounds(&scene, "fresh-bar-title");
+    let bounds = |scene: &mut Scene, id| scene.cx.debug_bounds(id).unwrap_or_else(|| panic!("missing {id}"));
+    let plain = bounds(&mut scene, "desk-sidebar");
+    let plain_title = bounds(&mut scene, "fresh-bar-title");
     assert_eq!(
         (plain.left(), plain.top(), plain.bottom()),
         (px(0.), px(0.), px(780.))
@@ -63,14 +63,14 @@ fn stillglass_insets_the_sidebar_and_aligns_the_window_title(cx: &mut TestAppCon
     scene.keys("escape");
     scene.frame(240);
 
-    let sidebar = bounds(&scene, "desk-sidebar");
+    let sidebar = bounds(&mut scene, "desk-sidebar");
     assert_eq!((sidebar.left(), sidebar.top()), (px(6.), px(4.)));
     assert_eq!((sidebar.size.width, sidebar.bottom()), (px(268.), px(776.)));
-    let title = bounds(&scene, "fresh-bar-title");
+    let title = bounds(&mut scene, "fresh-bar-title");
     assert_eq!(title.left(), sidebar.right() + px(12.));
     assert_eq!(title.center().y, plain_title.center().y + px(4.));
-    assert_eq!(bounds(&scene, "search").top(), px(58.));
-    let body = bounds(&scene, "workspace-body");
+    assert_eq!(bounds(&mut scene, "search").top(), px(58.));
+    let body = bounds(&mut scene, "workspace-body");
     assert_eq!((body.right(), body.bottom()), (px(1172.), px(772.)));
 
     scene.press("preferences");
@@ -78,8 +78,8 @@ fn stillglass_insets_the_sidebar_and_aligns_the_window_title(cx: &mut TestAppCon
     scene.press("theme-light");
     scene.keys("escape");
     scene.frame(240);
-    assert_eq!(bounds(&scene, "desk-sidebar"), plain);
-    assert_eq!(bounds(&scene, "fresh-bar-title").origin, plain_title.origin);
+    assert_eq!(bounds(&mut scene, "desk-sidebar"), plain);
+    assert_eq!(bounds(&mut scene, "fresh-bar-title").origin, plain_title.origin);
 }
 
 #[gpui::test]
