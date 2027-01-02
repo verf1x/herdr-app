@@ -188,24 +188,33 @@ impl AppWindow {
         let p = &mut self.projects;
         p.check |= recheck;
         let Some(cwd) = cwd else { return };
-        if !p.check || p.busy || p.offer.is_some() { return; }
+        if !p.check || p.busy { return; }
         p.check = false;
         p.busy = true;
-        let records = p.records.clone();
+        let previous = p.records.clone();
+        let offered = p.offer.is_some();
         cx.spawn_in(window, async move |this, cx| {
             let asked = cwd.clone();
             let answer = cx.background_executor().spawn(async move {
+                let home = mods::app_dir();
+                let records = project::records(&home).ok()?;
+                let refreshed = (records != previous).then(|| project::views(&home, &records));
+                if offered && refreshed.is_none() { return None; }
                 let Ok(repo) = project::main_checkout(&asked) else { return None };
                 let result = match &repo {
                     Some(r) => project::offer(r, records.get(r).unwrap_or(&Default::default())),
                     None => Ok(None),
                 };
-                Some((repo, result))
+                Some((repo, result, records, refreshed))
             }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.projects.busy = false;
                 if this.projects.cwd.as_ref() != Some(&cwd) { return; }
-                let Some((repo, result)) = answer else { return };
+                let Some((repo, result, records, refreshed)) = answer else { return };
+                if let Some(views) = refreshed {
+                    this.projects.offer = None;
+                    for task in this.apply_projects(None, records, views, window, cx) { task.detach(); }
+                }
                 if let Some(r) = &repo { this.projects.known.insert(cwd.clone(), r.clone()); }
                 else { this.projects.known.remove(&cwd); }
                 this.show_project(repo.clone(), window, cx);
@@ -263,13 +272,24 @@ impl AppWindow {
     }
 
     pub(super) fn project_folder(&self, id: &str) -> Option<&Found> {
-        self.projects.views.get(id).map(|(folder, _)| folder)
+        let (folder, view) = self.projects.views.get(id)?;
+        Self::project_view_current(view).then_some(folder)
+    }
+
+    fn project_view_current(view: &ProjectView) -> bool {
+        let digest = view.dir.parent().and_then(|dir| dir.file_name()).and_then(|name| name.to_str());
+        digest.is_some_and(|digest| project::generation_current(&mods::app_dir(), &view.repo, digest))
+    }
+
+    pub(super) fn project_request_current(&self, owner: &str) -> bool {
+        !self.folders.contains_key(owner) && self.projects.views.get(owner)
+            .is_some_and(|(_, view)| Self::project_view_current(view))
     }
 
     pub(super) fn project_palette(&self, window: &Window, cx: &App) -> Vec<Value> {
         if self.project_cwd(window, cx) != self.projects.cwd { return vec![]; }
         self.projects.views.iter().filter_map(|(id, (_, v))| {
-            (Some(&v.repo) == self.projects.repo.as_ref() && !self.folders.contains_key(id))
+            (Some(&v.repo) == self.projects.repo.as_ref() && !self.folders.contains_key(id) && Self::project_view_current(v))
                 .then(|| json!({"id":id,"name":v.name,"palette":v.manifest["palette"],"open":self.copies.contains_key(&format!("overlay:mod-{id}"))}))
         }).collect()
     }
@@ -282,7 +302,8 @@ impl AppWindow {
     }
 
     fn decide_project(&mut self, offer: &Arc<Offer>, yes: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.project_cwd(window, cx) != self.projects.cwd || !self.projects.offer.as_ref().is_some_and(|o| Arc::ptr_eq(o, offer)) { return; }
+        let Some(cwd) = self.project_cwd(window, cx) else { return };
+        if self.projects.cwd.as_ref() != Some(&cwd) || !self.projects.offer.as_ref().is_some_and(|o| Arc::ptr_eq(o, offer)) { return; }
         let offer = self.projects.offer.take().unwrap();
         self.projects.busy = true;
         cx.notify();
@@ -290,8 +311,8 @@ impl AppWindow {
             let repo = offer.repo.clone();
             let result = cx.background_executor().spawn(async move {
                 let home = mods::app_dir();
-                offer.decide(&home, yes).map(|(records, saved)| {
-                    let views = yes.then(|| project::views(&home, &records));
+                offer.decide_current(&home, &cwd, yes).map(|(records, saved)| {
+                    let views = project::views(&home, &records);
                     (records, views, saved)
                 })
             }).await;
@@ -299,14 +320,17 @@ impl AppWindow {
                 this.projects.check = true;
                 this.projects.busy = false;
                 match result {
-                    Ok((records, Some(views), saved)) => {
+                    Ok((records, views, saved)) => {
                         let old = this.projects.records.remove(&repo);
-                        let closing = this.apply_projects(Some(&repo), records, views, window, cx);
+                        let closing = this.apply_projects(None, records, views, window, cx);
                         if let Some(path) = saved { this.layout_notice("Kept previous project mods", &path.display().to_string(), window, cx); }
+                        if !yes {
+                            for task in closing { task.detach(); }
+                            return None;
+                        }
                         this.projects.busy = true;
                         return Some((old.unwrap_or_default(), closing));
                     }
-                    Ok((records, None, _)) => this.projects.records = records,
                     Err(e) => this.error_notice("Could not save project mods", &e.to_string(), window, cx),
                 }
                 None

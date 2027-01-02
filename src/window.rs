@@ -2164,6 +2164,10 @@ impl AppWindow {
         let project = copy.inst.props.get("overlay").and_then(Value::as_str)
             .and_then(|id| self.overlays.iter().find(|o| o.id == id)).and_then(|o| o.project.clone())
             .or_else(|| self.project_owner(&copy.inst.name));
+        if project.as_ref().is_some_and(|owner| !self.project_request_current(owner)) {
+            copy.error = Some("Project mod approval changed".into());
+            return copy;
+        }
         copy.id = mods::prepare_load(&copy.inst, project);
         self.mod_stamps.borrow_mut().entry(copy.inst.name.clone()).or_insert_with(|| crate::files::mod_stamp(&folder.dir));
         match runtime.try_load(&folder.dir, window, cx) {
@@ -3542,6 +3546,7 @@ impl AppWindow {
         let Some(command) = crate::commands::find(name) else {
             // `<mod>.<command>` goes to that mod's nextCommand().
             if let Some((m, c)) = name.split_once('.')
+                && (self.project_owner(m).is_none() || self.project_request_current(m))
                 && mods::send_command(m, c)
             {
                 return json!({ "ok": true });
@@ -4780,7 +4785,7 @@ impl AppWindow {
     fn handle(&mut self, req: Request, window: &mut Window, cx: &mut Context<Self>) {
         match req {
             Request::FromProject { owner, request } => {
-                if self.project_owner(&owner).is_none() { return; }
+                if !self.project_request_current(&owner) { return; }
                 self.projects.opener = Some(owner);
                 self.handle(*request, window, cx);
                 self.projects.opener = None;
@@ -7720,10 +7725,14 @@ mod tests {
                 id:"revoked".into(), spec:json!({"kind":"window","mod":"heavy"})
             })}, window, cx);
             assert!(!this.overlays.iter().any(|o| o.id == "revoked"));
-            this.close_overlay(&format!("mod-{id}"), window, cx);
             let denied = this.run_as("mod.open", json!({"name":id}), false, window, cx);
             assert!(denied.get("error").is_some());
+            this.track_projects(window, cx, true);
+        }));
+        cx.run_until_parked();
+        cx.update(|window, cx| view.update(cx, |this, cx| {
             assert!(!this.copies.contains_key(&format!("overlay:mod-{id}")));
+            assert!(this.project_palette(window, cx).is_empty());
         }));
     }
 

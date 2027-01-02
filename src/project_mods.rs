@@ -13,7 +13,7 @@ struct Captured {
 type Files = BTreeMap<PathBuf, Captured>;
 pub type Records = BTreeMap<String, Record>;
 
-#[derive(Default, Clone, Serialize, Deserialize)]
+#[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Record {
     pub approved: Option<String>,
     declined: Option<String>,
@@ -226,7 +226,7 @@ pub(crate) fn approved_view(home: &Path, repo: &str, id: &str, digest: &str) -> 
 }
 
 pub(crate) fn generation_current(home: &Path, repo: &str, digest: &str) -> bool {
-    records(home).ok().is_some_and(|records| {
+    fs::read(home.join("project-mods.json")).ok().and_then(|bytes| parse_records(&bytes).ok()).is_some_and(|records| {
         records.get(repo).and_then(|record| record.approved.as_deref()) == Some(digest)
     })
 }
@@ -287,19 +287,19 @@ impl Offer {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn decide(&self, home: &Path, approve: bool) -> Result<(Records, Option<PathBuf>)> {
         let _lock = decisions(home)?;
         self.decide_locked(home, approve)
     }
 
-    pub(crate) fn decide_current(&self, home: &Path, cwd: &str, approve: bool) -> Result<()> {
+    pub(crate) fn decide_current(&self, home: &Path, cwd: &str, approve: bool) -> Result<(Records, Option<PathBuf>)> {
         let _lock = decisions(home)?;
         ensure!(main_checkout(cwd)?.as_deref() == Some(self.repo.as_str()), "The current project changed");
         let records = records(home)?;
         let current = offer(&self.repo, records.get(&self.repo).unwrap_or(&Record::default()))?;
         ensure!(current.is_some_and(|offer| offer.digest == self.digest), "The project mod offer changed");
-        self.decide_locked(home, approve)?;
-        Ok(())
+        self.decide_locked(home, approve)
     }
 
     fn decide_locked(&self, home: &Path, approve: bool) -> Result<(Records, Option<PathBuf>)> {

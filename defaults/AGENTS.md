@@ -1213,6 +1213,9 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   them into app-home `mods/.projects/` and again when the files change.
   Edit the project source and leave the installed copies and
   `project-mods.json` to Herdr. No links, link handlers, layouts or settings.
+  Classic and Kit share decisions in the same app home. To withdraw approval
+  for all views from a project, remove them from the checkout and approve
+  the resulting removal. Declining an update keeps the prior approval.
   The focused terminal determines which project entries appear in the
   palette. Unless an entry opens the view, Herdr adds “Open <name>”.
   Floating views hide outside the project
