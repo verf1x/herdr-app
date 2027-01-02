@@ -564,7 +564,13 @@ fn a_long_unicode_answer_has_a_link_to_the_last_uncut_turn() {
 fn returning_to_the_original_agent_then_visiting_a_child_keeps_one_report() {
     let rig = Rig::new("switch-report", USUAL);
     let mut view = idle(&rig);
-    let original = view.now().row().session.clone().unwrap();
+    // The reply and the session receipt travel independently.
+    let original = view
+        .till("initial Claude session", |s| s.row().session.is_some())
+        .row()
+        .session
+        .clone()
+        .unwrap();
     for (agent, text) in [("codex", "review"), ("claude", "resume")] {
         assert_eq!(
             view.ask(Request::Pass {
