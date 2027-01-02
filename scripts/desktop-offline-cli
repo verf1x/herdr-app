@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Check a trusted unpacked candidate offline, without exercising installation.
+set -euo pipefail
+candidate=$(realpath "${1:?pass the candidate directory}")
+standin=$(realpath "${2:?pass a trusted test stand-in}")
+out=$(realpath -m "${3:?pass a new output directory}")
+mkdir "$out"
+(cd "$candidate" && sha256sum -c SHA256SUMS) | tee "$out/checksums.log"
+root=$(mktemp -d /var/tmp/desk17-cli.XXXXXXXX)
+trap 'rm -rf -- "$root"' EXIT
+cd "$root"
+bsdtar -xf "$candidate/herdr-desktop-linux-x64.zip"
+chmod 700 bin/* core/herdr-core
+install -m 700 "$standin" stand-in
+mkdir -p {home/.local/bin,app,state,agent,work,runtime}
+chmod 700 runtime
+
+cat > agents.py <<'PY'
+import json
+import socket
+import sys
+from pathlib import Path
+
+endpoint = Path("/trial/state/run/engine")
+with socket.socket(socket.AF_UNIX) as sock:
+    sock.settimeout(4)
+    sock.connect(str(endpoint))
+    with sock.makefile("rwb") as stream:
+        stream.write(endpoint.with_suffix(".key").read_bytes())
+        stream.write(b'{"id":1,"do":"agents"}\n')
+        stream.flush()
+        agents = []
+        for line in stream:
+            event = json.loads(line)
+            if event.get("is") == "agent":
+                agents.append(event)
+            elif event.get("is") == "reply" and event.get("to") == 1:
+                assert not event.get("error"), event
+                break
+        else:
+            raise RuntimeError("no response to catalogue refresh")
+assert agents
+installed = sorted(a["agent"] for a in agents if a["installed"])
+print(json.dumps({"installed": installed}))
+assert installed == sys.argv[1:], installed
+PY
+
+cat > probe <<'SH'
+set -euo pipefail
+bin/window --native > window.log 2>&1 &
+window=$!
+trap 'kill "$window" 2>/dev/null || true' EXIT
+for i in {1..150}; do
+    kill -0 "$window"
+    if bin/window status > before.json 2>/dev/null && grep -q 'native engine connected' window.log; then
+        break
+    fi
+    sleep .1
+done
+grep -q 'native engine connected' window.log
+jq -e '.layout == "kit" and .agent == null' before.json
+engine_pid() {
+    local cmd args pid
+    for cmd in /proc/[0-9]*/cmdline; do
+        if mapfile -d '' -t args 2>/dev/null < "$cmd" &&
+            [[ ${args[0]:-} == /trial/bin/herdr-native-engine && ${args[1]:-} == engine ]]; then
+            pid=${cmd#/proc/}
+            printf '%s\n' "${pid%/cmdline}"
+        fi
+    done
+}
+engine=$(engine_pid)
+[[ $engine =~ ^[0-9]+$ ]]
+python3 -I agents.py | tee agents-before.json
+test ! -e agent/pid
+install -m 700 stand-in home/.local/bin/codex
+python3 -I agents.py codex | tee agents-after.json
+test ! -e agent/pid
+test "$(engine_pid)" = "$engine"
+cd work
+created=$(/trial/state/bin/kit new --agent codex -- 'desk17 offline reply')
+read -r chat _ <<< "$created"
+test -n "$chat"
+for i in {1..100}; do
+    /trial/state/bin/kit read "$chat" --answer > /trial/answer.txt
+    grep -Fxq 'Done: desk17 offline reply' /trial/answer.txt && break
+    sleep .1
+done
+grep -Fx 'Done: desk17 offline reply' /trial/answer.txt
+cd /trial
+test "$(engine_pid)" = "$engine"
+kill -0 "$window"
+printf 'Window PID %s and engine PID %s unchanged. Reply in chat %s.\n' "$window" "$engine" "$chat"
+SH
+
+environment=(
+    HOME=/trial/home PATH=/trial/core:/usr/bin:/bin LANG=C.UTF-8 SHELL=/bin/sh
+    HERDR_APP_HOME=/trial/app HERDR_NATIVE_HOME=/trial/state HERDR_CORE_DIRS=/trial/core
+    XDG_RUNTIME_DIR=/trial/runtime HC_SESSION=desk17-offline HERDR_CORE_SESSION=desk17-offline
+    HERDR_NATIVE_DRAWN=1 HERDR_APP_NO_UPDATE=1 STAND_IN_HOME=/trial/agent
+)
+sandbox=(
+    --unshare-all --die-with-parent --ro-bind /usr /usr --ro-bind /etc /etc
+    --symlink usr/lib /lib --symlink usr/lib /lib64 --symlink usr/bin /bin
+    --proc /proc --dev /dev --tmpfs /tmp --bind "$root" /trial --chdir /trial
+)
+result=0
+env -i "${environment[@]}" bwrap "${sandbox[@]}" xvfb-run -a -s '-screen 0 1400x900x24 -nolisten tcp' bash ./probe 2>&1 |
+    tee "$out/discovery.log" || result=$?
+for file in window.log before.json agents-before.json agents-after.json answer.txt; do
+    if [[ -f $file ]]; then cp "$file" "$out/"; fi
+done
+exit "$result"
