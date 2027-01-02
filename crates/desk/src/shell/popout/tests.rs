@@ -183,6 +183,48 @@ fn recording_model(
     })
 }
 
+#[gpui::test]
+fn viewer_commands_have_a_saved_switch_shared_with_detached_chats(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("window.json");
+    let peers = Rc::new(RefCell::new(Vec::new()));
+    let parent = main_model(theme(), path.clone(), peers.clone(), cx);
+    let main = cx.add_window(|w, cx| Shell::new(parent.clone(), w, cx));
+    let mut top = VisualTestContext::from_window(main.into(), cx);
+    parent.update(cx, |m, cx| m.hear(replies("a"), cx));
+    cx.run_until_parked();
+    let toggle = |view: &mut VisualTestContext| {
+        click(view, "preferences", MouseButton::Left);
+        click(view, "search-settings", MouseButton::Left);
+        write(view, "editor commands");
+        click(view, "settings-viewer-commands", MouseButton::Left);
+        view.simulate_keystrokes("escape");
+        view.run_until_parked();
+    };
+    let saved = || {
+        serde_json::from_slice::<serde_json::Value>(&std::fs::read(&path).unwrap()).unwrap()
+    };
+    toggle(&mut top);
+    parent.update(cx, |m, _| m.save_now());
+    assert_eq!(saved()["ignore_viewer_commands"], true);
+    assert!(saved().get("ignore_panel_files").is_none());
+
+    show(&mut top, "row-b");
+    let b = window(&parent, "b", cx);
+    let peer = peers.borrow()[0].clone();
+    respond(&peer, "b", cx);
+    let detached = b.update(cx, |s, _, _| s.model.clone()).unwrap();
+    let child_settings = |cx: &TestAppContext| {
+        detached.read_with(cx, |m, _| serde_json::to_value(&m.desk.kept).unwrap())
+    };
+    assert_eq!(child_settings(cx)["ignore_viewer_commands"], true);
+    activate(main, cx);
+    toggle(&mut top);
+    parent.update(cx, |m, _| m.save_now());
+    assert!(saved().get("ignore_viewer_commands").is_none());
+    assert!(child_settings(cx).get("ignore_viewer_commands").is_none());
+}
+
 fn separate_windows(look: Look, cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("window.json");
