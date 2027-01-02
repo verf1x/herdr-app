@@ -2,6 +2,7 @@
 
 mod attachments;
 mod commands;
+mod git;
 mod queue;
 mod rewind;
 mod switching;
