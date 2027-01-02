@@ -3,6 +3,39 @@ use super::*;
 mod resets;
 
 #[gpui::test]
+fn the_empty_sidebar_still_opens_limits_without_a_dangling_caption(cx: &mut TestAppContext) {
+    let mut scene = Scene::starting(cx, None);
+    scene.hear(vec![Word::Here]);
+    assert!(scene.sees("limits-caption: Limits"));
+    scene.press("limits-line");
+    assert!(scene.sees("limits"));
+    scene.keys("escape");
+    scene.hear(vec![Word::News(News::Agent(agent("claude")))]);
+    assert!(scene.sees("limits-caption: Left"));
+}
+
+#[gpui::test]
+fn the_start_page_fills_the_window_and_search_shows_its_key_on_hover(cx: &mut TestAppContext) {
+    let mut scene = Scene::new(cx, None, vec![]);
+    let room = scene.cx.update(|w, _| w.viewport_size());
+    let body = scene.cx.debug_bounds("workspace-body").unwrap();
+    assert_eq!((body.right(), body.bottom()), (room.width, room.height));
+    let search = scene.cx.debug_bounds("search").unwrap().center();
+    let inbox = scene.cx.debug_bounds("inbox").unwrap().center();
+    for (point, shown) in [(inbox, false), (search, true), (inbox, false)] {
+        scene.cx.simulate_mouse_move(point, None, Modifiers::default());
+        scene.frame(30);
+        assert_eq!(scene.sees("search-shortcut"), shown);
+    }
+    scene.keys(if cfg!(target_os = "macos") {
+        "cmd-k"
+    } else {
+        "ctrl-shift-k"
+    });
+    assert_eq!(over(&scene), Some("find"));
+}
+
+#[gpui::test]
 fn plans_preserve_the_old_windows_reason_and_each_agents_seven_token_labels(
     cx: &mut TestAppContext,
 ) {

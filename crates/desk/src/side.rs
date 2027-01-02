@@ -738,6 +738,11 @@ impl Side {
         let model = self.model.read(cx);
         let is_open = model.over.as_ref().is_some_and(|o| o.of == "limits");
         let line = limits::line(model, look);
+        let caption = if line.is_empty() {
+            tr::LIMITS.get()
+        } else {
+            tr::LEFT.get()
+        };
         let toggle = self.model.clone();
         let preferences = self.model.clone();
         let button = div()
@@ -754,7 +759,11 @@ impl Side {
             .cursor_pointer()
             .when(is_open, |d| d.bg(look.selected))
             .hover(|s| s.bg(look.hover))
-            .child(tr::LEFT.get())
+            .child(
+                div()
+                    .debug_selector(|| format!("limits-caption: {caption}"))
+                    .child(caption),
+            )
             .children(line)
             .children(model.asks_plans.then(|| spinner(12., look.dim)))
             .aria_expanded(is_open)
@@ -1404,6 +1413,7 @@ impl Side {
         let in_inbox = self.model.read(cx).desk.inbox;
         let field = div()
             .id("search")
+            .group("sidebar-search")
             .debug_selector(|| "search".into())
             .role(gpui::Role::Button)
             .aria_label(tr::FIND_THREAD_OR_PROJECT.get())
@@ -1429,7 +1439,17 @@ impl Side {
                     .truncate()
                     .child(tr::SEARCH.get().to_owned()),
             )
-            .child(div().text_size(px(11.)).child(crate::keys::hint("find")))
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .invisible()
+                    .group_hover("sidebar-search", |s| s.visible())
+                    .child(
+                        div()
+                            .debug_selector(|| "search-shortcut".into())
+                            .child(crate::keys::hint("find")),
+                    ),
+            )
             .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::shell::Find), cx));
         let inbox = button(
             "inbox".into(),

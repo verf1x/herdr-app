@@ -1391,7 +1391,7 @@ impl Render for Shell {
             .flatten();
         let model = self.model.read(cx);
         let show_list = !model.desk.list_hidden();
-        let inset = model.desk.page == Page::New
+        let start = model.desk.page == Page::New
             && !model.desk.drawer_open()
             && window.viewport_size().width >= px(700.)
             && window.viewport_size().height >= px(400.);
@@ -1484,7 +1484,7 @@ impl Render for Shell {
             .track_focus(&self.focus)
             .size_full()
             .flex()
-            .bg(if inset { look.side } else { look.back })
+            .bg(if start { look.side } else { look.back })
             .text_color(look.text)
             .text_size(px(TEXT))
             .font_family(sans())
@@ -1761,8 +1761,10 @@ impl Render for Shell {
                     .child(self.top(window, look, cx))
                     .child(
                         div()
-                            .when(inset, |d| {
-                                d.mr(px(8.)).mb(px(8.)).rounded(px(10.)).bg(look.back)
+                            .debug_selector(|| "workspace-body".into())
+                            .when(start, |d| d.bg(look.back))
+                            .when(start && show_panel, |d| {
+                                d.mr(px(8.)).mb(px(8.)).rounded(px(10.))
                             })
                             .flex_1()
                             .min_h_0()
