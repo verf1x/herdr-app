@@ -1902,13 +1902,16 @@ fn only_stillglass_has_a_gradient_and_a_soft_focused_outline() {
     let gradient = linear_gradient(
         180.,
         linear_color_stop(rgb(0x1c1c20), 0.),
-        linear_color_stop(rgb(0x161619), 1.),
+        linear_color_stop(rgb(0x17171a), 1.),
     );
     assert_eq!(
         field_style(glass, true),
-        (22., rgb(0x2c2c31).into(), gradient)
+        (20., rgb(0x55555d).into(), gradient)
     );
-    assert_eq!(field_style(glass, false), (22., glass.border, gradient));
+    assert_eq!(
+        field_style(glass, false),
+        (20., rgb(0x2c2c31).into(), gradient)
+    );
     for look in [
         Look::light(),
         Look::dark(),

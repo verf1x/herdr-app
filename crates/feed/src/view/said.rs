@@ -275,7 +275,7 @@ impl Feed {
                     .px(px(14.))
                     .py(px(9.))
                     .rounded(px(16.))
-                    .bg(look.raised)
+                    .bg(bubble_fill(look))
                     .line_height(px(22.))
                     .child(words)
                     .children(more);
@@ -298,6 +298,10 @@ impl Feed {
             .children(acts.map(|tools| tools.my(px(-4.))))
             .into_any_element()
     }
+}
+
+fn bubble_fill(look: Look) -> gpui::Hsla {
+    look.raised
 }
 
 /// Markdown may report the width it wrapped to before the window grew.
@@ -336,6 +340,15 @@ pub(super) fn hard_breaks(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_stillglass_tints_the_message_bubble() {
+        let mut look = Look::dark();
+        assert_eq!(bubble_fill(look), look.raised);
+        look.stillglass = true;
+        let tint: gpui::Hsla = gpui::rgba(0xffffff19).into();
+        assert_eq!(bubble_fill(look), tint);
+    }
 
     #[test]
     fn a_wrapped_message_grows_with_the_column() {
