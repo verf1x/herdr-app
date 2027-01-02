@@ -669,6 +669,11 @@ pub(crate) fn code_place(words: &str, find: impl Fn(&str) -> Option<String>) -> 
         return Some(literal);
     }
     let (name, fragment) = words.rsplit_once('#')?;
+    // Code spans are file hints. Don't turn a missing child path into a
+    // link to an unrelated page. Explicit Markdown URLs keep their routes.
+    if fragment.contains(['/', '\\']) {
+        return None;
+    }
     let mut anchor = place(&format!("{}#{fragment}", escape_name(name)));
     if anchor.line.is_none() && anchor.suffix.is_empty() {
         return None;
