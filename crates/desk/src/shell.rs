@@ -1328,7 +1328,9 @@ impl Shell {
                         .into_any_element()
                 } else {
                     self.under(
-                        column().pt(px(10.)).child(self.composer.clone()),
+                        column()
+                            .when(!thread_tabs::compact_chat(model, window, look), |d| d.pt(px(10.)))
+                            .child(self.composer.clone()),
                         window,
                         model,
                     )
@@ -1438,9 +1440,10 @@ impl Render for Shell {
         let available = room(self.model.read(cx), window, look);
         let left_width = f32::from(width) - available;
         let right_width = panel.as_ref().map_or(0., |(_, width)| width.min(available));
-        // Keep the outside gutter stable when the right panel opens or moves.
-        // Recomputing it from the remaining column shifts the animated centre.
-        let chat_inset = (available - (feed::WIDTH - 8.)).clamp(0., 8.);
+        // Keep the outside gutter stable through normal panel transitions.
+        // At the drag limit the conversation takes priority over that gutter.
+        let spare = (available - right_width - crate::panel::TALK).max(0.);
+        let chat_inset = (available - (feed::WIDTH - 8.)).clamp(0., 8.).min(spare);
         // The middle of the free space is offset from the window's centre
         // by half the difference between the two occupied widths.
         let middle = (left_width - right_width) / 2.;

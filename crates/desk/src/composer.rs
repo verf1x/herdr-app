@@ -1975,7 +1975,8 @@ impl Render for Composer {
         );
         // A short window must still fit a line of input, Send and the
         // project selector below the title bar.
-        let short = window.viewport_size().height < px(180.);
+        let short = window.viewport_size().height < px(180.)
+            || crate::shell::thread_tabs::compact_chat(self.model.read(cx), window, look);
         let chat_spacing = !short && !look.stillglass && self.model.read(cx).desk.open().is_some();
         let (above, below) = if short {
             (2., 2.)

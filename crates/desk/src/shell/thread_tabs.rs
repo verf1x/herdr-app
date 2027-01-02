@@ -110,6 +110,21 @@ impl Render for Drag {
     }
 }
 
+const STRIP_HEIGHT: f32 = 32.;
+
+pub(crate) fn compact_chat(model: &Model, window: &Window, look: Look) -> bool {
+    // At 180px the tabs return. Keep them accessible until the full
+    // top gap, single-line field and project footer fit alongside them.
+    let full = side::BAR + STRIP_HEIGHT + 10. + 85. + 44.;
+    let height = f32::from(window.viewport_size().height);
+    !look.stillglass
+        && (180.0..full).contains(&height)
+        && !model.windows.single()
+        && model.desk.open().is_some_and(|row| {
+            model.desk.kept.thread_tabs.groups.contains_key(checkout(row))
+        })
+}
+
 impl Shell {
     pub(super) fn thread_strip(&mut self, look: Look, cx: &Context<Self>) -> Option<AnyElement> {
         let model = self.model.read(cx);
@@ -127,7 +142,7 @@ impl Shell {
             .items_center()
             .gap(px(4.))
             .px(px(8.))
-            .h(px(32.))
+            .h(px(STRIP_HEIGHT))
             .w_full()
             .overflow_x_scroll()
             .text_size(px(SMALL))
