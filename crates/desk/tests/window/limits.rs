@@ -440,8 +440,8 @@ fn dragging_the_sidebar_keeps_the_width_without_the_glass_inset(cx: &mut TestApp
     scene.frame(240);
     for (x, expected) in [(350., 344.), (600., 480.), (150., 220.)] {
         let from = scene.cx.debug_bounds("desk-sidebar").unwrap();
-        let start = point(from.right(), from.center().y);
-        let end = point(px(x), start.y);
+        let start = point(from.right() - px(3.), from.center().y);
+        let end = point(px(x - 3.), start.y);
         let (left, mods) = (MouseButton::Left, Modifiers::default());
         scene.cx.simulate_mouse_down(start, left, mods);
         for at in [start + (end - start) / 2., end, end] {
@@ -455,4 +455,7 @@ fn dragging_the_sidebar_keeps_the_width_without_the_glass_inset(cx: &mut TestApp
             px(expected)
         );
     }
+    scene.cx.simulate_resize(size(px(490.), px(780.)));
+    scene.frame(240);
+    assert!(!scene.sees("pull-sidebar"));
 }

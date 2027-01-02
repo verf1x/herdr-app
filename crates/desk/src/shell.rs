@@ -258,6 +258,7 @@ pub struct Shell {
     /// Window resizes and a dragged splitter follow the hand without easing.
     viewport: Pixels,
     pulled: bool,
+    sidebar_grab: f32,
     pub(crate) blur_applied: bool,
     /// The field (or another control) covered by the temporary thread list.
     drawer_back: Option<FocusHandle>,
@@ -447,6 +448,7 @@ impl Shell {
             glides: None,
             viewport: window.viewport_size().width,
             pulled: false,
+            sidebar_grab: 0.,
             blur_applied: false,
             drawer_back: None,
         }
@@ -1461,6 +1463,12 @@ impl Render for Shell {
         let width = window.viewport_size().width;
         let available = room(self.model.read(cx), window, look);
         let left_width = f32::from(width) - available;
+        let inset = if look.stillglass {
+            side::GLASS_LEFT
+        } else {
+            0.
+        };
+        let sidebar_limit = (f32::from(width) - 320. - inset).min(480.);
         let right_width = panel.as_ref().map_or(0., |(_, width)| width.min(available));
         // Keep the outside gutter stable through normal panel transitions.
         // At the drag limit the conversation takes priority over that gutter.
@@ -1906,7 +1914,7 @@ impl Render for Shell {
                     .children(notice),
             )
             .children(list)
-            .when(show_list && !drawer, |d| {
+            .when(show_list && !drawer && sidebar_limit > 220., |d| {
                 d.child(
                     div()
                         .id("pull-sidebar")
@@ -1917,23 +1925,21 @@ impl Render for Shell {
                         .bottom_0()
                         .w(px(8.))
                         .cursor_col_resize()
+                        .on_mouse_down(
+                            gpui::MouseButton::Left,
+                            cx.listener(move |shell, event: &gpui::MouseDownEvent, _, _| {
+                                shell.sidebar_grab =
+                                    f32::from(event.position.x) - left_width - left;
+                            }),
+                        )
                         .on_drag(PullSidebar, |_, _, _, cx| cx.new(|_| Empty))
                         .on_drag_move(cx.listener(
-                            |shell, event: &DragMoveEvent<PullSidebar>, window, cx| {
-                                let inset = if Look::of(cx).stillglass {
-                                    side::GLASS_LEFT
-                                } else {
-                                    0.
-                                };
-                                let limit =
-                                    (f32::from(window.viewport_size().width) - 320. - inset)
-                                        .min(480.);
-                                if limit < 220. {
-                                    return;
-                                }
-                                let width = (f32::from(event.event.position.x) - inset)
+                            move |shell, event: &DragMoveEvent<PullSidebar>, _, cx| {
+                                let width = (f32::from(event.event.position.x)
+                                    - inset
+                                    - shell.sidebar_grab)
                                     .round()
-                                    .clamp(220., limit);
+                                    .clamp(220., sidebar_limit);
                                 shell.pulled = true;
                                 shell.model.update(cx, |model, cx| {
                                     if model.desk.kept.sidebar != Some(width) {
