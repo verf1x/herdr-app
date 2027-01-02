@@ -1060,7 +1060,9 @@ mod tests {
             for (words, ..) in &cases {
                 feed.prose.borrow_mut().visual_links(&format!("`{words}`"));
             }
-            feed.prose.borrow_mut().visual_links("`b%42.rs`");
+            for missing in ["b%42.rs", "index.html#old/report.pdf"] {
+                feed.prose.borrow_mut().visual_links(&format!("`{missing}`"));
+            }
             feed.look_for_places(cx);
         });
         cx.run_until_parked();
@@ -1075,7 +1077,10 @@ mod tests {
                 assert_eq!(place.lines(), lines, "{words}");
                 assert_eq!(place.suffix, suffix, "{words}");
             }
-            assert_eq!(feed.prose.borrow_mut().visual_links("`b%42.rs`"), "`b%42.rs`");
+            for missing in ["b%42.rs", "index.html#old/report.pdf"] {
+                let text = format!("`{missing}`");
+                assert_eq!(feed.prose.borrow_mut().visual_links(&text), text);
+            }
         });
     }
 
