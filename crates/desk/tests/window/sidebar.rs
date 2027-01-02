@@ -224,3 +224,46 @@ fn only_a_second_line_that_shows_words_needs_a_new_question(cx: &mut TestAppCont
     scene.keys("down escape");
     assert!(!scene.sees("line-0"));
 }
+
+#[gpui::test]
+fn the_sidebar_divider_keeps_the_grab_point_at_each_zoom(cx: &mut TestAppContext) {
+    use gpui::{MouseButton, point, px, size};
+
+    let rows = (0..40)
+        .map(|n| row(&format!("c{n}"), n, Status::Idle))
+        .collect();
+    let mut scene = Scene::new(cx, None, rows);
+    let model = scene.shell.read_with(&scene.cx, |s, _| s.model.clone());
+    scene.cx.simulate_resize(size(px(1200.), px(900.)));
+    scene.cx.update(|_, cx| {
+        model.update(cx, |m, cx| {
+            m.change_list(
+                |desk| {
+                    let shape = &mut desk.kept.list.shape;
+                    *shape = ready()[4].of(*shape);
+                    shape.all_threads = true;
+                    desk.kept.list.share = 0.5;
+                },
+                cx,
+            )
+        });
+    });
+    let left = MouseButton::Left;
+    for zoom in [1., 1.5] {
+        scene.cx.update(|w, cx| w.set_content_zoom(zoom, cx));
+        scene.frame(240);
+        for (offset, delta) in [(0., -30.), (-4., 60.), (4., -30.)] {
+            let at = scene.cx.debug_bounds("pull").unwrap().center();
+            let pointer = |dy| point(at.x, at.y + px(offset + dy)).map(|p| p * zoom);
+            scene.cx.simulate_mouse_down(pointer(0.), left, Modifiers::default());
+            for dy in [delta / 2., delta] {
+                scene.cx.simulate_mouse_move(pointer(dy), Some(left), Modifiers::default());
+            }
+            scene.cx.simulate_mouse_up(pointer(delta), left, Modifiers::default());
+            scene.frame(30);
+            let now = scene.cx.debug_bounds("pull").unwrap().center();
+            let moved = f32::from(now.y - at.y);
+            assert!((moved - delta).abs() <= 1., "{zoom} {offset} {moved}");
+        }
+    }
+}
