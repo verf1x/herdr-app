@@ -34,6 +34,24 @@ fn ask(home: &Home, transition: Option<Transition>) -> Result<Maintenance> {
     }
 }
 
+#[test]
+fn an_engine_launch_reservation_prevents_an_idle_exchange() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = Home::at(dir.path().join("engine")).unwrap();
+    let launching = std::fs::File::create(home.path().join("engine-start.lock")).unwrap();
+    launching.try_lock().unwrap();
+    assert!(running(&home).unwrap());
+    launching.unlock().unwrap();
+    assert!(!running(&home).unwrap());
+
+    // A detached or older engine can hold only the original lock.
+    let active = home.open_lock().unwrap();
+    active.try_lock().unwrap();
+    assert!(running(&home).unwrap());
+    active.unlock().unwrap();
+    assert!(!running(&home).unwrap());
+}
+
 fn running(home: &Home) -> Result<bool> {
     let lock = home.open_lock().map_err(|_| Problem::Engine)?;
     match lock.try_lock() {
