@@ -24,6 +24,32 @@ fn available_to_install(id: &str) -> AgentRow {
 }
 
 #[gpui::test]
+fn switching_agents_during_model_search_shows_the_new_catalogue_above_the_draft(
+    cx: &mut TestAppContext,
+) {
+    let mut claude = agent("claude");
+    claude.models = (0..13).map(|n| named(&format!("m{n}"))).collect();
+    let mut scene = scene(cx, claude, Head::default());
+    scene.go(Page::New);
+    scene.write("keep this draft");
+    scene.adapter(true);
+    scene.press("model");
+    scene.spoken_click("More: 8");
+    scene.write("m12");
+    assert!(scene.sees("pick-model-m12") && !scene.sees("pick-model-m0"));
+    let switch = scene.cx.debug_bounds("choice: codex").expect("agent above results");
+    let result = scene.cx.debug_bounds("pick-model-m12").unwrap();
+    assert!(switch.bottom() <= result.top());
+    scene.press("choice: codex");
+    assert_eq!(scene.desk(|d| d.agent_here().unwrap().agent.clone()), "codex");
+    assert!(scene.sees("pick-model-big") && scene.sees("pick-model-small"));
+    assert!(!scene.sees("pick-model-m12"));
+    scene.keys("escape");
+    assert_eq!(scene.field(), "keep this draft");
+    assert!(scene.sent().is_empty());
+}
+
+#[gpui::test]
 fn the_model_menu_opens_only_missing_installers_and_returns_to_the_same_draft(
     cx: &mut TestAppContext,
 ) {
