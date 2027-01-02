@@ -37,6 +37,9 @@ pub fn width(model: &Model) -> f32 {
 }
 /// The bar on top, as high as the one over the conversation.
 pub const BAR: f32 = 46.;
+// Outside the floating Stillglass sidebar, in logical window points.
+pub(super) const GLASS_LEFT: f32 = 6.;
+pub(super) const GLASS_TOP: f32 = 4.;
 /// The system draws the traffic lights in window points even when GPUI
 /// content is zoomed out. The same inset follows the list toggle.
 pub fn lights(window: &Window) -> f32 {
@@ -788,7 +791,7 @@ impl Side {
             .flex()
             .flex_none()
             .items_center()
-            .h(px(FOOT))
+            .h(px(if look.stillglass { 38. } else { FOOT }))
             .px(px(8.))
             .border_t_1()
             .border_color(look.border)
@@ -1427,7 +1430,11 @@ impl Side {
             .h(px(30.))
             .px(px(9.))
             .rounded(px(8.))
-            .bg(look.hover)
+            .bg(if look.stillglass {
+                gpui::rgb(0x171719).into()
+            } else {
+                look.hover
+            })
             .text_color(look.dim)
             .cursor_pointer()
             .hover(|s| s.text_color(look.text))
@@ -1498,6 +1505,7 @@ impl Side {
             .h(px(SEARCH))
             .px(px(8.))
             .pb(px(6.))
+            .when(look.stillglass, |d| d.h(px(46.)).px(px(11.)).pb(px(0.)))
             .child(field)
             .child(inbox)
             .child(tune)
@@ -1828,7 +1836,7 @@ impl Render for Side {
                 .id("list-status")
                 .when(!in_search, |d| d.role(gpui::Role::Status).aria_label(words))
                 .px(px(18.))
-                .pt(px(10.))
+                .pt(px(if look.stillglass { 6. } else { 10. }))
                 .text_size(px(SMALL))
                 .text_color(look.dim)
                 .map(|d| match why {
@@ -1840,6 +1848,7 @@ impl Render for Side {
         });
         let terminal = model.terminal;
         let new_here = model.desk.page == Page::New;
+        let drawer = model.desk.drawer_open();
         let lights = lights(window);
         let hide = list_button(&self.model, false, look);
         let new = button(
@@ -1849,7 +1858,7 @@ impl Render for Side {
             look,
         )
         .debug_selector(|| "new-thread".into())
-        .when(new_here, |d| d.bg(look.selected))
+        .when(new_here && !look.stillglass, |d| d.bg(look.selected))
         .on_click(cx.listener(|side, _, _, cx| {
             side.model.update(cx, |model, cx| model.go(Page::New, cx));
         }));
@@ -1871,7 +1880,15 @@ impl Render for Side {
             .size_full()
             .flex()
             .flex_col()
-            .bg(look.side)
+            .when(!look.stillglass, |d| d.bg(look.side))
+            .when(look.stillglass, |d| {
+                d.when(!drawer, |d| d.rounded(px(16.)))
+                    .bg(gpui::linear_gradient(
+                        165.,
+                        gpui::linear_color_stop(gpui::rgba(0x151517eb), 0.),
+                        gpui::linear_color_stop(gpui::rgba(0x101012f5), 1.),
+                    ))
+            })
             .text_color(look.text)
             .text_size(px(size.z(13.)))
             // A row that moved away from under a still pointer never hears that it left.
@@ -1882,8 +1899,8 @@ impl Render for Side {
             }))
             .child(
                 bar()
-                    .pl(px(lights))
-                    .pr(px(8.))
+                    .pl(px(if look.stillglass { lights + 3. } else { lights }))
+                    .pr(px(if look.stillglass { 11. } else { 8. }))
                     .gap(px(2.))
                     .child(in_bar(hide))
                     .child(drag_space())

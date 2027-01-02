@@ -746,6 +746,7 @@ impl Shell {
             .or_else(|| model.desk.console())
             .map(|r| name(of(r)).to_owned());
         let tabs = bar()
+            .when(look.stillglass, |bar| bar.relative().top(px(side::GLASS_TOP)))
             .flex_1()
             .min_w_0()
             .overflow_x_scroll()
@@ -1339,7 +1340,12 @@ impl Shell {
 
 /// Leave the title bar reachable when a wide sidebar is restored on a small screen.
 fn list_width(model: &Model, window: &Window) -> f32 {
-    side::width(model).min((f32::from(window.viewport_size().width) - 320.).max(180.))
+    let inset = if model.desk.kept.window_theme == crate::launch::WindowTheme::Stillglass {
+        side::GLASS_LEFT
+    } else {
+        0.
+    };
+    (side::width(model) + inset).min((f32::from(window.viewport_size().width) - 320.).max(180.))
 }
 
 /// The width of the conversation and the panel together.
@@ -1438,8 +1444,10 @@ impl Render for Shell {
                 .w(px(list_width(model, window)))
                 .when(drawer, |d| d.absolute().inset_0().size_full().occlude())
                 .flex_none()
-                .border_r_1()
-                .border_color(look.border)
+                .when(look.stillglass && !drawer, |d| {
+                    d.pl(px(side::GLASS_LEFT)).py(px(side::GLASS_TOP))
+                })
+                .when(!look.stillglass, |d| d.border_r_1().border_color(look.border))
                 .child(side)
         });
         let away = match (&model.desk.engine, model.here()) {
@@ -1484,7 +1492,11 @@ impl Render for Shell {
             .track_focus(&self.focus)
             .size_full()
             .flex()
-            .bg(if start { look.side } else { look.back })
+            .bg(if start && !look.stillglass {
+                look.side
+            } else {
+                look.back
+            })
             .text_color(look.text)
             .text_size(px(TEXT))
             .font_family(sans())
@@ -1762,8 +1774,9 @@ impl Render for Shell {
                     .child(
                         div()
                             .debug_selector(|| "workspace-body".into())
-                            .when(start, |d| {
-                                d.mr(px(8.)).mb(px(8.)).rounded(px(10.)).bg(look.back)
+                            .when(start, |d| d.mr(px(8.)).mb(px(8.)))
+                            .when(start && !look.stillglass, |d| {
+                                d.rounded(px(10.)).bg(look.back)
                             })
                             .flex_1()
                             .min_h_0()
