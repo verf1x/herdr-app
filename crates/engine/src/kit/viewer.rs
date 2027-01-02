@@ -192,11 +192,17 @@ pub fn dispatch(name: &str) {
     else {
         return;
     };
-    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     if caller().is_some_and(|id| !id.is_empty())
-        && let Some(show) = file_request(name, &args)
         && let Ok(home) = Home::find()
         && intercept(&home)
+        // The window protocol needs UTF-8. External viewers get the original argv.
+        && let Ok(words) = args
+            .iter()
+            .cloned()
+            .map(|s| s.into_string())
+            .collect::<Result<Vec<_>, _>>()
+        && let Some(show) = file_request(name, &words)
     {
         match home.engine().and_then(|engine| call(&engine, show)) {
             Ok(answer) => {
@@ -208,6 +214,8 @@ pub fn dispatch(name: &str) {
     }
     let this = std::env::current_exe().and_then(std::fs::canonicalize).ok();
     let path = std::env::var_os("PATH").unwrap_or_default();
+    #[cfg(unix)]
+    let mut denied = None;
     for dir in std::env::split_paths(&path) {
         #[cfg(windows)]
         let Some(candidate) = crate::programs::in_dir(&dir, name) else {
@@ -231,7 +239,20 @@ pub fn dispatch(name: &str) {
             Err(error) => error,
         };
         #[cfg(unix)]
-        let error = Command::new(candidate).args(&args).exec();
+        let error = {
+            let error = Command::new(candidate).args(&args).exec();
+            // Like execvp, keep searching on EACCES but remember it for the exit status.
+            if error.kind() == std::io::ErrorKind::PermissionDenied {
+                denied = Some(error);
+                continue;
+            }
+            error
+        };
+        eprintln!("{name}: {error}");
+        std::process::exit(126)
+    }
+    #[cfg(unix)]
+    if let Some(error) = denied {
         eprintln!("{name}: {error}");
         std::process::exit(126)
     }
