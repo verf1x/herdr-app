@@ -67,9 +67,14 @@ impl AppWindow {
     // update. Check the shared decisions without polling Git or the checkout.
     pub(super) fn poll_project_decisions(&mut self, window: &Window, cx: &Context<Self>) {
         let p = &mut self.projects;
-        if p.busy || p.polling || p.views.is_empty() { return; }
-        if !self.copies.values().any(|copy| p.views.contains_key(&copy.inst.name))
-            && !self.overlays.iter().any(|overlay| overlay.project.is_some()) { return; }
+        if p.busy || p.polling { return; }
+        // Kit can decide a pending offer before Classic has any copies.
+        // Keep watching after a decline too, in case Kit accepts a revision.
+        let watching = p.offer.is_some() || p.repo.as_ref().is_some_and(|repo| p.records.contains_key(repo));
+        if !watching && (p.views.is_empty() || (
+            !self.copies.values().any(|copy| p.views.contains_key(&copy.inst.name))
+                && !self.overlays.iter().any(|overlay| overlay.project.is_some())
+        )) { return; }
         p.polling = true;
         let previous = p.records.clone();
         cx.spawn_in(window, async move |this, cx| {

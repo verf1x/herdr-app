@@ -1219,6 +1219,7 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   Classic and Kit share decisions in the same app home. To withdraw approval
   for all views from a project, remove them from the checkout and approve
   the resulting removal. Declining an update keeps the prior approval.
+  Classic refreshes pending offers when Kit decides them in the same profile.
   Once removal is approved, even an open copy in the other interface
   can no longer write shared values or issue new notifications.
   The focused terminal determines which project entries appear in the
