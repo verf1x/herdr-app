@@ -1397,6 +1397,8 @@ fn old_pages_cannot_move_a_new_watch_or_return_after_unwatch() {
 #[test]
 fn two_windows_share_the_queue_and_only_one_permission_answer() {
     let rig = Rig::new("shared-queue", USUAL);
+    let trace = rig.root.join("agent/received-answers");
+    std::fs::write(&trace, "").unwrap();
     let mut first = asking(&rig);
     let mut second = rig.view();
     second.watch();
@@ -1407,19 +1409,36 @@ fn two_windows_share_the_queue_and_only_one_permission_answer() {
         assert_eq!(waiting.head.queue[0].text, "follow up");
         assert_eq!(waiting.head.asks[0].id, ask);
     }
-    first.answer(Answer::Allow);
-    assert_eq!(
-        second.ask(Request::Answer {
+    let start = std::sync::Barrier::new(2);
+    let (allow, deny) = std::thread::scope(|scope| {
+        let allow = scope.spawn(|| {
+            start.wait();
+            first.ask(Request::Answer {
+                chat: CHAT.into(),
+                ask: ask.clone(),
+                answer: Answer::Allow,
+            })
+        });
+        start.wait();
+        let deny = second.ask(Request::Answer {
             chat: CHAT.into(),
-            ask,
-            answer: Answer::Deny("late".into()),
-        }),
-        Some(Refusal::Answered)
-    );
+            ask: ask.clone(),
+            answer: Answer::Deny("declined".into()),
+        });
+        (allow.join().unwrap(), deny)
+    });
+    let delivered = match (allow, deny) {
+        (None, Some(Refusal::Answered)) => "yes",
+        (Some(Refusal::Answered), None) => "no: declined",
+        receipts => panic!("expected exactly one accepted answer, got {receipts:?}"),
+    };
+    let answer = format!("Answer: {delivered}");
     for view in [&first, &second] {
         let done = view.answered("follow up");
         assert!(done.head.asks.is_empty());
         assert!(done.head.queue.is_empty());
-        assert_eq!(done.texts(), ["Answer: yes", "Done: ask", "Done: follow up"]);
+        assert_eq!(done.texts(), [answer.as_str(), "Done: ask", "Done: follow up"]);
     }
+    let received = std::fs::read_to_string(trace).unwrap();
+    assert_eq!(received.lines().collect::<Vec<_>>(), [delivered]);
 }

@@ -1112,7 +1112,13 @@ impl StandIn {
                     self.keep(&id, &text);
                 }
                 Told::Message { id, text, .. } => self.queue.push_back((id, text)),
-                Told::Answer { id, answer } => _ = self.answers.insert(id, answer),
+                Told::Answer { id, answer } => {
+                    let trace = home().join("received-answers");
+                    if trace.is_file() {
+                        add(&trace, &answer);
+                    }
+                    self.answers.insert(id, answer);
+                }
                 Told::Stop => self.stop = true,
                 Told::StopJob(process) => {
                     let id = process.trim_start_matches('p').to_owned();
