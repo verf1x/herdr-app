@@ -71,8 +71,12 @@ Kit. When the repository files change, review the new snapshot separately.
 Project code can run programs as you. This panel opens JS views, and
 Classic layouts and commands remain available in Classic.
 Only the visible approved project view can send `kit.do` while its
-checkout and approval still match. Kit ignores picker requests and other
-commands from project views. Refresh redraws the view without reloading JS.
+checkout and approval still match. For these views, `shared("kit.do")` and
+`setShared("kit.do", value)` use a private, in-memory value for each open
+copy. Changing it redraws that copy if it read the key. Other views keep
+their own value or the profile value. Kit ignores picker requests and
+other commands from project views. Refresh redraws the view without
+reloading JS.
 
 ## What you can and can't do
 

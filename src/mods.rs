@@ -932,18 +932,46 @@ pub fn publish_focused(mut v: Value) -> bool {
 }
 
 #[derive(Default)]
-struct LiveReads(HashMap<String, u64>);
+struct ProjectMailbox {
+    value: Option<Value>,
+    read: bool,
+    changed: bool,
+}
+
+impl ProjectMailbox {
+    fn read(&mut self) -> HostValue {
+        self.read = true;
+        self.value.as_ref().map(to_host).unwrap_or(HostValue::Null)
+    }
+
+    fn set(&mut self, value: Value) -> bool {
+        if self.value.as_ref() == Some(&value) {
+            return false;
+        }
+        self.value = Some(value);
+        self.changed |= self.read;
+        self.read
+    }
+}
+
+#[derive(Default)]
+struct LiveReads {
+    revisions: HashMap<String, u64>,
+    mailbox: Option<Rc<RefCell<ProjectMailbox>>>,
+}
 
 impl LiveReads {
     fn record(&mut self, key: &str, revisions: &HashMap<String, u64>) {
-        if !self.0.contains_key(key) {
-            self.0.insert(key.to_owned(), revisions.get(key).copied().unwrap_or(0));
+        if !self.revisions.contains_key(key) {
+            self.revisions.insert(key.to_owned(), revisions.get(key).copied().unwrap_or(0));
         }
     }
 
     fn changed(&mut self, revisions: &HashMap<String, u64>) -> bool {
-        let mut changed = false;
-        for (key, seen) in &mut self.0 {
+        let mut changed = self.mailbox.as_ref().is_some_and(|mailbox| {
+            std::mem::take(&mut mailbox.borrow_mut().changed)
+        });
+        for (key, seen) in &mut self.revisions {
             let revision = revisions.get(key.as_str()).copied().unwrap_or(0);
             changed |= *seen != revision;
             *seen = revision;
@@ -1409,7 +1437,7 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
     // Run request. All other shared keys retain profile-wide semantics.
     let project_message = project.as_deref()
         .is_some_and(|owner| owner.starts_with(KIT_VIEW_OWNER))
-        .then(|| Rc::new(RefCell::new(None::<Value>)));
+        .then(|| Rc::new(RefCell::new(ProjectMailbox::default())));
     let outgoing = project_message.clone();
     let incoming = project_message.clone();
     let send = move |req| match &project {
@@ -1418,7 +1446,10 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
     };
     let run = send.clone();
     let overlay = send.clone();
-    let reads = Rc::new(RefCell::new(LiveReads::default()));
+    let reads = Rc::new(RefCell::new(LiveReads {
+        mailbox: project_message.clone(),
+        ..LiveReads::default()
+    }));
     LIVE_READS.with_borrow_mut(|copies| {
         copies.retain(|_, reads| reads.strong_count() > 0);
         copies.insert(copy, Rc::downgrade(&reads));
@@ -1594,7 +1625,7 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
                     && let Some(message) = &outgoing
                 {
                     let message = message.borrow();
-                    let Some(message) = message.as_ref() else { return Ok(HostValue::Null) };
+                    let Some(message) = message.value.as_ref() else { return Ok(HostValue::Null) };
                     json!({ (PROJECT_KIT_MESSAGE): message })
                 } else {
                     args
@@ -1702,7 +1733,7 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
                     return Ok(HostValue::Bool(std::env::var_os("HERDR_HERD").is_some_and(|v| v == "1")));
                 }
                 if k == "kit.do" && let Some(message) = &incoming {
-                    return Ok(message.borrow().as_ref().map(to_host).unwrap_or(HostValue::Null));
+                    return Ok(message.borrow_mut().read());
                 }
                 record(&reads, &shared_key(k));
                 Ok(with_shared(|s| s.values.get(k).map(to_host).unwrap_or(HostValue::Null)))
@@ -1712,7 +1743,9 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
             let key = a.string(0)?;
             let value = from_host(a.value(1)?);
             if key == "kit.do" && let Some(message) = &project_message {
-                message.replace(Some(value));
+                if message.borrow_mut().set(value) {
+                    request(Request::Changed);
+                }
             } else {
                 set_shared(key.to_owned(), value);
             }
@@ -2270,6 +2303,26 @@ mod tests {
         list.record("focused", &revisions);
         revisions.insert("focused".into(), 1);
         assert!(list.changed(&revisions));
+    }
+
+    #[test]
+    fn a_project_mailbox_only_marks_its_own_reader_and_ignores_equal_writes() {
+        let own = Rc::new(RefCell::new(ProjectMailbox::default()));
+        let other = Rc::new(RefCell::new(ProjectMailbox::default()));
+        let mut own_reads = LiveReads { mailbox: Some(own.clone()), ..Default::default() };
+        let mut other_reads = LiveReads { mailbox: Some(other.clone()), ..Default::default() };
+        let revisions = HashMap::new();
+
+        assert!(!own.borrow_mut().set(json!("before the first read")));
+        assert!(!own_reads.changed(&revisions));
+        own.borrow_mut().read();
+        other.borrow_mut().read();
+        assert!(own.borrow_mut().set(json!("updated")));
+        own.borrow_mut().read();
+        assert!(own_reads.changed(&revisions));
+        assert!(!other_reads.changed(&revisions));
+        assert!(!own.borrow_mut().set(json!("updated")));
+        assert!(!own_reads.changed(&revisions));
     }
 
     #[test]
