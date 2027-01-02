@@ -569,6 +569,16 @@ pub enum Request {
     Control { cmd: Value, reply: std::sync::mpsc::Sender<Value> },
 }
 
+impl Request {
+    fn for_window(self, _approval: Option<&crate::project_mods::Approval>) -> Self {
+        self
+    }
+
+    pub(crate) fn at_delivery(self) -> Option<Self> {
+        Some(self)
+    }
+}
+
 static REQUESTS: OnceLock<async_channel::Sender<Request>> = OnceLock::new();
 
 thread_local! {
@@ -2472,6 +2482,10 @@ mod tests {
         let inst = Instance { name: owner.clone(), props: Value::Null };
         let profile = module(inst.clone(), 1, None);
         let copy = module(inst, 2, Some((owner, view.approval(home.clone()))));
+        let approval = view.approval(home.clone());
+        let badge = || Request::SetBadge(Some("ready".into()));
+        let queued = badge().for_window(Some(&approval));
+        assert!(matches!(badge().for_window(Some(&approval)).at_delivery(), Some(Request::SetBadge(_))));
 
         // Missing arguments exercise normal validation without starting a watch.
         let args = herdr_shell::HostArguments::new([]);
@@ -2483,6 +2497,8 @@ mod tests {
         std::fs::remove_dir_all(source).unwrap();
         let removal = project::offer(repo, &records[repo]).unwrap().unwrap();
         removal.decide(&home, true).unwrap();
+        assert!(queued.at_delivery().is_none(), "a queued badge survived removal");
+        assert!(matches!(badge().for_window(None).at_delivery(), Some(Request::SetBadge(_))));
         for name in ["pickFolder", "pickFiles", "watchFolder", "knownAgents"] {
             let error = copy.begin(name, &args).err().unwrap_or_else(|| panic!("{name} started after removal"));
             assert_eq!(error.message(), "Project mod approval changed", "{name}");
