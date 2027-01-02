@@ -2094,6 +2094,39 @@ fn a_late_picture_cannot_dismiss_a_warning_in_the_other_draft(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn open_chat_matches_kit_column_and_keeps_narrow_gutters(cx: &mut TestAppContext) {
+    let mut scene = Scene::with(cx, Head::default());
+    scene.hear(vec![Word::News(News::Chat {
+        chat: "a".into(),
+        start: 0,
+        items: vec![Item {
+            id: "answer".into(),
+            at: 1,
+            end: Some(2),
+            over: true,
+            body: Body::Text { text: "The answer in the active conversation.".into() },
+        }],
+        head: Box::default(),
+    })]);
+    let columns = |scene: &mut Scene, width| {
+        scene.cx.simulate_resize(size(px(width), px(780.)));
+        scene.frame(300);
+        let field = scene.cx.debug_bounds("field: lit").unwrap();
+        let row = scene.cx.debug_bounds("message-menu-0").unwrap();
+        // The row's hit area includes its two 16px gutters.
+        assert_eq!(field.left(), row.left() + px(16.));
+        assert_eq!(field.right(), row.right() - px(16.));
+        field
+    };
+
+    let field = columns(&mut scene, 1180.);
+    assert_eq!((field.left(), field.size.width), (px(352.), px(736.)));
+    let field = columns(&mut scene, 740.);
+    let body = scene.cx.debug_bounds("workspace-body").unwrap();
+    assert_eq!((field.left(), field.right()), (body.left() + px(16.), body.right() - px(16.)));
+}
+
+#[gpui::test]
 fn fresh_thread_matches_kit_at_reference_size(cx: &mut TestAppContext) {
     let mut scene = Scene::new(cx, None, vec![]);
     scene.cx.simulate_resize(size(px(1180.), px(780.)));
