@@ -3,6 +3,7 @@
 <!-- Written by the Herdr app on every start. Edits here are overwritten. -->
 
 `herdr-app` opens Kit by default. In Kit settings choose Classic for the next launch.
+In Kit, drag the right edge of the left sidebar to resize it. Kit remembers the width.
 In Classic settings, **Open chats** opens Kit alongside Classic. **Use Kit on
 next launch** saves Kit as the default.
 Use `herdr-app --native` or `herdr-app --classic` to open or raise either interface. Both can stay open.

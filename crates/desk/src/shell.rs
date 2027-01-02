@@ -135,6 +135,8 @@ fn window_controls(window: &Window, look: Look, compact: bool) -> gpui::Div {
 /// The line between the conversation and the panel, while it is dragged.
 struct Pull;
 
+struct PullSidebar;
+
 #[derive(Clone, PartialEq, gpui::Action)]
 #[action(namespace=desk,no_json)]
 pub(crate) struct Zoom(pub i32);
@@ -1904,6 +1906,46 @@ impl Render for Shell {
                     .children(notice),
             )
             .children(list)
+            .when(show_list && !drawer, |d| {
+                d.child(
+                    div()
+                        .id("pull-sidebar")
+                        .debug_selector(|| "pull-sidebar".into())
+                        .absolute()
+                        .left(px(left_width + left - 4.))
+                        .top(px(side::BAR))
+                        .bottom_0()
+                        .w(px(8.))
+                        .cursor_col_resize()
+                        .on_drag(PullSidebar, |_, _, _, cx| cx.new(|_| Empty))
+                        .on_drag_move(cx.listener(
+                            |shell, event: &DragMoveEvent<PullSidebar>, window, cx| {
+                                let inset = if Look::of(cx).stillglass {
+                                    side::GLASS_LEFT
+                                } else {
+                                    0.
+                                };
+                                let limit =
+                                    (f32::from(window.viewport_size().width) - 320. - inset)
+                                        .min(480.);
+                                if limit < 220. {
+                                    return;
+                                }
+                                let width = (f32::from(event.event.position.x) - inset)
+                                    .round()
+                                    .clamp(220., limit);
+                                shell.pulled = true;
+                                shell.model.update(cx, |model, cx| {
+                                    if model.desk.kept.sidebar != Some(width) {
+                                        model.desk.kept.sidebar = Some(width);
+                                        model.save(cx);
+                                        cx.notify();
+                                    }
+                                });
+                            },
+                        )),
+                )
+            })
             .children(crate::menu::draw("feed", &self.model, cx))
             .children(crate::menu::draw("link", &self.model, cx))
             .children(crate::menu::draw("found", &self.model, cx))
