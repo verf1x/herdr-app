@@ -141,7 +141,7 @@ def measure(window):
             # baseline. If opening the requested path fails, the post-open
             # shot must remain byte-identical to this baseline rather than
             # being masked by the previous document's scroll position.
-            return [["move", 1250, 530], ["wheel", -100, 48], ["wait", 300],
+            return [["move", 1250, 530], ["key", "ctrl+Home"], ["wait", 120],
                     ["shot", f"{opened}-baseline"],
                     ["key", "ctrl+shift+o"], ["wait", 220], ["type", path], ["wait", 280],
                     ["key", "Return"], ["wait", 500], ["shot", opened],
