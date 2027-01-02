@@ -7692,6 +7692,62 @@ mod tests {
     }
 
     #[test]
+    fn classic_rechecks_approval_while_a_project_pane_has_focus() {
+        in_own_process("focused_project_removal");
+    }
+
+    #[gpui::test]
+    fn focused_project_removal(cx: &mut gpui::TestAppContext) {
+        if !running_alone("focused_project_removal") { return; }
+        use crate::project_mods as project;
+        use serde_json::json;
+        use super::{Content, Node, Tab};
+
+        let home = crate::mods::app_dir();
+        let checkout = home.join("repo");
+        let dir = checkout.join(".herdr/mods/probe");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(crate::spawn::command("git").arg("init").arg(&checkout).status().unwrap().success());
+        std::fs::write(dir.join("main.js"), r#"import { View, div } from "gpui-kit";
+            export default class extends View {
+                init(_, cx) { this.input = cx.focus_handle(); this.input.focus(); }
+                render() { return div().size_full().track_focus(this.input); }
+            }"#).unwrap();
+        let repo = project::main_checkout(checkout.to_str().unwrap()).unwrap().unwrap();
+        let offer = project::offer(&repo, &Default::default()).unwrap().unwrap();
+        let (records, _) = offer.decide(&home, true).unwrap();
+        let id = project::views(&home, &records).into_keys().next().unwrap();
+        let (view, cx) = open_window(cx, "heavy", &heavy_mod(0, 1),
+            json!({"id":"main","type":"block","content":{"tab":"active"}}));
+        cx.run_until_parked();
+        view.update_in(cx, |this, window, cx| {
+            this.model.add_space("s", "", &repo, Tab::new("tb", "", "shell", "t1"));
+            let pane = Node::block("probe", Content::Mod { name: id, props: json!({}) });
+            this.model.add_tab("s", Tab::with_pane("probe-tab", "", pane));
+            this.sync(window, cx);
+        });
+        cx.run_until_parked();
+        view.update_in(cx, |this, window, cx| {
+            assert!(this.copies["probe"].root.is_some());
+            assert!(this.focused_terminal(window, cx).is_none());
+        });
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        let removal = project::offer(&repo, &records[&repo]).unwrap().unwrap();
+        removal.decide_current(&home, &repo, true).unwrap();
+        // No terminal activity, file event, manual rescan or focus change.
+        for _ in 0..10 {
+            cx.executor().advance_clock(std::time::Duration::from_millis(400));
+            cx.run_until_parked();
+        }
+        view.update(cx, |this, _| {
+            assert!(this.model.tab_of("probe").is_none());
+            assert!(!this.copies.contains_key("probe"));
+            assert!(this.model.tab_of("shell").is_some());
+        });
+    }
+
+    #[test]
     fn kit_removal_blocks_classic_project_mods() {
         in_own_process("project_removal_from_kit");
     }
