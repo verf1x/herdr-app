@@ -2,3 +2,4 @@ scripts/install-native text eol=lf
 scripts/desktop-offline text eol=lf
 scripts/kit-reference.sh text eol=lf
 scripts/desktop-warm text eol=lf
+scripts/test-desktop-network text eol=lf
