@@ -6,7 +6,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, AnyView, App, Context, ElementId, SharedString, Stateful, Window, div, px};
 
 /// The widest a line of words gets.
-pub const WIDTH: f32 = 760.;
+pub const WIDTH: f32 = 768.;
 /// Beside it.
 pub const SIDE: f32 = 16.;
 

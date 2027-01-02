@@ -1438,6 +1438,9 @@ impl Render for Shell {
         let available = room(self.model.read(cx), window, look);
         let left_width = f32::from(width) - available;
         let right_width = panel.as_ref().map_or(0., |(_, width)| width.min(available));
+        // Match Kit's right inset when there is room. At narrower widths
+        // the conversation keeps its full space and its regular gutters.
+        let chat_inset = (available - right_width - (feed::WIDTH - 8.)).clamp(0., 8.);
         // The middle of the free space is offset from the window's centre
         // by half the difference between the two occupied widths.
         let middle = (left_width - right_width) / 2.;
@@ -1850,6 +1853,7 @@ impl Render for Shell {
                                             .flex_1()
                                             .min_h_0()
                                             .w_full()
+                                            .when(model.desk.page.chat().is_some(), |d| d.pr(px(chat_inset)))
                                             .child(self.page(look, window, shift, cx)),
                                     ),
                             )
