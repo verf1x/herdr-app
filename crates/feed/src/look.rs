@@ -80,6 +80,8 @@ pub const SMALL: f32 = 12.;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
     pub dark: bool,
+    /// Glass surfaces use a different frame even when two palettes share colors.
+    pub stillglass: bool,
     pub back: Hsla,
     /// The list beside the conversation.
     pub side: Hsla,
@@ -112,6 +114,7 @@ impl Look {
     pub fn dark() -> Self {
         Self {
             dark: true,
+            stillglass: false,
             back: rgb(0x111113).into(),
             side: rgb(0x18181b).into(),
             raised: rgb(0x1e1e22).into(),
@@ -134,6 +137,7 @@ impl Look {
     pub fn light() -> Self {
         Self {
             dark: false,
+            stillglass: false,
             back: rgb(0xffffff).into(),
             side: rgb(0xf1f1ee).into(),
             raised: rgb(0xf6f6f6).into(),

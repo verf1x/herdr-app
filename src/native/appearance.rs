@@ -41,6 +41,7 @@ fn colours(dark: bool) -> Look {
     };
     Look {
         dark,
+        stillglass: settings::get().theme == "stillglass",
         back: c(back),
         side: c(side),
         raised: c("raised"),

@@ -373,6 +373,8 @@ fn standalone_theme_survives_restart_and_desktop_changes() {
     let restored: crate::Kept =
         serde_json::from_slice(&serde_json::to_vec(&saved).unwrap()).unwrap();
     let glass = restored.window_theme.resolve(Look::light());
+    assert!(glass.stillglass);
+    assert!(!WindowTheme::Dark.resolve(glass).stillglass);
     assert_eq!(glass.back, gpui::Hsla::from(gpui::rgb(0)));
     assert_eq!(glass.text, gpui::Hsla::from(gpui::rgb(0xebebef)));
     assert_eq!(WindowTheme::Light.resolve(glass), Look::light());
@@ -389,6 +391,7 @@ fn shipped_palettes_survive_storage_and_keep_their_own_contrast() {
         let saved = serde_json::json!({"window_theme": name});
         let kept: crate::Kept = serde_json::from_value(saved).unwrap();
         let look = kept.window_theme.resolve(Look::dark());
+        assert!(!look.stillglass);
         assert_eq!(look.back, gpui::Hsla::from(gpui::rgb(back)));
         assert_eq!(look.text, gpui::Hsla::from(gpui::rgb(text)));
         assert_eq!(serde_json::to_value(kept).unwrap()["window_theme"], name);
