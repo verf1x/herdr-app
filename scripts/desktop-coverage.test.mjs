@@ -95,3 +95,20 @@ test("similar Rust names without a with_each declaration are left unresolved", (
   ], () => "fn agent_case() {}");
   assert.deepEqual(report.rows.map(({ status }) => status), ["missing", "missing"]);
 });
+
+test("compact kit declarations require exact paired results inside with_each", () => {
+  const source = row("KI-32", "`engine/tests/whole/kit.rs` `kit_from_its_own_host`");
+  const declaration = "    kit_from_its_own_host(rig,view,USUAL){";
+  const rust = ["with_each! {", declaration, "    }", "}"].join("\r\n");
+  const claude = "test kit::kit_from_its_own_host::claude ... ok";
+  const codex = "test kit::kit_from_its_own_host::codex ... ok";
+  const check = (code, ...results) =>
+    analyze(baseline("KI-32"), source, [log(results.join("\n"))], () => code).rows[0];
+
+  assert.equal(check(rust, claude, codex).status, "matched");
+  assert.equal(check(rust, claude, codex.replace("codex", "codex_extra")).status, "partial");
+  assert.equal(check(rust, claude, codex.replace("ok", "FAILED")).status, "failed");
+  assert.equal(check(declaration, claude, codex).status, "missing");
+  assert.equal(check(rust.replace("){", ");"), claude, codex).status, "missing");
+  assert.equal(check(rust.replace("    kit_", "        kit_"), claude, codex).status, "missing");
+});
