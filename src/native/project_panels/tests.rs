@@ -94,19 +94,22 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
     };
-    redraw(cx);
+    for _ in 0..20 {
+        cx.executor().advance_clock(Duration::from_millis(25));
+        redraw(cx);
+    }
     let button = cx
         .debug_bounds("project-mod-approve")
         .expect("trust prompt");
     assert!(cx.debug_bounds("project-mod-open-probe").is_none());
-    cx.simulate_click(button.center(), Modifiers::default());
+    cx.simulate_click(button.center().map(|p| p * crate::settings::zoom()), Modifiers::default());
     redraw(cx);
     assert!(cx.debug_bounds("project-mod-open-probe").is_some());
     assert!(cx.debug_bounds("project-mod-loaded").is_none());
     assert!(cx.debug_bounds("project-mod-error").is_none());
     assert_eq!(mods::shared("approved-probe"), None);
     let open = cx.debug_bounds("project-mod-open-probe").unwrap();
-    cx.simulate_click(open.center(), Modifiers::default());
+    cx.simulate_click(open.center().map(|p| p * crate::settings::zoom()), Modifiers::default());
     redraw(cx);
     assert!(cx.debug_bounds("project-mod-loaded").is_some());
     let draft = |cx: &VisualTestContext| {
