@@ -3,13 +3,28 @@
 use super::bits::*;
 use super::*;
 
+// Kit leaves 30 px between turns. Keep 10 in the list after the controls
+// so the last turn also has breathing room above the composer.
+const AFTER: f32 = 10.;
+pub(super) const BEFORE_MESSAGE: f32 = 30. - AFTER;
+const CONTROL: f32 = 24.;
+
+/// Status and actions trade places without moving the answer. Kit's
+/// 12 px piece gap minus 4 includes the answer's 6 px bottom padding.
+pub(super) fn action_line() -> gpui::Div {
+    let above = 12. - 4. - 6.;
+    div()
+        .flex()
+        .items_center()
+        .pt(px(above))
+        .pb(px(AFTER))
+        .h(px(above + CONTROL + AFTER))
+}
+
 impl Feed {
     pub(super) fn working(&self, row: Row, look: Look) -> AnyElement {
-        let line = div()
-            .flex()
-            .items_center()
+        let line = action_line()
             .gap(px(8.))
-            .h(px(34.))
             .text_size(px(SMALL))
             .text_color(look.dim);
         if self.head.status == Status::Blocked {
@@ -336,7 +351,7 @@ impl Feed {
                 Some(_) => tr::CONTINUE_FROM_HERE_IN_COPY.get(),
             };
             button(named(&item.id, "branch"), "git-branch", tip, look)
-                .w(px(24.))
+                .size(px(CONTROL))
                 .debug_selector(|| format!("copy-{}", item.id))
                 .on_click(cx.listener(move |_, _, _, cx| {
                     cx.emit(FeedEvent::Copy {
@@ -345,12 +360,8 @@ impl Feed {
                 }))
         });
         let tip = tr::COPY_ANSWER.get();
-        div()
-            .flex()
-            .items_center()
+        action_line()
             .gap(px(1.))
-            // As high as the row that says the agent works: its end moves nothing.
-            .h(px(34.))
             .ml(px(-5.))
             .when(
                 self.history.live.is_some() || !self.rows.is_last(row.place),
@@ -358,7 +369,7 @@ impl Feed {
             )
             .child(
                 self.copy_button(key, tip, look, cx, move |feed| feed.answer(from))
-                    .w(px(24.)),
+                    .size(px(CONTROL)),
             )
             .children(copy)
             .child(

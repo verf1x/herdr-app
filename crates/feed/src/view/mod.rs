@@ -619,7 +619,7 @@ impl Feed {
                 };
                 self.said(index, &message.id, *at, &said, None, cx)
             });
-            let wait = div().h(px(34.)).flex().items_center();
+            let wait = turn::action_line();
             let wait = wait.child(spinner(14., look.works));
             return wide(div().children(said).child(wait));
         }

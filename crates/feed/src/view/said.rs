@@ -247,7 +247,7 @@ impl Feed {
             .flex_col()
             .items_end()
             .gap(px(7.))
-            .pt(px(18.))
+            .pt(px(turn::BEFORE_MESSAGE))
             .pb(px(below))
             .children(pictures)
             .when(!files.is_empty(), |d| {
@@ -276,7 +276,7 @@ impl Feed {
                     .py(px(9.))
                     .rounded(px(16.))
                     .bg(look.raised)
-                    .line_height(relative(1.5))
+                    .line_height(px(22.))
                     .child(words)
                     .children(more);
                 match acts.take() {

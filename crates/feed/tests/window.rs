@@ -497,6 +497,46 @@ fn a_finished_turn_folds_its_steps_under_the_time_it_took(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn answer_actions_keep_the_status_height_and_leave_thirty_pixels_to_the_next_turn(
+    cx: &mut TestAppContext,
+) {
+    let items = vec![
+        said("u", "first"),
+        over(text("a", "Ready.")),
+        said("v", "second"),
+        text("b", "## Changes\n\nTwo files."),
+    ];
+    let mut scene = Scene::new(cx, Path::new("/w/shop"), items);
+    scene.head(Head {
+        status: Status::Working,
+        ..Head::default()
+    });
+    let row = |scene: &Scene, index| {
+        scene.feed.read_with(&scene.cx, |f, _| {
+            f.list().bounds_for_item(index).unwrap()
+        })
+    };
+    let copy = scene.cx.debug_bounds("copy-u-answer").unwrap();
+    let bubble = scene.cx.debug_bounds("bubble-v").unwrap();
+    assert_eq!(copy.size.height, px(24.));
+    assert_eq!(copy.top() - row(&scene, 1).bottom(), px(2.));
+    assert_eq!(bubble.top() - copy.bottom(), px(30.));
+    assert_eq!(bubble.size.height, px(40.));
+    assert!(!scene.sees("copy-v-answer"));
+    let status = row(&scene, 6);
+    scene.hear(Update {
+        items: vec![(3, over(text("b", "## Changes\n\nTwo files.")))],
+        head: Some(Head::default()),
+        ..Update::default()
+    });
+    let finished = scene.cx.debug_bounds("copy-v-answer").unwrap();
+    assert_eq!(row(&scene, 6), status);
+    assert_eq!(finished.top() - status.top(), px(2.));
+    assert_eq!(finished.size.height, copy.size.height);
+    assert_eq!(scene.cx.debug_bounds("bubble-v").unwrap(), bubble);
+}
+
+#[gpui::test]
 fn answer_actions_keep_the_clock_six_pixels_after_the_last_button(cx: &mut TestAppContext) {
     let items = vec![said("u", "go"), over(text("a", "Ready."))];
     let mut scene = Scene::new(cx, Path::new("/w/shop"), items);
