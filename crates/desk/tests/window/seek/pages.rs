@@ -126,7 +126,17 @@ fn one_read_around_a_match_keeps_the_tail_streaming_and_the_draft(cx: &mut TestA
 
 #[gpui::test]
 fn the_latest_search_or_an_explicit_return_wins_over_delayed_pages(cx: &mut TestAppContext) {
+    for extra in [0., 17., -17., 32.] {
+        search_after_return(cx, extra);
+    }
+}
+
+fn search_after_return(cx: &mut TestAppContext, extra: f32) {
     let mut s = reader(cx);
+    let mut size = s.cx.update(|window, _| window.viewport_size());
+    size.height += gpui::px(extra);
+    s.cx.simulate_resize(size);
+    s.frame(250);
     s.seek("Delivery");
     s.found("Delivery", &[7, 1501]);
     let early = read(&mut s);
