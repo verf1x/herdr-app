@@ -1,5 +1,12 @@
 use markdown::{ParseOptions, mdast::Node};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Start {
+    at: usize,
+    // ATX depth, zero for paragraphs. Other blocks keep their own layout.
+    level: Option<u8>,
+}
+
 /// Markdown that only grows, cut into its top-level blocks.
 ///
 /// The blocks are the same as if the whole text were parsed at once, but a new
@@ -9,7 +16,7 @@ use markdown::{ParseOptions, mdast::Node};
 pub struct Blocks {
     text: String,
     /// Where each block starts.
-    starts: Vec<usize>,
+    starts: Vec<Start>,
     /// The blocks before this one never change again.
     settled: usize,
     /// Where the text after them begins.
@@ -42,16 +49,19 @@ impl Blocks {
 
     /// The byte where a block begins.
     pub fn start(&self, index: usize) -> usize {
-        self.starts[index]
+        self.starts[index].at
+    }
+
+    pub(crate) fn level(&self, index: usize) -> Option<u8> {
+        self.starts.get(index)?.level
     }
 
     pub fn get(&self, index: usize) -> &str {
         let end = self
             .starts
             .get(index + 1)
-            .copied()
-            .unwrap_or(self.text.len());
-        self.text[self.starts[index]..end].trim_end()
+            .map_or(self.text.len(), |start| start.at);
+        self.text[self.start(index)..end].trim_end()
     }
 
     /// The text of a fenced block without its fences, and the word after the first.
@@ -93,15 +103,16 @@ impl Blocks {
         }
         self.starts.truncate(self.settled);
         self.starts
-            .extend(starts(&self.text[self.open..]).map(|at| self.open + at));
+            .extend(starts(&self.text[self.open..]).map(|s| Start { at: self.open + s.at, ..s }));
         let settled = self
             .starts
-            .partition_point(|&at| at < last_line)
+            .partition_point(|s| s.at < last_line)
             .saturating_sub(1);
         if settled > self.settled {
-            (self.settled, self.open) = (settled, self.starts[settled]);
+            (self.settled, self.open) = (settled, self.start(settled));
         }
-        self.fence = self.starts[self.settled..].last().and_then(|&at| {
+        self.fence = self.starts[self.settled..].last().and_then(|s| {
+            let at = s.at;
             let mut lines = self.text[at..last_line.max(at)].split_inclusive('\n');
             let open = fence(lines.next()?.trim_end_matches(['\r', '\n']))?;
             (!lines.any(|l| closes(l, open.0, open.1))).then_some(open)
@@ -115,7 +126,7 @@ impl Blocks {
 /// renderer when its paragraph comes into view. A single possible list,
 /// heading, table separator, definition, indentation or fence sends the
 /// entire open section through the full parser.
-fn paragraphs(text: &str) -> Option<Vec<usize>> {
+fn paragraphs(text: &str) -> Option<Vec<Start>> {
     if text.contains('\r') {
         return None;
     }
@@ -128,7 +139,7 @@ fn paragraphs(text: &str) -> Option<Vec<usize>> {
                 return None;
             }
             if blank {
-                starts.push(offset);
+                starts.push(Start { at: offset, level: Some(0) });
             }
         }
         blank = line.is_empty();
@@ -137,21 +148,27 @@ fn paragraphs(text: &str) -> Option<Vec<usize>> {
     Some(starts)
 }
 
-fn starts(text: &str) -> impl Iterator<Item = usize> + use<> {
+fn starts(text: &str) -> impl Iterator<Item = Start> + use<> {
     paragraphs(text)
         .unwrap_or_else(|| markdown_starts(text).collect())
         .into_iter()
 }
 
-fn markdown_starts(text: &str) -> impl Iterator<Item = usize> + use<> {
+fn markdown_starts(text: &str) -> impl Iterator<Item = Start> + '_ {
     // Only MDX can fail to parse, and it is off.
     let nodes = match markdown::to_mdast(text, &ParseOptions::gfm()) {
         Ok(Node::Root(root)) => root.children,
         _ => vec![],
     };
-    nodes
-        .into_iter()
-        .filter_map(|n| Some(n.position()?.start.offset))
+    nodes.into_iter().filter_map(move |node| {
+        let at = node.position()?.start.offset;
+        let level = match node {
+            Node::Paragraph(_) => Some(0),
+            Node::Heading(h) if text[at..].starts_with('#') => Some(h.depth),
+            _ => None,
+        };
+        Some(Start { at, level })
+    })
 }
 
 fn fence(line: &str) -> Option<(u8, usize)> {
@@ -198,7 +215,7 @@ mod tests {
                 let more: String = chars[at..chars.len().min(at + take)].iter().collect();
                 at += take;
                 let first = blocks.push(&more);
-                let whole: Vec<usize> = markdown_starts(blocks.text()).collect();
+                let whole: Vec<_> = markdown_starts(blocks.text()).collect();
                 assert_eq!(
                     blocks.starts,
                     whole,

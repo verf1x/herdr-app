@@ -16,6 +16,15 @@ pub struct Piece {
     pub code: Option<(u32, bool, bool)>,
     /// What it is a part of, or drawn as.
     pub of: Option<Of>,
+    // Part of row equality so the list remeasures a heading when its
+    // following paragraph appears or becomes a different kind of block.
+    pub(crate) spacing: Spacing,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Spacing {
+    pub above: Option<(u8, u8)>,
+    pub tight_below: Option<u8>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,6 +98,7 @@ impl Words {
             pieces.push(Piece {
                 from: start as u32,
                 to: end as u32,
+                spacing: Spacing::default(),
                 code: None,
                 of: None,
             });
@@ -197,6 +207,21 @@ impl Words {
                 .cut(index, std::mem::take(&mut done))
                 .map(|cut| (index, cut));
         }
+        if !self.page {
+            // The open end also determines the gap under its predecessor.
+            for index in first.saturating_sub(1)..self.blocks.len() {
+                let Some(level) = self.blocks.level(index) else {
+                    continue;
+                };
+                let piece = &mut self.pieces[self.begins[index]];
+                let previous = index.checked_sub(1).and_then(|i| self.blocks.level(i));
+                piece.spacing = Spacing {
+                    above: previous.map(|before| (before, level)),
+                    tight_below: (level >= 3 && self.blocks.level(index + 1) == Some(0))
+                        .then_some(level),
+                };
+            }
+        }
     }
 
     /// Adds the pieces of a block after those `done`; for code, what is done now.
@@ -206,6 +231,7 @@ impl Words {
             let piece = |part: Range<usize>, of| Piece {
                 from: (start + part.start) as u32,
                 to: (start + part.end) as u32,
+                spacing: Spacing::default(),
                 code: None,
                 of,
             };
@@ -238,6 +264,7 @@ impl Words {
             self.pieces.push(Piece {
                 from: at as u32,
                 to: (at + code.len()) as u32,
+                spacing: Spacing::default(),
                 code: Some((start as u32, true, true)),
                 of: Some(Of::Visual { closed }),
             });
@@ -251,6 +278,7 @@ impl Words {
             self.pieces.push(Piece {
                 from: begins as u32,
                 to: (begins + code.len()) as u32,
+                spacing: Spacing::default(),
                 code: Some((start as u32, true, true)),
                 of: Some(Of::Drawing),
             });
@@ -264,6 +292,7 @@ impl Words {
             self.pieces.push(Piece {
                 from: (begins + at) as u32,
                 to: (begins + at + len) as u32,
+                spacing: Spacing::default(),
                 code: Some((start as u32, done.pieces + n == 0, n + 1 == pieces)),
                 of: None,
             });

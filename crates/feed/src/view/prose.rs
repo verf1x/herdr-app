@@ -715,11 +715,10 @@ impl Feed {
                 .children(parts)
                 .into_any_element()
         };
+        let (top, bottom) = padding(piece, thought, self.page.is_some());
         div()
-            .py(px(match (thought, piece.of) {
-                (true, _) | (_, Some(Of::List)) => 2.,
-                _ => 6.,
-            }))
+            .pt(px(top))
+            .pb(px(bottom))
             .line_height(relative(1.6))
             .when(thought, |d| {
                 d.pl(px(21.)).text_size(px(13.)).text_color(look.muted)
@@ -937,9 +936,64 @@ fn longest_run(text: &str, mark: char) -> usize {
     runs.max().unwrap_or(0)
 }
 
+/// Kit's spaceUnder measures the whole gap. Leave the outside edges of
+/// an answer alone and charge only the remainder to the following row.
+fn padding(piece: Piece, thought: bool, page: bool) -> (f32, f32) {
+    if thought || piece.of == Some(Of::List) {
+        return (2., 2.);
+    }
+    if page {
+        return (6., 6.);
+    }
+    const OVER: [f32; 6] = [28., 30., 22.7, 20., 18.7, 18.7];
+    const STACKED: [f32; 6] = [6., 4.7, 4., 3.3, 3.3, 3.3];
+    const UNDER: [f32; 6] = [8.7, 6.7, 5.3, 4.7, 4.7, 4.7];
+    let top = match piece.spacing.above {
+        None => 6.,
+        Some((0, 0)) => 10. - 6.,
+        Some((0, n)) => OVER[n as usize - 1] - 6.,
+        Some((n, 0)) => (UNDER[n as usize - 1] - 6.).max(0.),
+        Some((a, b)) => UNDER[a as usize - 1] + STACKED[b as usize - 1] - 6.,
+    };
+    // H3–H6 followed by a paragraph need less than the usual 6 px.
+    let bottom = piece.spacing.tight_below.map_or(6., |n| UNDER[n as usize - 1]);
+    (top, bottom)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn answer_gaps_include_both_sides_of_each_boundary() {
+        let text = "One.\n\nTwo.\n\n## H2\nBody.\n\n# H1\n### H3\nNext.\n\n###### H6\nEnd.";
+        let words = Words::new(text);
+        let rows: Vec<_> = words.pieces().iter().map(|&p| padding(p, false, false)).collect();
+        assert_eq!(rows.first().unwrap().0, 6.);
+        assert_eq!(rows.last().unwrap().1, 6.);
+        let gaps = [10., 30., 6.7, 28., 12.7, 5.3, 18.7, 4.7];
+        assert_eq!(rows.len(), gaps.len() + 1);
+        for (pair, gap) in rows.windows(2).zip(gaps) {
+            assert!((pair[0].1 + pair[1].0 - gap).abs() < 0.001, "{pair:?}");
+        }
+        for &piece in words.pieces() {
+            assert_eq!(padding(piece, true, false), (2., 2.));
+        }
+        for &piece in Words::page(text).pieces() {
+            assert_eq!(padding(piece, false, true), (6., 6.));
+        }
+    }
+
+    #[test]
+    fn a_streaming_heading_recovers_its_padding_before_a_list_or_code() {
+        let mut words = Words::new("#### Title\n\n1");
+        assert_eq!(padding(words.pieces()[0], false, false), (6., 4.7));
+        words.push(". list\n\n### Next\n\n```rs\nwork\n```\n\nEnd.");
+        assert_eq!(words.pieces(), Words::new(words.all()).pieces());
+        for &piece in words.pieces() {
+            assert_eq!(padding(piece, false, false), (6., 6.));
+        }
+    }
 
     #[test]
     fn additions_do_not_shift_the_source_of_a_selection_or_a_mark() {

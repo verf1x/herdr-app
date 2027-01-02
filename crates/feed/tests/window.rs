@@ -375,6 +375,23 @@ fn a_second_level_answer_heading_uses_the_kit_markdown_line_height(cx: &mut Test
 }
 
 #[gpui::test]
+fn answer_rows_charge_only_the_remaining_gap_above_each_block(cx: &mut TestAppContext) {
+    let items = vec![
+        text("a", "One.\n\nTwo.\n\n## Title\n\nThree.\n\nFour."),
+        text("b", "## Title"),
+        text("c", "End."),
+    ];
+    let mut scene = Scene::new(cx, Path::new("/w/shop"), items);
+    let mut height = |n| scene.at(n + 1, 0., 0.).y - scene.at(n, 0., 0.).y;
+    // Compare identical line heights to cancel platform font differences.
+    // Outside edges are 6 + 6, consecutive paragraphs 10, H2 30 above and 6.7 below.
+    let plain = height(0);
+    assert!((px(1.)..=px(3.)).contains(&(plain - height(1))));
+    assert!((px(17.)..=px(19.)).contains(&(height(2) - height(5))));
+    assert!((px(4.)..=px(7.)).contains(&(plain - height(3))));
+}
+
+#[gpui::test]
 fn a_long_bubble_grows_up_to_its_column_and_copies_the_whole_message(cx: &mut TestAppContext) {
     let words = (1..=16)
         .map(|i| format!("Line {i} of the delivery and pickup details"))
