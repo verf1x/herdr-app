@@ -852,7 +852,12 @@ impl Shell {
             }))
             .child(self.tab(Tab::Files, window, look, cx))
             .child(self.tab(Tab::Changes, window, look, cx))
-            .children(self.tabs.guests.iter().enumerate().map(|(index, g)| {
+            .children(self.tabs.guests.iter().enumerate().filter(|(_, g)| {
+                // Keep the active tab reachable so it can still be closed after navigation.
+                g.id != "@project-mods"
+                    || self.guest_visible(&g.id, cx)
+                    || (model.remote_machine().is_none() && !model.panel_project().is_empty())
+            }).map(|(index, g)| {
                 let id = g.id.clone();
                 let selector = format!("guest-{id}");
                 let model = self.model.read(cx);

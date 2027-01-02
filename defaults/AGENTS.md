@@ -68,7 +68,8 @@ In Kit chat, put a local file path without spaces in backticks to link
 to an existing file. Windows drive paths work with either separator,
 for example `C:\site\index.html` or `D:/src/page.rs:4-7`.
 
-To use a repository's `.herdr/mods/` views in Kit, open **Project mods**.
+To use a repository's .herdr/mods/ views in Kit, select a local folder
+to show **Project mods** in the toolbar, then open it.
 Check the local Git checkout and the listed mods before choosing **Allow**
 or **Decline**. Allow stores the reviewed snapshot. Open an approved view
 explicitly from the list. An approved Classic snapshot can be opened in
