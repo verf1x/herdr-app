@@ -106,7 +106,10 @@ pub struct Look {
 
 impl Global for Look {}
 
-struct Style(TextViewStyle);
+struct Style {
+    words: TextViewStyle,
+    answer: TextViewStyle,
+}
 
 impl Global for Style {}
 
@@ -217,24 +220,34 @@ impl Look {
             .thumb_hover(thumb(self.dim.opacity(0.7)))
             .thumb_active(thumb(self.dim));
         theme.scrollbar = ScrollbarTheme::new().with_styles(bars);
-        let style = self.style(theme);
-        cx.set_global(Style(style.clone()));
+        let style = self.style(theme, false);
+        let answer = self.style(theme, true);
+        cx.set_global(Style {
+            words: style.clone(),
+            answer,
+        });
         TextViewDefaults::new().with_style(style).install(cx);
     }
 
     /// How the agent's words are drawn.
     pub fn words(cx: &App) -> TextViewStyle {
-        cx.global::<Style>().0.clone()
+        cx.global::<Style>().words.clone()
     }
 
-    fn style(self, theme: &Theme) -> TextViewStyle {
+    pub(crate) fn answer(cx: &App) -> TextViewStyle {
+        cx.global::<Style>().answer.clone()
+    }
+
+    fn style(self, theme: &Theme, answer: bool) -> TextViewStyle {
         let plain = StyleRefinement::default;
         let cell = plain().px_3().py(px(7.)).border_color(self.border);
         TextViewStyle::from_theme(theme)
             .with_paragraph_gap(rems(0.6))
-            .with_heading(|level| {
+            .with_heading(move |level| {
                 let size = match level {
                     1 => 20.,
+                    // Kit lets Markdown scale H2 with the body of the answer.
+                    2 if answer => return StyleRefinement::default(),
                     2 => 17.,
                     3 => 15.5,
                     _ => TEXT,

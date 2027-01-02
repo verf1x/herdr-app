@@ -685,6 +685,11 @@ impl Feed {
                             text.clone(),
                             syntax.as_deref().map(|s| (s, self.column())),
                             cx,
+                        )
+                        // Only ATX and Setext candidates need a separate style.
+                        .when(
+                            !thought && self.page.is_none() && text.contains(['#', '-']),
+                            |v| v.style(Look::answer(cx)),
                         ),
                     );
                     self.told_of(
