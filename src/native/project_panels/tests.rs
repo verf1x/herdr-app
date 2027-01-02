@@ -53,29 +53,42 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
     std::fs::write(
         source.join("main.js"),
         r#"import {View, div} from 'gpui-kit';
-           import {setShared} from 'herdr';
+           import {setShared, shared, run} from 'herdr';
            export default class Probe extends View {
-             init() { setShared("approved-probe", true); }
-             render() { return div().child("Approved project view"); }
+             init() {
+               setShared("approved-probe", (shared("approved-probe") ?? 0) + 1);
+               setShared("kit.do", {what:"words",row:{text:"from probe"},at:Date.now()});
+               run("kit.do");
+             }
+             render() {
+               setShared("probe-result", shared("probe-input") ?? "initial");
+               return div().child("Approved project view");
+             }
            }"#,
     )
     .unwrap();
 
+    use desk::{Host, Shell};
+    let host = super::super::Panels {
+        core_available: true,
+        layout: Value::Null,
+        requests: Default::default(),
+    };
     cx.update(|cx| {
-        use desk::Host;
-        super::super::Panels {
-            core_available: false,
-            layout: Value::Null,
-            requests: Default::default(),
-        }
-        .init(cx);
+        host.init(cx);
         Look::light().install(cx);
     });
     let model = cx.new(|cx| Model::new(|_| 1, None, cx));
     model.update(cx, |model, _| {
         model.desk.kept.folder = checkout.to_string_lossy().into_owned();
     });
-    let window = cx.add_window(|window, cx| Panel::new(model.clone(), home.clone(), window, cx));
+    let window = cx.add_window(|w, cx| {
+        let mut shell = Shell::new(model.clone(), w, cx);
+        host.mount(&mut shell, w, cx);
+        shell.visit(ID, w, cx);
+        shell
+    });
+    let shell = window.root(cx).unwrap();
     let cx = &mut VisualTestContext::from_window(window.into(), cx);
     let redraw = |cx: &mut VisualTestContext| {
         cx.run_until_parked();
@@ -96,7 +109,27 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
     cx.simulate_click(open.center(), Modifiers::default());
     redraw(cx);
     assert!(cx.debug_bounds("project-mod-loaded").is_some());
-    assert_eq!(mods::shared("approved-probe"), Some(json!(true)));
+    let draft = |cx: &VisualTestContext| {
+        shell.read_with(cx, |s, cx| s.composer.read(cx).draft(cx).text)
+    };
+    assert_eq!(draft(cx), "from probe");
+    mods::set_shared("probe-input".into(), json!("updated"));
+    redraw(cx);
+    assert_eq!(mods::shared("probe-result"), Some(json!("updated")));
+    assert_eq!(mods::shared("approved-probe"), Some(json!(1)));
+    mods::set_shared(
+        "kit.do".into(),
+        json!({"what":"words","row":{"text":"stale"},"at":feed::now()+1}),
+    );
+    mods::request(mods::Request::FromProject {
+        owner: "not-the-visible-copy".into(),
+        request: Box::new(mods::Request::Run {
+            name: "kit.do".into(),
+            args: Value::Null,
+        }),
+    });
+    redraw(cx);
+    assert_eq!(draft(cx), "from probe");
     model.update(cx, |m, cx| {
         m.desk.kept.folder.clear();
         cx.notify();
