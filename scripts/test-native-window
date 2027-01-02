@@ -88,19 +88,33 @@ def main():
     out = RESULTS / args.name
     if out.exists():
         parser.error(f"{out} already exists, choose another name")
-    out.mkdir(mode=0o700, parents=True)
     uid = os.getuid() or 65534
+    isolated = [
+        "docker", "run", "--rm", "--init", "--pull=never", "--network=none", "--read-only",
+        "--cap-drop=ALL", "--security-opt=no-new-privileges", "--user", f"{uid}:{os.getgid()}",
+    ]
+    clean_env = ["-i", "PATH=/usr/bin:/bin", "HOME=/tmp", "LANG=C.UTF-8"]
+    if args.speed:
+        # Cached images can predate the Markdown screenshot check.
+        probe = sp.run([*isolated, "--entrypoint", "/usr/bin/env", image, *clean_env,
+                        "tesseract", "--list-langs"], capture_output=True, text=True, timeout=30)
+        if probe.returncode or "eng" not in probe.stdout.splitlines():
+            hint = ("set HERDR_WINDOW_IMAGE to a compatible local image"
+                    if "HERDR_WINDOW_IMAGE" in os.environ else
+                    f"rebuild from the repo root: docker build -t {image} bench/window")
+            parser.error(f"--speed requires tesseract with eng in {image}; {hint}")
+
+    out.mkdir(mode=0o700, parents=True)
     if os.getuid() == 0:
         os.chown(out, uid, -1)
     if args.steps:
         (out / "steps.json").write_text(json.dumps(json.loads(args.steps.read_text())))
     command = [
-        "docker", "run", "--rm", "--init", "--pull=never", "--network=none", "--read-only",
-        "--cap-drop=ALL", "--security-opt=no-new-privileges", "--user", f"{uid}:{os.getgid()}",
+        *isolated,
         "--name", f"hn-window-{args.name}", "--cpus=3", "--memory=3g", "--pids-limit=384",
         "--tmpfs", "/tmp:exec,size=1024m,mode=1777", "--workdir", "/tmp", "-v", f"{BENCH}:/bench:ro",
         "-v", f"{binary}:/native:ro", "-v", f"{out}:/shots", "--entrypoint", "/usr/bin/env",
-        image, "-i", "PATH=/usr/bin:/bin", "HOME=/tmp", "LANG=C.UTF-8", "LP_NUM_THREADS=2",
+        image, *clean_env, "LP_NUM_THREADS=2",
         "xvfb-run", "-a", "-s", "-screen 0 1440x900x24 -nolisten tcp",
         "python3", "-Bu", "/bench/run.py", *themes,
     ]
