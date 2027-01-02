@@ -2733,28 +2733,49 @@ fn returning_to_stillglass_keeps_a_custom_profile_shortcut(cx: &mut TestAppConte
         });
     });
 
-    let mut search = |theme: Option<(&'static str, u32)>| {
-        if let Some((button, color)) = theme {
-            scene.press("preferences");
-            scene.frame(240);
-            scene.press(button);
-            scene.frame(240);
-            assert_eq!(
-                scene.cx.update(|_, cx| Look::of(cx).back),
-                gpui::Hsla::from(gpui::rgb(color)),
-            );
-            scene.keys("escape");
-        }
+    let desktop = scene.cx.update(|_, cx| Look::of(cx));
+    scene.shell.update_in(&mut scene.cx, |shell, window, cx| {
+        shell.follow_desktop(Rc::new(()), window, cx);
+    });
+    scene.write("keep this draft");
+    let search = |scene: &mut Scene| {
         scene.keys("ctrl-shift-j");
-        assert_eq!(over(&scene), Some("find"));
+        assert_eq!(over(scene), Some("find"));
         scene.keys("escape");
+        assert_eq!(scene.field(), "keep this draft");
         assert_eq!(std::fs::read(&profile).unwrap().as_slice(), keys);
     };
 
-    search(None);
-    search(Some(("theme-glass", 0x000000)));
-    search(Some(("theme-light", 0xffffff)));
-    search(Some(("theme-glass", 0x000000)));
+    search(&mut scene);
+    // Light and Win98 share a white background. Check the foreground too.
+    let colors = |back, text| {
+        (
+            gpui::Hsla::from(gpui::rgb(back)),
+            gpui::Hsla::from(gpui::rgb(text)),
+        )
+    };
+    let palette = |look: Look| (look.back, look.text);
+    let glass = colors(0x000000, 0xebebef);
+    for (button, expected) in [
+        ("theme-glass", glass),
+        ("theme-light", palette(Look::light())),
+        ("theme-win98", colors(0xffffff, 0x000000)),
+        ("theme-dark", palette(Look::dark())),
+        ("theme-atom", colors(0x21252b, 0xabb2bf)),
+        ("theme-auto", palette(desktop)),
+        ("theme-glass", glass),
+    ] {
+        scene.press("preferences");
+        scene.frame(240);
+        scene.press(button);
+        scene.frame(240);
+        let look = scene.cx.update(|_, cx| Look::of(cx));
+        assert_eq!(palette(look), expected, "{button}");
+        assert_eq!(look.stillglass, button == "theme-glass", "{button}");
+        scene.keys("escape");
+        assert_eq!(scene.field(), "keep this draft", "{button}");
+        search(&mut scene);
+    }
 }
 
 // Files stay local inside the editor. Only the handoff to a host app
