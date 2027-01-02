@@ -129,8 +129,16 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe_in(&model, window, |panel, _, window, cx| panel.sync(window, cx))
-            .detach();
+        cx.observe_in(&model, window, |panel, model, window, cx| {
+            if model.read(cx).desk.kept.panel.tab != Some(desk::Tab::Guest) {
+                panel.epoch += 1;
+                panel.busy = false;
+                panel.loaded = None;
+                return;
+            }
+            panel.sync(window, cx);
+        })
+        .detach();
         let mut panel = Self {
             model,
             home,
@@ -299,7 +307,11 @@ impl Render for Panel {
                 .flex_col()
                 .size_full()
                 .child(button("project-mod-back", tr::BACK.get(), look).on_click(
-                    cx.listener(|panel, _, window, cx| panel.close(window, cx)),
+                    cx.listener(move |panel, _, window, cx| {
+                        if panel.epoch == epoch {
+                            panel.close(window, cx);
+                        }
+                    }),
                 ))
                 .child(div().flex_1().min_h_0().child(loaded.root.clone()))
                 .into_any_element()
