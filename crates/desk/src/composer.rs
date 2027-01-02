@@ -1859,6 +1859,41 @@ fn pill(id: &'static str, words: &str, look: Look) -> Stateful<gpui::Div> {
         .hover(|s| s.bg(look.hover))
 }
 
+fn field_style(look: Look, focused: bool) -> (f32, gpui::Hsla, gpui::Background) {
+    let ring = if !focused {
+        look.border
+    } else if !look.dark && look.border.a < 1. {
+        // Keep the large field outline as subtle as the standalone light theme.
+        let mut ring = look.focus;
+        ring.a = ring.a.min(Look::light().focus.a);
+        ring
+    } else {
+        look.focus
+    };
+    let fill = if look.dark { look.over } else { look.raised };
+    (16., ring, fill.into())
+}
+
+#[test]
+fn only_stillglass_has_a_gradient_and_a_soft_focused_outline() {
+    use crate::launch::WindowTheme;
+    use gpui::{linear_color_stop, linear_gradient, rgb};
+
+    let glass = WindowTheme::Stillglass.resolve(Look::dark());
+    let gradient = linear_gradient(
+        180.,
+        linear_color_stop(rgb(0x1c1c20), 0.),
+        linear_color_stop(rgb(0x161619), 1.),
+    );
+    assert_eq!(field_style(glass, true), (22., rgb(0x2c2c31).into(), gradient));
+    assert_eq!(field_style(glass, false), (22., glass.border, gradient));
+    for look in [Look::light(), Look::dark(), WindowTheme::AtomOneDark.resolve(Look::dark())] {
+        let fill = if look.dark { look.over } else { look.raised };
+        assert_eq!(field_style(look, false), (16., look.border, fill.into()));
+        assert_eq!(field_style(look, true), (16., look.focus, fill.into()));
+    }
+}
+
 impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _cost = feed::perf::sample("composer", cx);
@@ -1976,6 +2011,7 @@ impl Render for Composer {
             .or_else(|| self.next_agent(look, cx).map(IntoElement::into_any_element));
         let chat = self.model.read(cx).here().map(|o| o.chat.as_str());
         let (dock, note) = self.dock.draw(chat, parts, note, look, window, cx);
+        let (radius, ring, fill) = field_style(look, focused);
         let field =
             div()
                 .id("field")
@@ -2020,19 +2056,10 @@ impl Render for Composer {
                 .relative()
                 .child(measure.absolute().size_full())
                 .children(hints)
-                .rounded(px(16.))
+                .rounded(px(radius))
                 .border_1()
-                .border_color(if !focused {
-                    look.border
-                } else if !look.dark && look.border.a < 1. {
-                    // Keep the large field outline as subtle as the standalone light theme.
-                    let mut ring = look.focus;
-                    ring.a = ring.a.min(Look::light().focus.a);
-                    ring
-                } else {
-                    look.focus
-                })
-                .bg(if look.dark { look.over } else { look.raised })
+                .border_color(ring)
+                .bg(fill)
                 .shadow_sm()
                 .cursor_text()
                 .on_mouse_down(
