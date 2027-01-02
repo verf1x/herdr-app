@@ -111,7 +111,7 @@ function pairedDeclarations(rust) {
   // The pinned source formats these top-level invocations with four spaces
   // before test declarations and an unindented closing brace.
   for (const block of rust.matchAll(/^with_each! \{\r?\n([\s\S]*?)^\}/gm)) {
-    for (const [, test] of block[1].matchAll(/^ {4}([A-Za-z_]\w*)\(\w+,\s*\w+,.*\) \{\r?$/gm)) {
+    for (const [, test] of block[1].matchAll(/^ {4}([A-Za-z_]\w*)\(\w+,\s*\w+,.*\) ?\{\r?$/gm)) {
       cases.add(test);
     }
   }
