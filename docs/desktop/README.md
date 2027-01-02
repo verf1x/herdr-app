@@ -185,6 +185,44 @@ Claude содержат 500 и 12 синтетических пар «запро
 Сравнивайте паузы между видимыми изменениями с интервалами опроса
 `max_poll_gap_ms`. По этим данным нельзя оценить FPS физического дисплея.
 
+## Замеры настоящего окна в Linux
+
+Стенд из [Herdr Native][matrix] адаптирован для встроенного Kit. Скрипт
+запускает приложение в Docker без сети, на отдельном экране Xvfb.
+На каждую тему создаётся новый профиль с 20 проектами, 1000 сессий
+и 4000 элементами длинного чата. Для проверки Paper и Graphite стенд
+сверяет цвет фона на первом снимке. Пользовательские профили не нужны.
+
+```sh
+scripts/test-native-window --self-test
+cargo build --locked --release -p herdr-app --bin herdr-app
+cargo build --locked --release -p engine --bin herdr-native-engine --example seed --example stand-in
+bin=$(mktemp -d)
+mkdir "$bin/examples"
+cp target/release/herdr-app target/release/herdr-native-engine "$bin/"
+cp target/release/examples/seed target/release/examples/stand-in "$bin/examples/"
+scripts/test-native-window --bin "$bin" --name first --speed
+scripts/test-native-window --bin "$bin" --name repeat --speed --compare first
+python3 bench/window/film.py target/bench/first/light/scroll.mkv --check --prove
+```
+
+Контейнер видит весь каталог `--bin` только для чтения. Для проверки
+с Core скопируйте туда каталог `core` распакованной сборки вместе с
+`hc` и `herdr-core`. Без Core в окне возможно уведомление о недоступности
+терминала. Для сравнения используйте одинаковый состав каталога.
+Если исполняемые файлы требуют более новую glibc, укажите через
+`HERDR_WINDOW_IMAGE` совместимый локальный образ с инструментами из
+[Dockerfile](../../bench/window/Dockerfile). Для разбора записей вне
+контейнера нужны FFmpeg и ffprobe.
+
+В `target/bench/<имя>` сохраняются снимки, записи экрана, метки времени
+и JSON. Файл `.ms` должен лежать рядом с соответствующим `.mkv`.
+`first_ms` отсчитывается от запуска команды ввода до первого изменения
+отслеживаемой области. Время включает запуск xdotool. Отчёт CPU учитывает
+только процессы, живые в конце интервала. Поле `exited_since_start`
+показывает, сколько процессов из начального снимка завершились. Процесс,
+который успел запуститься и завершиться между снимками, туда не попадёт.
+
 ## Воспроизведение
 
 [Сопоставление реестра с журналами тестов](coverage.md) помогает найти
