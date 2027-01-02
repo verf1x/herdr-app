@@ -325,3 +325,26 @@ fn usage_per_model_keeps_recorded_charges_separate_from_local_estimates(cx: &mut
     scene.keys("escape");
     assert_eq!(scene.field(), "my draft");
 }
+
+#[gpui::test]
+fn returning_to_system_restores_the_imported_window_palette(cx: &mut TestAppContext) {
+    let mut scene = Scene::new(cx, None, vec![]);
+    let mut imported = Look::dark();
+    imported.stillglass = true;
+    imported.focus = gpui::rgb(0x235ea2).into();
+    scene.cx.update(|_, cx| imported.install(cx));
+    scene.shell.update_in(&mut scene.cx, |shell, window, cx| {
+        shell.follow_desktop(Rc::new(()), window, cx);
+    });
+    let choose = |scene: &mut Scene, id| {
+        scene.press("preferences");
+        scene.frame(240);
+        scene.press(id);
+        scene.keys("escape");
+        scene.frame(240);
+    };
+    choose(&mut scene, "theme-light");
+    assert_eq!(scene.cx.update(|_, cx| Look::of(cx)), Look::light());
+    choose(&mut scene, "theme-auto");
+    assert_eq!(scene.cx.update(|_, cx| Look::of(cx)), imported);
+}
