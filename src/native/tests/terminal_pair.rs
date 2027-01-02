@@ -31,6 +31,41 @@ fn run(cx: &mut VisualTestContext, id: &'static str, command: &str, file: &Path,
     });
 }
 
+fn click(cx: &mut VisualTestContext, id: &'static str) {
+    wait(cx, id, |v| v.debug_bounds(id).is_some());
+    let at = cx.debug_bounds(id).unwrap().center();
+    cx.simulate_click(at, Default::default());
+    cx.run_until_parked();
+}
+
+fn checkouts(shop: &Path) -> Vec<client::place::worktree::Checkout> {
+    for args in [
+        &["init", "-b", "main"][..],
+        &["commit", "--allow-empty", "-m", "Shop"],
+        &["worktree", "add", "-b", "review", "--", "../pair-review"],
+    ] {
+        let out = Command::new("git")
+            .current_dir(shop)
+            .env_clear()
+            .env("HOME", shop.parent().unwrap())
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args([
+                "-c",
+                "user.name=Shop",
+                "-c",
+                "user.email=shop@example.test",
+                "-c",
+                "core.hooksPath=/dev/null",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    }
+    client::place::worktree::list(shop.to_str().unwrap()).unwrap()
+}
+
 #[gpui::test]
 #[ignore = "scripts/test-native-terminal provides a private Core"]
 fn reopening_one_window_restores_its_split_without_moving_the_other(cx: &mut TestAppContext) {
@@ -82,6 +117,7 @@ fn reopening_one_window_restores_its_split_without_moving_the_other(cx: &mut Tes
     let shop = home.join("pair-shop");
     let site = home.join("pair-site");
     let left = start(&shop);
+    let trees = checkouts(&shop);
     let other = start(&site);
     let host = Rc::new(Panels {
         core_available: true,
@@ -254,6 +290,59 @@ fn reopening_one_window_restores_its_split_without_moving_the_other(cx: &mut Tes
         &site.join("after-search"),
         "site",
     );
+
+    // The test host has a real Core but no chat engine. Reply to the panel
+    // with the checkouts reported by Git. Only the menu changes the selection.
+    assert_eq!(trees.len(), 2);
+    assert_eq!(Path::new(&trees[0].path), shop);
+    assert_eq!(Path::new(&trees[1].path), home.join("pair-review"));
+    reopened.update(|window, cx| {
+        window.activate_window();
+        a.update(cx, |m, cx| m.hear([client::Word::Here], cx));
+    });
+    reopened.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(850.)));
+    click(&mut reopened, "changes-tab");
+    for (from, to, choice) in [(0usize, 1usize, "line-1"), (1, 0, "line-0")] {
+        let current = &trees[from];
+        assert_eq!(
+            a.read_with(&reopened, |m, _| m.checkout().unwrap().root.clone()),
+            current.path
+        );
+        let changes = serde_json::from_value(json!({
+            "is": "changes", "folder": current.path,
+            "changes": {"Ok": {
+                "branch": current.branch, "base": null,
+                "trees": trees.iter().map(|t| json!({"path":t.path, "branch":t.branch})).collect::<Vec<_>>(),
+                "work": [], "done": [], "commits": []
+            }}
+        })).unwrap();
+        a.update(&mut reopened, |m, cx| m.hear([client::Word::News(changes)], cx));
+        click(&mut reopened, "tree");
+        click(&mut reopened, choice);
+        a.read_with(&reopened, |m, _| {
+            assert_eq!(m.root().as_deref(), Some(trees[to].path.as_str()));
+            assert_eq!(m.desk.kept.console_layouts[&left], layout);
+        });
+        assert!(reopened.debug_bounds(one).is_some() && reopened.debug_bounds(split).is_some());
+        b.read_with(&second, |m, _| {
+            assert_eq!(m.desk.page.terminal(), Some(other.as_str()));
+            assert_eq!(m.root().as_deref(), site.to_str());
+            assert!(m.desk.kept.console_layouts.is_empty());
+        });
+    }
+    click(&mut reopened, "changes-tab");
+    let verify = |view: &mut VisualTestContext, id, cwd: &Path, slot: &str| {
+        run(
+            view,
+            id,
+            "echo $slot > returned; pwd -P >> returned",
+            &cwd.join("returned"),
+            &format!("{slot}\n{}", cwd.display()),
+        );
+    };
+    verify(&mut reopened, split, &folder, "right");
+    verify(&mut reopened, one, &shop, "left");
+    verify(&mut second, two, &site, "site");
 
     for id in [left.as_str(), right, other.as_str()] {
         core.call("terminal.kill", json!({"terminal":id})).unwrap();
