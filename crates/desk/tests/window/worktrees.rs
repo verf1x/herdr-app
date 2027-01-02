@@ -743,3 +743,81 @@ fn losing_the_link_returns_the_work_tree_draft_before_reconnect(cx: &mut TestApp
             .any(|r| matches!(r, Request::Kit { .. }))
     );
 }
+
+#[gpui::test]
+fn switching_panel_checkouts_and_projects_leaves_the_other_window_in_place(cx: &mut TestAppContext) {
+    let mut first = Scene::beside(cx, Head::default());
+    let mut second = Scene::beside(cx, Head::default());
+    for window in [&mut first, &mut second] {
+        window.rows(
+            vec![
+                row("sibling", 2, Status::Idle),
+                Row {
+                    project: "/w/site".into(),
+                    folder: "/w/site".into(),
+                    ..row("away", 3, Status::Idle)
+                },
+            ],
+            &[],
+        );
+    }
+
+    second.go(Page::Chat("sibling".into()));
+    second.tell("sibling", Head::default());
+    let model = second.shell.read_with(&second.cx, |s, _| s.model.clone());
+    model.update(&mut second.cx, |m, cx| {
+        m.fit_panel(|panel| panel.code = 420., cx);
+    });
+    second.keys("cmd-b");
+    second.keys("cmd-l");
+    second.write("review this checkout");
+    let panel = second.desk(|d| d.kept.panel.clone());
+    assert_eq!(panel.tab, Some(desk::Tab::Changes));
+    let unchanged = |window: &mut Scene| {
+        window.frame(240);
+        assert_eq!(window.model(Model::root).as_deref(), Some("/w/shop"));
+        assert_eq!(window.desk(|d| d.page.clone()), Page::Chat("sibling".into()));
+        assert_eq!(window.field(), "review this checkout");
+        assert_eq!(window.desk(|d| d.kept.panel.clone()), panel);
+        assert!(window.desk(|d| d.kept.list_hidden));
+        assert!(window.sees("thread-tab-1"));
+        assert!(window.sees("file-1"));
+    };
+    unchanged(&mut second);
+
+    first.press("tree");
+    first.press("line-1");
+    assert_eq!(first.model(Model::root).as_deref(), Some("/w/shop-two"));
+    // Both clients receive the same checkout update, only one selected it.
+    for window in [&mut first, &mut second] {
+        window.hear(vec![Word::News(News::Changes {
+            folder: "/w/shop-two".into(),
+            changes: Ok(Box::new(Changes {
+                branch: Some("two".into()),
+                trees: vec![
+                    Tree {
+                        path: "/w/shop".into(),
+                        branch: Some("delivery".into()),
+                    },
+                    Tree {
+                        path: "/w/shop-two".into(),
+                        branch: Some("two".into()),
+                    },
+                ],
+                ..Default::default()
+            })),
+        })]);
+    }
+    unchanged(&mut second);
+    first.go(Page::Chat("away".into()));
+    assert_eq!(first.model(Model::root).as_deref(), Some("/w/site"));
+    unchanged(&mut second);
+    first.go(Page::Chat("a".into()));
+    first.frame(240);
+    assert_eq!(first.model(Model::root).as_deref(), Some("/w/shop-two"));
+    assert!(!first.sees("thread-tab-1"));
+    first.press("tree");
+    first.press("line-0");
+    assert_eq!(first.model(Model::root).as_deref(), Some("/w/shop"));
+    unchanged(&mut second);
+}
