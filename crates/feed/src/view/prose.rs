@@ -1004,6 +1004,53 @@ mod tests {
         assert_eq!(from("/etc/none"), None);
     }
 
+    #[gpui::test]
+    fn missing_paths_do_not_redraw_the_feed_or_strand_queued_links(cx: &mut gpui::TestAppContext) {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("found.js"), "").unwrap();
+        cx.update(gpui_base::init);
+        let feed = cx.new(|cx| {
+            let head = Head::default();
+            let rows = Rows::new(0, vec![], &head);
+            Feed::new(rows, head, folder.path().to_str().unwrap(), "Claude Code", cx)
+        });
+        cx.run_until_parked();
+        let notices = cx.new(|cx| {
+            cx.observe(&feed, |n: &mut usize, _, _| *n += 1).detach();
+            0
+        });
+
+        feed.update(cx, |feed, cx| {
+            let mut waits = false;
+            feed.prose.borrow_mut().places.stands("missing.js", &mut waits);
+            feed.look_for_places(cx);
+        });
+        cx.run_until_parked();
+        feed.read_with(cx, |feed, _| {
+            let places = &feed.prose.borrow().places;
+            assert_eq!(places.known.get("missing.js"), Some(&None));
+            assert!(!places.looks);
+        });
+        assert_eq!(notices.read_with(cx, |n, _| *n), 0);
+
+        // A second row asks for a real link before the missing one returns.
+        feed.update(cx, |feed, cx| {
+            for path in ["absent.js", "found.js"] {
+                let mut waits = false;
+                feed.prose.borrow_mut().places.stands(path, &mut waits);
+                feed.look_for_places(cx);
+            }
+        });
+        cx.run_until_parked();
+        feed.read_with(cx, |feed, _| {
+            let places = &feed.prose.borrow().places;
+            assert!(places.known["found.js"].is_some());
+            assert!(places.asked.is_empty() && !places.looks);
+            assert_eq!(places.found, 1);
+        });
+        assert_eq!(notices.read_with(cx, |n, _| *n), 1);
+    }
+
     #[test]
     fn a_path_is_a_link_once_it_is_found() {
         let folder = tempfile::tempdir().unwrap();
