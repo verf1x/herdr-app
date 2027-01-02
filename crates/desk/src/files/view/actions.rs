@@ -18,6 +18,7 @@ impl FilesView {
         cx: &Context<Self>,
     ) -> AnyElement {
         Button::new(("manage-entry", n))
+            .debug_selector(|| format!("manage-entry-{n}"))
             .accessibility_label(format!(
                 "{} / {}",
                 tr::MOVE_OR_RENAME.get(),
@@ -61,6 +62,7 @@ impl FilesView {
             .children(form.error.clone());
         let button = |id: &'static str, text: &'static str| {
             Button::new(id)
+                .debug_selector(|| id.into())
                 .px(px(5.))
                 .py(px(3.))
                 .rounded(px(5.))

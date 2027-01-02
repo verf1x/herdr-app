@@ -22,6 +22,60 @@ fn path(files: &Files) -> PathBuf {
 }
 
 #[gpui::test]
+fn a_saved_edit_moves_without_overwriting_then_leaves_an_empty_folder(cx: &mut TestAppContext) {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().to_owned();
+    let out = root.join("out");
+    fs::create_dir(&out).unwrap();
+    fs::write(root.join("a.txt"), "first").unwrap();
+    fs::write(root.join("b.txt"), "keep").unwrap();
+    let mut files = Files::on(cx, dir, None);
+    files.keys("cmd-shift-e");
+    files.press("leaf-1");
+    files.press("paper-body");
+    files.keys("cmd-up");
+    files.write("edited ");
+    files.keys("cmd-s");
+    files.press("paper-back");
+    assert_eq!(files.on_disk("a.txt"), "edited first");
+
+    // The destination folder expands after the move. Its child is now row 1.
+    files.press("manage-entry-1");
+    files.keys("cmd-a");
+    files.write("out/saved.txt");
+    files.press("move-entry");
+    assert!(!files.sees("move-entry"));
+    assert!(!root.join("a.txt").try_exists().unwrap());
+    assert_eq!(files.on_disk("out/saved.txt"), "edited first");
+    assert_eq!(files.on_disk("b.txt"), "keep");
+
+    files.press("manage-entry-1");
+    files.keys("cmd-a");
+    files.write("b.txt");
+    files.press("move-entry");
+    assert!(files.sees("move-entry"));
+    assert_eq!(files.on_disk("out/saved.txt"), "edited first");
+    assert_eq!(files.on_disk("b.txt"), "keep");
+    files.press("cancel-entry");
+
+    files.press("manage-entry-1");
+    files.press("delete-entry");
+    assert_eq!(files.on_disk("out/saved.txt"), "edited first");
+    files.press("confirm-delete-entry");
+    assert!(fs::read_dir(&out).unwrap().next().is_none());
+    assert_eq!(files.on_disk("b.txt"), "keep");
+
+    files.press("manage-entry-0");
+    files.press("delete-entry");
+    assert!(out.is_dir());
+    files.press("confirm-delete-entry");
+    assert!(!out.try_exists().unwrap());
+    assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+    assert_eq!(files.on_disk("b.txt"), "keep");
+    assert!(files.sees("leaf-0") && !files.sees("leaf-1"));
+}
+
+#[gpui::test]
 fn the_tree_copies_a_folder_a_file_or_just_the_name(cx: &mut TestAppContext) {
     let mut files = Files::open(cx);
     files.press_right("leaf-0");
