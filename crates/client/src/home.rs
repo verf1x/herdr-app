@@ -79,7 +79,8 @@ impl Home {
         Self::open_lock_file(&self.lock())
     }
 
-    pub(crate) fn open_start_lock(&self) -> Result<std::fs::File> {
+    /// Serialize launches for this profile until the child exits.
+    pub fn open_start_lock(&self) -> Result<std::fs::File> {
         Self::open_lock_file(&self.0.join("engine-start.lock"))
     }
 

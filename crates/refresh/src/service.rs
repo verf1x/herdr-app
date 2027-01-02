@@ -38,7 +38,7 @@ fn ask(home: &Home, transition: Option<Transition>) -> Result<Maintenance> {
 fn an_engine_launch_reservation_prevents_an_idle_exchange() {
     let dir = tempfile::tempdir().unwrap();
     let home = Home::at(dir.path().join("engine")).unwrap();
-    let launching = std::fs::File::create(home.path().join("engine-start.lock")).unwrap();
+    let launching = home.open_start_lock().unwrap();
     launching.try_lock().unwrap();
     assert!(running(&home).unwrap());
     launching.unlock().unwrap();
@@ -53,7 +53,15 @@ fn an_engine_launch_reservation_prevents_an_idle_exchange() {
 }
 
 fn running(home: &Home) -> Result<bool> {
-    let lock = home.open_lock().map_err(|_| Problem::Engine)?;
+    // Check the launching client first. Its engine may not yet have
+    // reached the normal ownership lock, or may outlive that client.
+    if held(home.open_start_lock().map_err(|_| Problem::Engine)?)? {
+        return Ok(true);
+    }
+    held(home.open_lock().map_err(|_| Problem::Engine)?)
+}
+
+fn held(lock: std::fs::File) -> Result<bool> {
     match lock.try_lock() {
         Ok(()) => {
             lock.unlock().map_err(|_| Problem::Engine)?;
