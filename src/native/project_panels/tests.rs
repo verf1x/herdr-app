@@ -58,7 +58,14 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
            export default class Probe extends View {
              init() {
                setShared("approved-probe", (shared("approved-probe") ?? 0) + 1);
-               const at = Date.now();
+               const at = shared("probe-stamp") ?? Date.now() + 2000;
+               if (shared("probe-stamp")) {
+                 setShared("kit.do", {what:"words",row:{text:"reopened message"},at});
+                 run("kit.do");
+                 run("kit.do");
+                 return;
+               }
+               setShared("probe-stamp", at);
                setShared("kit.do", {what:"words",row:{text:"first project message"},at});
                run("kit.do");
                setShared("kit.do", {what:"words",row:{text:"second project message"},at:at+1});
@@ -176,6 +183,8 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
     cx.simulate_click(point, Modifiers::default());
     redraw(cx);
     assert!(cx.debug_bounds("project-mod-loaded").is_some());
+    // A fresh copy can reuse the previous stamp, but only once.
+    assert_eq!(draft(cx).matches("reopened message").count(), 1);
     // Returning to another chat in the same folder must retire the old JS owner.
     model.update(cx, |m, cx| {
         m.desk.page = desk::Page::Chat("another".into());
