@@ -480,6 +480,33 @@ fn a_finished_turn_folds_its_steps_under_the_time_it_took(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn answer_actions_keep_the_clock_six_pixels_after_the_last_button(cx: &mut TestAppContext) {
+    let items = vec![said("u", "go"), over(text("a", "Ready."))];
+    let mut scene = Scene::new(cx, Path::new("/w/shop"), items);
+    let at = jiff::Timestamp::from_millisecond((AT + 125_000) as i64)
+        .unwrap()
+        .to_zoned_datetime(jiff::tz::TimeZone::system());
+    let label: &'static str = format!("foot-u: {}", at.strftime("%H:%M")).leak();
+    let left = scene.at(0, 0., 0.).x;
+    let copy = scene.cx.debug_bounds("copy-u-answer").unwrap();
+    assert_eq!(copy.left(), left - px(5.));
+    assert_eq!(copy.size.width, px(24.));
+    assert_eq!(scene.cx.debug_bounds(label).unwrap().left(), copy.right() + px(6.));
+
+    let feed = scene.feed.clone();
+    scene.cx.update(|_, cx| {
+        feed.update(cx, |feed, cx| {
+            feed.speakers("Claude Code", true, false, false, None, cx)
+        })
+    });
+    scene.rest();
+    let branch = scene.cx.debug_bounds("copy-u").unwrap();
+    assert_eq!(branch.left(), copy.right() + px(1.));
+    assert_eq!(branch.size.width, px(24.));
+    assert_eq!(scene.cx.debug_bounds(label).unwrap().left(), branch.right() + px(6.));
+}
+
+#[gpui::test]
 fn an_old_answer_shows_local_time_and_keeps_the_date_on_hover(cx: &mut TestAppContext) {
     let end = 946_685_280_000;
     let mut answer = over(text("a", "Ready."));

@@ -336,6 +336,7 @@ impl Feed {
                 Some(_) => tr::CONTINUE_FROM_HERE_IN_COPY.get(),
             };
             button(named(&item.id, "branch"), "git-branch", tip, look)
+                .w(px(24.))
                 .debug_selector(|| format!("copy-{}", item.id))
                 .on_click(cx.listener(move |_, _, _, cx| {
                     cx.emit(FeedEvent::Copy {
@@ -347,18 +348,22 @@ impl Feed {
         div()
             .flex()
             .items_center()
-            .gap(px(4.))
+            .gap(px(1.))
             // As high as the row that says the agent works: its end moves nothing.
             .h(px(34.))
-            .ml(px(-6.))
+            .ml(px(-5.))
             .when(
                 self.history.live.is_some() || !self.rows.is_last(row.place),
                 |d| d.opacity(0.6),
             )
-            .child(self.copy_button(key, tip, look, cx, move |feed| feed.answer(from)))
+            .child(
+                self.copy_button(key, tip, look, cx, move |feed| feed.answer(from))
+                    .w(px(24.)),
+            )
             .children(copy)
             .child(
                 small(look)
+                    .ml(px(5.))
                     .id(named(&item.id, "answer-time"))
                     .role(gpui::Role::Label)
                     .aria_label(full.clone())
