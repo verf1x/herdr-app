@@ -505,6 +505,22 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_duplicate_descriptor_cannot_keep_a_finished_decision_locked() -> Result<()> {
+        let home = scratch("decision-fd");
+        let writer = decisions(&home)?;
+        // A concurrent fork retains the same open file description until exec.
+        let inherited = writer.try_clone()?;
+        let next = decision_file(&home)?;
+        assert!(matches!(next.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
+        drop(writer);
+        next.try_lock()?;
+        drop(inherited);
+        fs::remove_dir_all(home)?;
+        Ok(())
+    }
+
     #[test]
     fn damaged_records_are_set_aside() -> Result<()> {
         let home = scratch("record");
