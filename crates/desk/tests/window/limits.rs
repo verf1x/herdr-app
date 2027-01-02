@@ -30,7 +30,9 @@ fn the_start_page_keeps_kit_insets_and_search_shows_its_key_on_hover(cx: &mut Te
     let search = scene.cx.debug_bounds("search").unwrap().center();
     let inbox = scene.cx.debug_bounds("inbox").unwrap().center();
     for (point, shown) in [(inbox, false), (search, true), (inbox, false)] {
-        scene.cx.simulate_mouse_move(point, None, Modifiers::default());
+        scene
+            .cx
+            .simulate_mouse_move(point, None, Modifiers::default());
         scene.frame(30);
         assert_eq!(scene.sees("search-shortcut"), shown);
     }
@@ -45,16 +47,25 @@ fn the_start_page_keeps_kit_insets_and_search_shows_its_key_on_hover(cx: &mut Te
 #[gpui::test]
 fn an_imported_glass_theme_preserves_the_list_width_in_system_mode(cx: &mut TestAppContext) {
     let mut scene = Scene::new(cx, None, vec![]);
-    scene.cx.simulate_resize(gpui::size(gpui::px(1180.), gpui::px(780.)));
+    scene
+        .cx
+        .simulate_resize(gpui::size(gpui::px(1180.), gpui::px(780.)));
     scene.cx.update(|window, cx| {
-        Look { stillglass: true, ..Look::dark() }.install(cx);
+        Look {
+            stillglass: true,
+            ..Look::dark()
+        }
+        .install(cx);
         window.refresh();
     });
     scene.frame(240);
     let list = scene.cx.debug_bounds("desk-sidebar").unwrap();
     assert_eq!(list.left(), gpui::px(6.));
     assert_eq!(list.size.width, gpui::px(268.));
-    assert_eq!(scene.cx.debug_bounds("fresh-bar-title").unwrap().left(), gpui::px(286.));
+    assert_eq!(
+        scene.cx.debug_bounds("fresh-bar-title").unwrap().left(),
+        gpui::px(286.)
+    );
 }
 
 #[gpui::test]
@@ -64,7 +75,12 @@ fn stillglass_insets_the_sidebar_and_aligns_the_window_title(cx: &mut TestAppCon
     let mut scene = Scene::new(cx, None, vec![]);
     scene.cx.simulate_resize(size(px(1180.), px(780.)));
     scene.frame(240);
-    let bounds = |scene: &mut Scene, id| scene.cx.debug_bounds(id).unwrap_or_else(|| panic!("missing {id}"));
+    let bounds = |scene: &mut Scene, id| {
+        scene
+            .cx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("missing {id}"))
+    };
     let plain = bounds(&mut scene, "desk-sidebar");
     let plain_title = bounds(&mut scene, "fresh-bar-title");
     assert_eq!(
@@ -94,7 +110,10 @@ fn stillglass_insets_the_sidebar_and_aligns_the_window_title(cx: &mut TestAppCon
     scene.keys("escape");
     scene.frame(240);
     assert_eq!(bounds(&mut scene, "desk-sidebar"), plain);
-    assert_eq!(bounds(&mut scene, "fresh-bar-title").origin, plain_title.origin);
+    assert_eq!(
+        bounds(&mut scene, "fresh-bar-title").origin,
+        plain_title.origin
+    );
 }
 
 #[gpui::test]

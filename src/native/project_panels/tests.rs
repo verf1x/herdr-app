@@ -122,9 +122,8 @@ fn approval_in_kit_lists_a_view_without_running_it(cx: &mut TestAppContext) {
     cx.simulate_click(point, Modifiers::default());
     redraw(cx);
     assert!(cx.debug_bounds("project-mod-loaded").is_some());
-    let draft = |cx: &VisualTestContext| {
-        shell.read_with(cx, |s, cx| s.composer.read(cx).draft(cx).text)
-    };
+    let draft =
+        |cx: &VisualTestContext| shell.read_with(cx, |s, cx| s.composer.read(cx).draft(cx).text);
     assert_eq!(draft(cx), "from probe");
     mods::set_shared("probe-input".into(), json!("updated"));
     redraw(cx);
