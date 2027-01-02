@@ -34,7 +34,7 @@ pub struct View {
 pub struct Offer {
     pub repo: String,
     pub names: Vec<String>,
-    digest: String,
+    pub(crate) digest: String,
     files: Files,
 }
 
@@ -169,7 +169,7 @@ fn hash(files: &Files) -> String {
     format!("{:x}", h.finalize())
 }
 
-pub fn offer(repo: &str, record: &Record) -> Result<Option<Offer>> {
+fn snapshot(repo: &str) -> Result<Offer> {
     let mut root = PathBuf::from(repo);
     let mut files = Files::new();
     for part in [".herdr", "mods"] {
@@ -194,15 +194,45 @@ pub fn offer(repo: &str, record: &Record) -> Result<Option<Offer>> {
         }
     }
     let digest = hash(&files);
-    if (names.is_empty() && record.mods.is_empty()) || record.approved.as_ref() == Some(&digest) || record.declined.as_ref() == Some(&digest) {
+    Ok(Offer { repo: repo.into(), names, files, digest })
+}
+
+pub fn offer(repo: &str, record: &Record) -> Result<Option<Offer>> {
+    let candidate = snapshot(repo)?;
+    if (candidate.names.is_empty() && record.mods.is_empty())
+        || record.approved.as_ref() == Some(&candidate.digest)
+        || record.declined.as_ref() == Some(&candidate.digest)
+    {
         return Ok(None);
     }
-    Ok(Some(Offer { repo: repo.into(), names, files, digest }))
+    Ok(Some(candidate))
 }
 
 fn installed_hash(path: &Path) -> Result<String> {
     ensure!(checked(path)?.is_dir(), "Expected an installed mod directory");
     Ok(hash(&capture(path, 0)?))
+}
+
+pub(crate) fn approved_view(home: &Path, repo: &str, id: &str, digest: &str) -> Result<View> {
+    let records = records(home)?;
+    let record = records.get(repo).context("Project has no approved mods")?;
+    ensure!(record.approved.as_deref() == Some(digest), "Project mod approval changed");
+    let (name, expected) = record.mods.iter().find(|(name, _)| mod_id(repo, name) == id)
+        .context("Mod is not approved for this project")?;
+    let dir = generation(home, repo, digest).join(id);
+    ensure!(&installed_hash(&dir)? == expected, "The approved copy has changed");
+    let manifest = fs::read(dir.join("mod.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    Ok(View { dir, manifest, repo: repo.to_owned(), name: name.clone() })
+}
+
+fn decisions(home: &Path) -> Result<fs::File> {
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(home.join("project-mods.lock"))?;
+    file.lock()?;
+    Ok(file)
 }
 
 impl Offer {
@@ -252,6 +282,19 @@ impl Offer {
     }
 
     pub fn decide(&self, home: &Path, approve: bool) -> Result<(Records, Option<PathBuf>)> {
+        let _lock = decisions(home)?;
+        self.decide_locked(home, approve)
+    }
+
+    pub(crate) fn decide_current(&self, home: &Path, cwd: &str, approve: bool) -> Result<()> {
+        let _lock = decisions(home)?;
+        ensure!(main_checkout(cwd)?.as_deref() == Some(self.repo.as_str()), "The current project changed");
+        ensure!(snapshot(&self.repo)?.digest == self.digest, "The project mods changed");
+        self.decide_locked(home, approve)?;
+        Ok(())
+    }
+
+    fn decide_locked(&self, home: &Path, approve: bool) -> Result<(Records, Option<PathBuf>)> {
         let mut all = records(home)?;
         let record = all.entry(self.repo.clone()).or_default();
         let mut kept = None;
