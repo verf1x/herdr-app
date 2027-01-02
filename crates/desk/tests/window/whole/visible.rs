@@ -57,12 +57,34 @@ fn the_first_answer_while_away_is_marked_on_the_resumed_page(cx: &mut TestAppCon
     r.till("second chat", |m, _| {
         m.here().is_some_and(|o| o.chat == "site")
     });
+    r.scene.frame(240);
+    r.scene.write("site draft");
+    assert_eq!(r.scene.field(), "site draft");
+    assert!(r.scene.sees("thread-tab-1"));
     std::fs::write(rig.root.join("agent/retry-go"), "go").unwrap();
     observer.answered("hold stream");
     assert!(!received(&mut r).iter().any(|id| id == CHAT));
-    r.scene.press("row-c1");
+    r.till("background answer finished", |m, _| {
+        m.desk.row(CHAT).is_some_and(|row| row.status == Status::Idle)
+    });
+    assert_eq!(r.current().chat, "site");
+    assert_eq!(r.scene.field(), "site draft");
+    assert!(r.texts().is_empty());
+
+    r.scene.press("thread-tab-0");
     r.done("claude", "hold stream");
+    assert_eq!(r.current().chat, CHAT);
+    assert_eq!(r.texts(), ["Working", "Done: hold stream"]);
+    assert_eq!(r.scene.field(), "");
     assert!(r.scene.sees("new-messages"));
+
+    r.scene.press("thread-tab-1");
+    r.till("back to the draft", |m, _| {
+        m.here().is_some_and(|o| o.chat == "site")
+    });
+    r.scene.frame(240);
+    assert_eq!(r.scene.field(), "site draft");
+    assert!(r.texts().is_empty());
 }
 
 #[gpui::test]
