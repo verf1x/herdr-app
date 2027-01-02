@@ -25,31 +25,40 @@ function sourceRows(markdown) {
   return rows;
 }
 
-function sourceChecks(testHere) {
+function sourceChecks(testHere, feedPath) {
   if (testHere === "–") return { checks: [], unsupported: false };
   const checks = new Map();
   let path;
   let previousPath;
   let foundName = false;
   let unsupported = false;
-  const tokens = testHere.split(/(`[^`]+`)/);
+  let feed = /^feed:\s*/.test(testHere);
+  const tokens = testHere.replace(/^feed:\s*/, "").split(/(`[^`]+`)/);
   for (const token of tokens) {
     if (!token.startsWith("`")) {
       if (!/^(?:[\s,;.]|\band\b)*$/.test(token)) {
         unsupported = true;
         path = undefined;
+        feed = false;
       }
       continue;
     }
     const value = token.slice(1, -1);
     const reference = rustReference.exec(value);
     if (reference) {
+      feed = false;
       if (previousPath && !foundName) unsupported = true;
       [, path] = reference;
       previousPath = path;
       foundName = false;
     }
     const test = reference ? reference[2] : value;
+    if (feed && rustName.test(test) && !test.includes("::")) {
+      const location = feedPath(test);
+      if (location) checks.set(`${location}:${test}`, { path: location, test });
+      else unsupported = true;
+      continue;
+    }
     if (path && test && rustName.test(test)) {
       checks.set(`${path}:${test}`, { path, test });
       foundName = true;
@@ -196,7 +205,7 @@ function group(checks, unsupported) {
   return "missing";
 }
 
-export function analyze(baseline, markdown, logs, readRust = () => "") {
+export function analyze(baseline, markdown, logs, readRust = () => "", feedCandidates = () => []) {
   const source = sourceRows(markdown);
   const tests = indexLogs(logs);
   const leaves = new Map();
@@ -208,10 +217,29 @@ export function analyze(baseline, markdown, logs, readRust = () => "") {
   }
 
   const origins = new Map();
+  const resolvedFeed = new Map();
+  function feedPath(test) {
+    if (!resolvedFeed.has(test)) {
+      const declaration = `(?:async\\s+)?fn\\s+${test}\\s*\\(`;
+      const attributed = new RegExp(
+        `^([ \t]*)#\\[(?:gpui::)?test\\][ \t]*\\r?\\n\\1${declaration}`, "m",
+      );
+      let total = 0;
+      let location;
+      for (const path of feedCandidates(test)) {
+        if (!/^feed\/(?:[\w-]+\/)*[\w-]+\.rs$/.test(path)) continue;
+        const rust = readRust(path);
+        total += [...rust.matchAll(new RegExp(`\\b${declaration}`, "g"))].length;
+        if (attributed.test(rust)) location = path;
+      }
+      resolvedFeed.set(test, total === 1 ? location : undefined);
+    }
+    return resolvedFeed.get(test);
+  }
   const inputs = baseline.map(({ id, result }) => {
     const row = source.get(id);
     if (!row) throw new Error(`${id}: нет строки в источнике Native`);
-    const parsed = sourceChecks(row.testHere);
+    const parsed = sourceChecks(row.testHere, feedPath);
     for (const { path, test } of parsed.checks) {
       const key = leaf(test);
       const paths = origins.get(key) ?? new Set();
@@ -270,6 +298,17 @@ function main([repo, ...paths]) {
     } catch (error) {
       if (error.status !== 128) throw error;
       return "";
+    }
+  }, (test) => {
+    try {
+      const matches = execFileSync("git", [
+        "-C", repo, "grep", "-l", "-z", "-F", "-w", test,
+        revision, "--", "crates/feed",
+      ], { encoding: "utf8" });
+      return matches.split("\0").filter(Boolean).map((path) => path.slice(`${revision}:crates/`.length));
+    } catch (error) {
+      if (error.status !== 1) throw error;
+      return [];
     }
   });
   const folder = new URL("../.evidence/", import.meta.url);

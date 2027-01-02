@@ -6,6 +6,27 @@ const row = (id, tests) => `| ${id} | action | code | checked there | ${tests} |
 const baseline = (...ids) => ids.map((id) => ({ id, result: "not-run" }));
 const log = (text, path = "run.log") => ({ path, text });
 
+test("resolves unique feed declarations without hiding failures or uncertainty", () => {
+  const paths = (name) => ({
+    first: ["feed/src/a.rs"],
+    second: ["feed/src/b.rs"],
+    duplicate: ["feed/src/a.rs", "feed/src/b.rs"],
+    helper: ["feed/src/a.rs"],
+  })[name] ?? [];
+  const rust = (path) => path === "feed/src/a.rs"
+    ? "    #[test]\n    fn first() {}\n    fn helper() {}\n    #[test]\n    fn duplicate() {}\n"
+    : "    #[test]\n    fn second() {}\n    #[test]\n    fn\n    duplicate() {}\n";
+  const report = analyze(baseline("CF-58", "CF-59"), [
+    row("CF-58", "feed: `first`, `second` and `feed/tests/window.rs` `opens`"),
+    row("CF-59", "feed: `duplicate`, `helper`, `missing` and `feed/tests/window.rs` `opens`"),
+  ].join("\n"), [log("test a::first ... FAILED\ntest b::second ... ok\ntest opens ... ok\n")], rust, paths);
+  assert.deepEqual(report.rows.map(({ status, result }) => [status, result]), [
+    ["failed", "not-run"], ["partial", "not-run"],
+  ]);
+  assert.deepEqual(report.rows[0].checks.map(({ test }) => test), ["first", "second", "opens"]);
+  assert.deepEqual(report.rows[1].checks.map(({ test }) => test), ["opens"]);
+});
+
 test("uses Test here, matches exact names, and never reports scenario acceptance", () => {
   const source = [
     row("TH-1", "`desk/tests/window/a.rs` `exact`, `missing`"),
