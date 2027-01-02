@@ -337,6 +337,20 @@ impl Offer {
 pub fn retire(home: &Path, repo: &str, old: Record) -> Vec<Result<PathBuf>> {
     let mut notices = Vec::new();
     if let Some(digest) = old.approved {
+        // Closing panels is asynchronous. A later decision in another
+        // window may have made this same generation current again.
+        let _lock = match decisions(home) {
+            Ok(lock) => lock,
+            Err(error) => return vec![Err(error)],
+        };
+        match records(home) {
+            Ok(all) => {
+                if all.get(repo).and_then(|r| r.approved.as_ref()) == Some(&digest) {
+                    return notices;
+                }
+            }
+            Err(error) => return vec![Err(error)],
+        }
         let root = generation(home, repo, &digest);
         for (name, expected) in old.mods {
             let path = root.join(mod_id(repo, &name));
@@ -515,6 +529,8 @@ mod tests {
         fs::write(dir.join("main.js"), "demo")?;
         let (approved, _) = offer(repo, &Record::default())?.unwrap().decide(&home, true)?;
         let installed = views(&home, &approved).into_values().next().unwrap().dir;
+        fs::write(dir.join("main.js"), "replacement")?;
+        offer(repo, &approved[repo])?.unwrap().decide(&home, true)?;
         fs::set_permissions(&installed, fs::Permissions::from_mode(0o555))?;
         let notices = retire(&home, repo, approved[repo].clone());
         if installed.exists() { fs::set_permissions(&installed, fs::Permissions::from_mode(0o755))?; }
@@ -549,7 +565,9 @@ mod kit_tests {
                 let _ = fs::remove_dir_all(&self.0);
             }
         }
-        let scratch = Scratch(scratch("reapproved"));
+        let path = crate::test_tmp().join(format!("herdr-reapproval-{}", std::process::id()));
+        fs::create_dir(&path)?;
+        let scratch = Scratch(path);
         let home = &scratch.0;
         let checkout = home.join("repo");
         let source = checkout.join(".herdr/mods/probe");
