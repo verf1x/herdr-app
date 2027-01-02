@@ -305,6 +305,9 @@ impl Dialect for Claude {
         let (request, response) = (&line["request"], &line["response"]);
         let told = match (line["type"].as_str(), request["subtype"].as_str()) {
             (Some("user"), _) => {
+                if home().join("record-claude-input").is_file() {
+                    add(&home().join("claude-input.jsonl"), &line.to_string());
+                }
                 let texts = line["message"]["content"].as_array().unwrap();
                 let mut texts = texts.iter().filter_map(|b| b["text"].as_str());
                 let text = texts.next_back().unwrap_or("");

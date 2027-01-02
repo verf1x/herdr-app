@@ -4,7 +4,13 @@ use std::{fs, process::Command};
 
 #[gpui::test]
 fn an_inline_git_comment_reaches_the_agent_with_its_context(cx: &mut TestAppContext) {
-    let rig = Rig::new("git-inline-comment", USUAL);
+    let root = std::env::temp_dir().join(format!(
+        "hn-{}-git-inline-comment",
+        &uuid::Uuid::new_v4().simple().to_string()[..10]
+    ));
+    let rig = Rig::with_setup(root, USUAL, |root| {
+        fs::write(root.join("agent/record-claude-input"), "").unwrap();
+    });
     let work = rig.root.join("work");
     let git = |args: &[&str]| {
         let output = Command::new("git")
@@ -42,12 +48,39 @@ fn an_inline_git_comment_reaches_the_agent_with_its_context(cx: &mut TestAppCont
     r.scene.frame(240);
     r.post("Review stock");
 
-    // The stand-in echoes the input received on the actual provider connection.
-    r.done(
-        "claude",
-        "Review stock\n\nComments on the code:\n\nstock.txt:2\n> oolong\n\nComment: Keep a separate row for oolong.",
+    let comment = "Keep a separate row for oolong.";
+    let prompt = format!(
+        "Review stock\n\nComments on the code:\n\nstock.txt:2\n> oolong\n\nComment: {comment}"
     );
+    r.done("claude", &prompt);
     assert!(!r.scene.sees("notes-chip"));
     r.post("Continue");
     r.done("claude", "Continue");
+
+    // The reply only echoes the last text block. Check the original input instead.
+    let input = fs::read_to_string(rig.root.join("agent/claude-input.jsonl")).unwrap();
+    let requests: Vec<serde_json::Value> = input
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let [first, second] = requests.as_slice() else {
+        panic!("expected exactly two Claude user requests: {input}");
+    };
+    for (request, expected, occurrences) in [(first, prompt.as_str(), 1), (second, "Continue", 0)] {
+        let texts: Vec<_> = request["message"]["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|block| block["text"].as_str())
+            .collect();
+        assert!(texts.contains(&expected), "{texts:?}");
+        assert_eq!(
+            texts
+                .iter()
+                .map(|text| text.matches(comment).count())
+                .sum::<usize>(),
+            occurrences,
+            "{texts:?}"
+        );
+    }
 }
