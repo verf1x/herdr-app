@@ -1,0 +1,134 @@
+//! One private Core, two independent window files and three real shells.
+use super::*;
+use std::time::Duration;
+
+fn wait(cx: &mut VisualTestContext, what: &str, ready: impl Fn(&mut VisualTestContext) -> bool) {
+    for _ in 0..160 {
+        let step = Duration::from_millis(25);
+        std::thread::sleep(step);
+        cx.executor().advance_clock(step);
+        cx.run_until_parked();
+        if ready(cx) {
+            return;
+        }
+    }
+    panic!("timed out waiting for {what}");
+}
+
+fn pane(address: &str) -> &'static str {
+    format!("main-pane-{address}").leak()
+}
+
+fn run(cx: &mut VisualTestContext, id: &'static str, command: &str, file: &Path, expected: &str) {
+    let at = cx.debug_bounds(id).expect(id).center();
+    cx.simulate_mouse_down(at, MouseButton::Left, Default::default());
+    cx.simulate_mouse_up(at, MouseButton::Left, Default::default());
+    cx.run_until_parked();
+    cx.simulate_input(command);
+    cx.simulate_keystrokes("enter");
+    wait(cx, command, |_| {
+        fs::read_to_string(file).is_ok_and(|s| s.trim() == expected)
+    });
+}
+
+#[gpui::test]
+#[ignore = "scripts/test-native-terminal provides a private Core"]
+fn reopening_one_window_restores_its_split_without_moving_the_other(cx: &mut TestAppContext) {
+    let home = std::env::home_dir().unwrap().canonicalize().unwrap();
+    assert!(home.starts_with("/tmp") || home.starts_with("/private/tmp"));
+    let session = std::env::var("HC_SESSION").unwrap();
+    assert!(session.starts_with("test-"));
+    assert_eq!(std::env::var("HERDR_CORE_SESSION").unwrap(), session);
+    assert_eq!(std::env::var("SHELL").unwrap(), "/bin/sh");
+    cx.executor().allow_parking();
+    let core = crate::hc::Core::connect().unwrap();
+    let start = |project: &Path| {
+        fs::create_dir(project).unwrap();
+        core.run(
+            vec!["/bin/sh".into(), "-i".into()],
+            Some(project.to_string_lossy().into_owned()),
+            json!({"native":"main","native_project":project}),
+            None,
+            None,
+            json!({}),
+        )
+        .unwrap()
+    };
+    let shop = home.join("pair-shop");
+    let site = home.join("pair-site");
+    let left = start(&shop);
+    let other = start(&site);
+    let host = Rc::new(Panels {
+        core_available: true,
+        layout: Value::Null,
+        requests: RefCell::default(),
+    });
+    cx.update(|cx| {
+        host.init(cx);
+        host.theme(if std::env::var_os("NATIVE_DARK").is_some() {
+            WindowAppearance::Dark
+        } else {
+            WindowAppearance::Light
+        })
+        .install(cx);
+    });
+    let open = |cx: &mut TestAppContext, project: &Path, key: &str| {
+        let file = project.join("window.json");
+        let initial = !file.exists();
+        let model = cx.new(|cx| Model::new(|_| 1, Some(file), cx));
+        if initial {
+            model.update(cx, |m, _| {
+                m.desk.kept.folder = project.to_string_lossy().into_owned();
+                m.desk.kept.consoles.insert(key.to_owned(), None);
+                m.desk.kept.visible_console = Some(key.to_owned());
+            });
+        }
+        let window = cx.add_window(|w, cx| {
+            let mut view = Shell::new(model.clone(), w, cx);
+            host.mount(&mut view, w, cx);
+            view.watch_keys(mods::app_dir().join("native-keys.json"), host.clone(), cx);
+            view
+        });
+        let mut visual = VisualTestContext::from_window(window.into(), cx);
+        let id = pane(key);
+        wait(&mut visual, id, |v| v.debug_bounds(id).is_some());
+        (model, visual)
+    };
+    let (a, mut first) = open(cx, &shop, &left);
+    let (b, mut second) = open(cx, &site, &other);
+    let (one, two) = (pane(&left), pane(&other));
+    run(&mut first, one, "slot=left; echo $slot > before", &shop.join("before"), "left");
+    first.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-d" } else { "ctrl-shift-d" });
+    wait(&mut first, "split", |v| {
+        a.read_with(v, |m, _| m.desk.kept.console_layouts.contains_key(&left))
+    });
+    let layout = a.read_with(&first, |m, _| m.desk.kept.console_layouts[&left].clone());
+    let right = layout["active"].as_str().unwrap();
+    assert_ne!(right, left);
+    let split = pane(right);
+    wait(&mut first, split, |v| v.debug_bounds(split).is_some());
+    run(&mut first, split, "slot=right; echo $slot > right", &shop.join("right"), "right");
+    run(&mut second, two, "slot=site; echo $slot > before", &site.join("before"), "site");
+    first.update(|window, cx| {
+        a.update(cx, |m, _| m.save_now());
+        window.remove_window();
+    });
+    drop((a, first));
+    cx.run_until_parked();
+    assert!(shop.join("window.json").is_file());
+    let (a, mut reopened) = open(cx, &shop, &left);
+    wait(&mut reopened, split, |v| v.debug_bounds(split).is_some());
+    assert_eq!(a.read_with(&reopened, |m, _| m.desk.kept.console_layouts[&left].clone()), layout);
+    assert!(reopened.debug_bounds(two).is_none());
+    assert!(second.debug_bounds(one).is_none() && second.debug_bounds(split).is_none());
+    b.read_with(&second, |m, _| {
+        assert!(m.desk.kept.console_layouts.is_empty());
+        assert_eq!(m.desk.kept.visible_console.as_ref(), Some(&other));
+    });
+    run(&mut reopened, split, "echo $slot > after-right", &shop.join("after-right"), "right");
+    run(&mut reopened, one, "echo $slot > after-left", &shop.join("after-left"), "left");
+    run(&mut second, two, "echo $slot > after", &site.join("after"), "site");
+    for id in [left.as_str(), right, other.as_str()] {
+        core.call("terminal.kill", json!({"terminal":id})).unwrap();
+    }
+}

@@ -739,6 +739,8 @@ impl Panels {
 mod tests {
     #[cfg(unix)]
     mod desktop;
+    #[cfg(unix)]
+    mod terminal_pair;
 
     use super::*;
     use desk::{Host, Model, Tab};

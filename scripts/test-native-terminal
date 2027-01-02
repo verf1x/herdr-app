@@ -51,6 +51,7 @@ for mode in light dark; do
         "$binary" native::terminals::alerts::tests --nocapture
         "$binary" --exact native::terminals::links::tests::pointer_links_respect_the_originating_machine --nocapture
         "$binary" --exact native::terminals::tests::terminal_buttons_open_select_and_close_only_the_chosen_shell --nocapture
+        "$binary" --exact native::tests::terminal_pair::reopening_one_window_restores_its_split_without_moving_the_other --ignored --nocapture
         "$binary" --exact native::tests::restored_main_agent_receives_only_its_own_draft --ignored --nocapture
         "$binary" --exact native::tests::fresh_main_agent_receives_only_its_own_draft --ignored --nocapture
         "$binary" --exact native::tests::native_terminal_takes_keys_in_the_chat_folder --ignored --nocapture
