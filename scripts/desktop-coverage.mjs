@@ -144,7 +144,12 @@ function matchCheck(check, tests, leaves, origins) {
   if (names.length > 1 || (!qualified && origins.get(check.test)?.size > 1)) {
     return { ...check, status: "ambiguous", names };
   }
-  const observations = tests.get(names[0]) ?? [];
+  const expectedSuite = check.path.startsWith("feed/src/") ? "unittests src/lib.rs (feed)"
+    : check.path === "feed/tests/window.rs" ? "tests/window.rs (window)"
+    : undefined;
+  const observations = (tests.get(names[0]) ?? []).filter(
+    ({ suite }) => !expectedSuite || suite === expectedSuite,
+  );
   if (new Set(observations.map(({ suite }) => suite).filter(Boolean)).size > 1) {
     return { ...check, status: "ambiguous", names };
   }

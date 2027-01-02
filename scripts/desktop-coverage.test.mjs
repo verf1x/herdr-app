@@ -19,7 +19,7 @@ test("resolves unique feed declarations without hiding failures or uncertainty",
   const report = analyze(baseline("CF-58", "CF-59"), [
     row("CF-58", "feed: `first`, `second` and `feed/tests/window.rs` `opens`"),
     row("CF-59", "feed: `duplicate`, `helper`, `missing` and `feed/tests/window.rs` `opens`"),
-  ].join("\n"), [log("test a::first ... FAILED\ntest b::second ... ok\ntest opens ... ok\n")], rust, paths);
+  ].join("\n"), [log("Running unittests src/lib.rs (/tmp/feed)\ntest a::first ... FAILED\ntest b::second ... ok\nRunning tests/window.rs (/tmp/window)\ntest opens ... ok\n")], rust, paths);
   assert.deepEqual(report.rows.map(({ status, result }) => [status, result]), [
     ["failed", "not-run"], ["partial", "not-run"],
   ]);
@@ -200,4 +200,13 @@ test("recognizes root and crates-relative native references but not different so
   assert.deepEqual(report.rows.map(r => r.status), ["partial", "matched", "missing"]);
   assert.equal(report.rows[0].checks[0].path, "../src/native.rs");
   assert.equal(report.rows[2].checks[0].status, "ambiguous");
+});
+
+test("rejects a lone foreign binary or an unknown suite for feed names", () => {
+  for (const header of ["Running unrelated.rs (/tmp/unrelated)", "", "Running unittests src/lib.rs (/tmp/other)"]) {
+    const report = analyze(baseline("CF-58"), row("CF-58", "feed: `first` and `feed/tests/window.rs` `opens`"),
+      [log(header + "\ntest a::first ... ok\ntest opens ... ok")],
+      () => "#[test]\nfn first() {}", () => ["feed/src/a.rs"]);
+    assert.deepEqual(report.rows[0].checks.map(c => c.status), ["missing", "missing"]);
+  }
 });
