@@ -123,13 +123,27 @@ bash scripts/desktop-warm "$SCRATCH"
 раз. Это замер первого кадра. Готовность к вводу, работу агентов и
 прокрутку длинной истории проверяйте отдельно.
 
+Для Stillglass повторите первые два запуска с флагом `--stillglass`.
+В Kit скрипт выбирает раскладку `kit-stillglass`, в новом окне – тему
+в отдельном `window.json`. Сравнивайте снимки при исходном размере
+1180 × 780. Проверьте отступы боковой панели, заголовок, границу и
+заливку поля ввода.
+
+```sh
+bash scripts/kit-reference.sh --stillglass "$APP" "$CORE" "$KITD" "$KIT_MOD"
+bash scripts/kit-reference.sh --stillglass "$APP" "$ENGINE" "$CORE"
+```
+
 ## Воспроизведение
+
+[Сопоставление реестра с журналами тестов](coverage.md) помогает найти
+пропуски. Для приёмки каждой строки нужны ревизия и результат проверки.
 
 Для локальной проверки достаточно Node.js и файлов этого репозитория.
 
 ```sh
 node scripts/desktop-parity.mjs check
-node --test scripts/desktop-parity.test.mjs
+node --test scripts/desktop-parity.test.mjs scripts/desktop-coverage.test.mjs
 ```
 
 Для сверки с источником нужен локальный клон Herdr Native с ревизией
