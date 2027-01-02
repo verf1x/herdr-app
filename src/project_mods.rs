@@ -472,6 +472,24 @@ mod tests {
     }
 
     #[test]
+    fn a_reader_leaves_recovery_to_the_client_holding_the_decision_lock() -> Result<()> {
+        let home = scratch("decision-race");
+        let path = home.join("project-mods.json");
+        fs::write(&path, b"{")?;
+        let writer = decisions(&home)?;
+        assert!(records(&home).is_err());
+        assert_eq!(fs::read(&path)?, b"{");
+
+        let digest = "a".repeat(64);
+        let valid = json!({"repo":{"approved":digest,"declined":null,"mods":{}}});
+        persist::write_atomic(&path, serde_json::to_vec(&valid)?)?;
+        drop(writer);
+        assert_eq!(records(&home)?["repo"].approved.as_deref(), Some(digest.as_str()));
+        fs::remove_dir_all(home)?;
+        Ok(())
+    }
+
+    #[test]
     fn damaged_records_are_set_aside() -> Result<()> {
         let home = scratch("record");
         let path = home.join("project-mods.json");
