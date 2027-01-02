@@ -1457,6 +1457,21 @@ impl Render for Shell {
         let thread_tabs = (window.viewport_size().height >= px(180.))
             .then(|| self.thread_strip(look, cx))
             .flatten();
+        let auto_hide_list = {
+            let model = self.model.read(cx);
+            model.desk.kept.panel.tab.is_some()
+                && !model.desk.list_hidden()
+                && f32::from(window.viewport_size().width)
+                    - crate::panel::TALK * 2.
+                    < 180.
+        };
+        if auto_hide_list {
+            self.model.update(cx, |model, cx| {
+                model.desk.kept.list_hidden = true;
+                model.save(cx);
+                cx.notify();
+            });
+        }
         let model = self.model.read(cx);
         let show_list = !model.desk.list_hidden();
         let start = model.desk.page == Page::New

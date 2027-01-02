@@ -458,6 +458,7 @@ fn dragging_the_sidebar_keeps_the_width_without_the_glass_inset(cx: &mut TestApp
     scene.cx.simulate_resize(size(px(490.), px(780.)));
     scene.frame(240);
     assert!(!scene.sees("pull-sidebar"));
+    assert!(scene.desk(|d| d.kept.list_hidden));
 }
 
 #[gpui::test]
