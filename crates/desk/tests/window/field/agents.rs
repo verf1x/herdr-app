@@ -42,7 +42,9 @@ fn switching_agents_during_model_search_shows_the_new_catalogue_above_the_draft(
     let switch = scene.cx.debug_bounds("choice: codex").expect("agent above results");
     let result = scene.cx.debug_bounds("pick-model-m12").unwrap();
     assert!(switch.bottom() <= result.top());
+    scene.asked();
     scene.press("choice: codex");
+    assert!(!scene.asked().iter().any(|r| matches!(r, Request::Commands { .. })));
     assert_eq!(scene.desk(|d| d.agent_here().unwrap().agent.clone()), "codex");
     assert!(scene.sees("pick-model-big") && scene.sees("pick-model-small"));
     assert!(!scene.sees("pick-model-m12"));
@@ -52,6 +54,38 @@ fn switching_agents_during_model_search_shows_the_new_catalogue_above_the_draft(
     scene.write("!");
     assert_eq!(scene.field(), "keep this draft!");
     assert!(scene.sent().is_empty());
+}
+
+#[gpui::test]
+fn switching_from_model_search_requests_an_empty_catalogue_once(cx: &mut TestAppContext) {
+    let mut claude = agent("claude");
+    claude.models = (0..13).map(|n| named(&format!("m{n}"))).collect();
+    let mut cursor = available_to_install("cursor");
+    cursor.installed = true;
+    for mut target in [agent("codex"), cursor] {
+        let mut scene = scene(cx, claude.clone(), Head::default());
+        target.models.clear();
+        scene.hear(vec![Word::News(News::Agent(target.clone()))]);
+        scene.adapter(true);
+        scene.press("model");
+        scene.spoken_click("More: 8");
+        scene.write("m12");
+        assert!(scene.sees("pick-model-m12"));
+        scene.asked();
+        scene.press(if target.acp.is_some() { "choice: cursor" } else { "choice: codex" });
+        let requests = scene.asked();
+        let commands: Vec<_> = requests.iter().filter(|r| matches!(r, Request::Commands { .. })).collect();
+        assert_eq!(commands, [&Request::Commands {
+            agent: target.agent.clone(),
+            folder: "/w/shop".into(),
+            model: None,
+        }]);
+        assert!(scene.sees("menu: Asking for the list of models…"));
+        target.models.push(named("response"));
+        scene.hear(vec![Word::News(News::Agent(target))]);
+        assert!(scene.sees("pick-model-response"));
+        assert!(!scene.sees("menu: Asking for the list of models…"));
+    }
 }
 
 #[gpui::test]
