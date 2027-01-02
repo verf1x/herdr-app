@@ -1,4 +1,5 @@
 """Inside the private container started by scripts/test-native-window."""
+from collections import Counter
 import contextlib
 import json
 import os
@@ -16,6 +17,29 @@ import film
 BIN = Path("/native")
 SHOTS = Path("/shots")
 SCREEN = f"{film.WIDTH}x{film.HEIGHT}"
+# Kit's feed uses Paper's background and Graphite's chrome.
+APPEARANCES = {
+    "light": ("paper", (255, 255, 255)),
+    "dark": ("graphite", (16, 17, 20)),
+}
+
+
+def write_appearance(profile, appearance):
+    palette, _ = APPEARANCES[appearance]
+    with (profile / "settings.json").open("x") as settings:
+        json.dump({"appearance": appearance, "theme": palette}, settings)
+
+
+def check_appearance(appearance, pixels):
+    palette, expected = APPEARANCES[appearance]
+    colors = Counter(zip(pixels[::3], pixels[1::3], pixels[2::3]))
+    if not colors:
+        raise RuntimeError("empty startup screenshot sample")
+    color, count = colors.most_common(1)[0]
+    actual = "#" + bytes(color).hex()
+    if count * 2 <= len(pixels) // 3 or any(abs(a - b) > 1 for a, b in zip(color, expected)):
+        raise RuntimeError(f"{appearance}: expected the {palette} feed background, measured {actual}")
+    return actual
 
 
 def desktop_command():
@@ -83,10 +107,11 @@ class Window:
         self.env = dict(os.environ, HOME=str(self.home / "home"), SHELL="/bin/sh",
                         XDG_RUNTIME_DIR=tmp, HERDR_APP_HOME=str(self.home / "profile"),
                         HC_SESSION="test-" + Path(tmp).name, HERDR_NATIVE_HOME=str(self.home / "state"),
-                        STAND_IN_HOME=str(self.home / "agent"), HERDR_NATIVE_THEME=theme,
+                        STAND_IN_HOME=str(self.home / "agent"),
                         HERDR_NATIVE_PREVIEW=str(BIN / "examples/stand-in"), HERDR_NATIVE_PERF="1",
                         HERDR_APP_NO_SOUND="1", HERDR_TELEMETRY="0", HERDR_APP_NO_UPDATE="1")
         seed = json.loads(sp.check_output([BIN / "examples/seed", self.home], env=self.env, timeout=40))
+        write_appearance(self.home / "profile", theme)
         self.chat = seed["chat"]
         if "--speed" in sys.argv:
             with (Path(seed["project"]) / "README.md").open("a") as notes:
@@ -196,6 +221,19 @@ class Window:
 
     def exercise(self):
         self.shot("start")
+        # Sample the captured feed, excluding the title bar and composer.
+        left, right = film.PANES["feed"]
+        width, height = right - left, film.BOTTOM - film.TOP
+        pixels = sp.check_output([
+            "ffmpeg", "-v", "error", "-i", self.out / "start.png",
+            "-vf", f"crop={width}:{height}:{left}:{film.TOP}", "-frames:v", "1",
+            "-threads", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-",
+        ], timeout=15)
+        if len(pixels) != width * height * 3:
+            raise RuntimeError("incomplete startup screenshot sample")
+        background = check_appearance(self.theme, pixels)
+        self.report["start_background"] = background
+        print(f"{self.theme}: startup feed background {background}", flush=True)
         x("mousemove", 710, 393)
         self.record("scroll", [["wheel", 4, 12]])
         self.shot("reading")

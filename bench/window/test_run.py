@@ -1,3 +1,4 @@
+import json
 import subprocess
 import tempfile
 import unittest
@@ -8,6 +9,28 @@ import run
 
 
 class Desktop(unittest.TestCase):
+    def test_seeded_profiles_explicitly_choose_both_appearances(self):
+        with tempfile.TemporaryDirectory() as where:
+            for appearance, palette in [("light", "paper"), ("dark", "graphite")]:
+                profile = Path(where) / appearance
+                profile.mkdir()
+                run.write_appearance(profile, appearance)
+                self.assertEqual(
+                    json.loads((profile / "settings.json").read_text()),
+                    {"appearance": appearance, "theme": palette},
+                )
+
+    def test_pixels_prove_the_requested_theme_and_reject_the_opposite(self):
+        for appearance, color in [("light", bytes.fromhex("ffffff")),
+                                  ("dark", bytes.fromhex("101114"))]:
+            foreign = "dark" if appearance == "light" else "light"
+            sampled = color * 6 + b"\xe0\x80\x20" * 4
+            self.assertEqual(run.check_appearance(appearance, sampled), "#" + color.hex())
+            with self.assertRaises(RuntimeError):
+                run.check_appearance(foreign, sampled)
+        with self.assertRaises(RuntimeError):
+            run.check_appearance("dark", b"\0" * 30)
+
     def test_launch_targets_the_integrated_kit_window(self):
         self.assertEqual(run.desktop_command(), [run.BIN / "herdr-app", "--native"])
         with patch.object(run.sp, "run", return_value=subprocess.CompletedProcess([], 0, "47\n")) as search:
