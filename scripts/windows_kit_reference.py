@@ -120,13 +120,17 @@ def prepare(env, source, engine):
     replace("engine.js", "export const BIN =", f"""
 if (slash(home()) !== {json.dumps(home.as_posix())}) throw new Error("Wrong Kit home");
 export const BIN =""")
+    # A cached catalog from another view cannot confirm this socket's subscription.
+    subscribe = 'this.call("sub", { topic }).then(d => {'
+    replace("engine.js", subscribe, subscribe +
+            ' if (topic === "catalog" && this.ws === ws) { this.catalogSocket = ws; cx.notify(); }')
     # Only the disposable copy emits the receipt, after Chat.render returned
     # and the local engine answered a subscription on the fresh connection.
     replace("main.js", "import { checking, props, run, theme }",
             "import { checking, props, run, theme, setShared as reportDraw }")
     replace("main.js", "    const side = SIDES[this.name];", f"""
     if (this.name === "chat" && !this.reported && store.chatShown() &&
-        this.part.engine.ws && this.part.engine.known.topics.has("catalog")) {{
+        this.part.engine.ws && this.part.engine.catalogSocket === this.part.engine.ws) {{
       this.reported = true;
       reportDraw("{MARK}", {json.dumps(env["HC_SESSION"])});
     }}

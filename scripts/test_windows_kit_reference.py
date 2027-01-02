@@ -24,7 +24,7 @@ class Reference(unittest.TestCase):
         (self.source / "platform.js").write_text("nativeWindows = false")
         (self.source / "locale.js").write_text('"en"')
         (self.source / "main.js").write_text("import { checking, props, run, theme }\n  draw(cx) {\n    const t = theme();\n    const side = SIDES[this.name];")
-        (self.source / "engine.js").write_text("export const BIN = 1;")
+        (self.source / "engine.js").write_text('export const BIN = 1; this.call("sub", { topic }).then(d => { if (this.heard(topic, d) !== false) cx.notify(); }')
 
     def test_only_the_test_copy_is_instrumented_and_neighbor_stays_intact(self):
         with smoke.guard_neighbor(self.root, self.env), patch.object(kit, "MOD_SHA256", kit.digest(self.source)):
@@ -40,6 +40,8 @@ class Reference(unittest.TestCase):
             mod = profile / "mods/kit"
             self.assertIn("nativeWindows = true", (mod / "platform.js").read_text())
             self.assertIn(kit.MARK, (mod / "main.js").read_text())
+            self.assertIn("this.catalogSocket = ws", (mod / "engine.js").read_text())
+            self.assertIn("this.part.engine.catalogSocket === this.part.engine.ws", (mod / "main.js").read_text())
             self.assertNotIn(kit.MARK, (self.source / "main.js").read_text())
             self.assertIn("home()", (mod / "engine.js").read_text())
             self.assertEqual((Path(self.env["HOME"]) / ".local/bin/herdr-kitd.exe").read_bytes(), b"fixture")

@@ -462,7 +462,7 @@ def smoke(app, root, env, mode, output, kitd_sha256=None):
         "pre_status_window_working_set_bytes": working_set,
     }
     if reference:
-        metrics.update(kitd_sha256=kitd_sha256, kit_mod_sha256=kit.MOD_SHA256, kit_revision="123d489")
+        metrics.update(kitd_sha256=kitd_sha256, kit_mod_sha256=kit.MOD_SHA256, kit_mod_revision="123d489")
     if core_version is not None:
         metrics["core_version"] = core_version
     encoded = json.dumps(metrics)
