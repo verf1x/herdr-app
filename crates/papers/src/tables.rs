@@ -290,11 +290,26 @@ fn alone(path: &Path) -> Option<(String, String)> {
             String::new()
         }
         "xz" if mark.starts_with(b"\xfd7zXZ\0") => {
-            let mut end = [0; 2];
-            file.seek(SeekFrom::End(-2)).ok()?;
-            file.read_exact(&mut end).ok()?;
-            if &end != b"YZ" {
+            // XZ permits any number of zero-filled four-byte padding blocks.
+            let mut end = file.seek(SeekFrom::End(0)).ok()?;
+            if end % 4 != 0 {
                 return None;
+            }
+            let mut buf = [0; 4096];
+            loop {
+                if end < 32 {
+                    return None;
+                }
+                let n = end.min(buf.len() as u64) as usize;
+                end -= n as u64;
+                file.seek(SeekFrom::Start(end)).ok()?;
+                file.read_exact(&mut buf[..n]).ok()?;
+                if let Some(last) = buf[..n].rchunks_exact(4).find(|b| *b != [0; 4]) {
+                    if !last.ends_with(b"YZ") {
+                        return None;
+                    }
+                    break;
+                }
             }
             String::new()
         }
@@ -736,6 +751,13 @@ mod tests {
         // The text "hello" compressed directly, without a tar container.
         let bz2 = "QlpoOTFBWSZTWRkxZT0AAACBAAJEoAAhmmgzTQczi7kinChIDJiynoA=";
         let xz = "/Td6WFoAAATm1rRGAgAhARYAAAB0L+WjAQAEaGVsbG8AAAAAsTe52+XaHpsAAR0FuC2Arx+2830BAAAAAARZWg==";
+        let mut padded = BASE64_STANDARD.decode(xz).unwrap();
+        padded.extend([0; 4096]);
+        let path = put(&root, "padded.xz", &padded);
+        assert_eq!(alone(&path), Some(("padded".into(), String::new())));
+        padded.push(0);
+        let path = put(&root, "invalid.xz", &padded);
+        assert!(alone(&path).is_none());
         for (name, data) in [("report.log.bz2", bz2), ("report.log.xz", xz)] {
             let path = put(&root, name, BASE64_STANDARD.decode(data).unwrap());
             let table = tar(&path).unwrap();
