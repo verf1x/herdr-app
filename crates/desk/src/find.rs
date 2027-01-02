@@ -521,12 +521,26 @@ impl Find {
                 String::new(),
                 None,
             ),
-            Found::Split(pane) => (
-                icon("terminal", 14., look.dim).into_any_element(),
-                pane.title.clone(),
-                pane.folder.clone(),
-                None,
-            ),
+            Found::Split(pane) => {
+                // A split has no separate desk row, but its page row carries
+                // the shared chat state (working, blocked, unread, or done).
+                // Keep that indicator visible instead of dropping it for
+                // every split result.
+                let mark = self
+                    .model
+                    .read(cx)
+                    .desk
+                    .consoles
+                    .iter()
+                    .find(|row| row.chat == pane.page)
+                    .and_then(mark);
+                (
+                    icon("terminal", 14., look.dim).into_any_element(),
+                    pane.title.clone(),
+                    pane.folder.clone(),
+                    mark,
+                )
+            }
             Found::Terminal(id, title, folder) => (
                 icon("terminal", 14., look.dim).into_any_element(),
                 title.clone(),
