@@ -43,6 +43,21 @@ fn the_start_page_keeps_kit_insets_and_search_shows_its_key_on_hover(cx: &mut Te
 }
 
 #[gpui::test]
+fn an_imported_glass_theme_preserves_the_list_width_in_system_mode(cx: &mut TestAppContext) {
+    let mut scene = Scene::new(cx, None, vec![]);
+    scene.cx.simulate_resize(gpui::size(gpui::px(1180.), gpui::px(780.)));
+    scene.cx.update(|window, cx| {
+        Look { stillglass: true, ..Look::dark() }.install(cx);
+        window.refresh();
+    });
+    scene.frame(240);
+    let list = scene.cx.debug_bounds("desk-sidebar").unwrap();
+    assert_eq!(list.left(), gpui::px(6.));
+    assert_eq!(list.size.width, gpui::px(268.));
+    assert_eq!(scene.cx.debug_bounds("fresh-bar-title").unwrap().left(), gpui::px(286.));
+}
+
+#[gpui::test]
 fn stillglass_insets_the_sidebar_and_aligns_the_window_title(cx: &mut TestAppContext) {
     use gpui::{px, size};
 
