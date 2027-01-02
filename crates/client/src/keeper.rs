@@ -685,8 +685,16 @@ fn engine_log(home: &Home) -> Result<File> {
     Ok(log)
 }
 
-/// Starts the engine so that it outlives this program.
+/// Starts the engine so that it outlives this program, unless the profile
+/// already has an engine owner.
 pub fn start_engine(program: &Path, home: &Home) -> Result<()> {
+    // Startup takes the lock before the socket is ready. A retry in that
+    // interval should wait for the owner instead of spawning a contender.
+    match crate::home::Writer::take(home.open_lock()?) {
+        Ok(probe) => drop(probe),
+        Err(std::fs::TryLockError::WouldBlock) => return Ok(()),
+        Err(error) => return Err(error.into()),
+    }
     let log = engine_log(home)?;
     let mut command = Command::new(program);
     crate::background(&mut command)
@@ -853,4 +861,21 @@ fn reconnect_does_not_repeat_a_work_setting_a_continuation_or_a_stop() {
         }));
         assert!(reply.get());
     }
+}
+
+#[test]
+fn start_engine_waits_for_the_owner_of_a_starting_profile() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let home = Home::at(dir.path().join("profile"))?;
+    let owner = crate::home::Writer::take(home.open_lock()?)?;
+    let program = dir.path().join("unused-engine");
+
+    // The owner took the lock but has not opened the socket or announced readiness.
+    start_engine(&program, &home)?;
+    assert!(!home.path().join("engine.log").exists());
+
+    // A cold profile still attempts the spawn and reports a missing binary.
+    drop(owner);
+    assert!(start_engine(&program, &home).is_err());
+    Ok(())
 }
