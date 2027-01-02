@@ -118,7 +118,9 @@ class Window:
         write_appearance(self.home / "profile", theme)
         self.chat = seed["chat"]
         if "--speed" in sys.argv:
-            with (Path(seed["project"]) / "README.md").open("a") as notes:
+            readme = Path(seed["project"]) / "README.md"
+            readme.write_text("Order 1999\n\n" + readme.read_text())
+            with readme.open("a") as notes:
                 for n in range(2000):
                     notes.write(f"\n## Order {n}\n\nTwo discounts apply to cart {n}.\n")
         sample = {k: seed[k] for k in ("projects", "sessions", "items")}

@@ -157,8 +157,7 @@ def measure(window):
             return [["move", 1250, 530], ["key", "ctrl+Home"], ["wait", 120],
                     ["shot", f"{opened}-baseline"],
                     ["key", "ctrl+shift+o"], ["wait", 220], ["type", path], ["wait", 280],
-                    ["key", "Return"], ["wait", 500], ["key", "ctrl+End"], ["wait", 120],
-                    ["shot", opened], ["key", "ctrl+Home"], ["wait", 120],
+                    ["key", "Return"], ["wait", 500], ["shot", opened],
                     ["move", 1250, 530], ["wheel", 5, 48]]
 
         run("source", page("src/cart.rs", "source-opened"), "files", "files")
