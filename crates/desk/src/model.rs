@@ -3656,7 +3656,7 @@ impl Model {
                 // the composer's request on opening an empty catalogue.
                 let picking = self.menu.as_ref().is_some_and(|menu| menu.of == "model");
                 if self.desk.agent_here().is_some_and(|a| {
-                    a.installed && if picking { a.models.is_empty() } else { a.acp.is_some() }
+                    a.installed && (a.acp.is_some() || (picking && a.models.is_empty()))
                 }) {
                     self.ask_commands();
                 }

@@ -98,6 +98,12 @@ fn switching_from_model_search_requests_an_empty_catalogue_once(cx: &mut TestApp
         scene.keys("escape");
         scene.press("agent");
         scene.press("to-claude");
+        let mut known = row("a", 1, Status::Idle);
+        known.others.insert(id.clone(), Settings {
+            model: Some("response".into()),
+            ..Settings::default()
+        });
+        scene.rows(vec![known], &[]);
         scene.press("model");
         scene.spoken_click("More: 8");
         scene.asked();
@@ -110,7 +116,7 @@ fn switching_from_model_search_requests_an_empty_catalogue_once(cx: &mut TestApp
             assert_eq!(commands, [&Request::Commands {
                 agent: id,
                 folder: "/w/shop".into(),
-                model: scene.desk(|d| d.settings().model),
+                model: Some("response".into()),
             }]);
         } else {
             assert!(commands.is_empty());
