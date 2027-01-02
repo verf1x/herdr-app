@@ -1,0 +1,392 @@
+//! Explicit trust and opening of project views in the Kit panel host.
+
+use crate::{mods, project_mods as project};
+use desk::{Guest, Model};
+use feed::lang::book as tr;
+use feed::look::Look;
+use gpui::prelude::*;
+use gpui::{AnyElement, App, Context, Entity, SharedString, Window, div, px};
+use herdr_shell::{ShellRoot, ShellRuntime};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+#[cfg(test)]
+mod tests;
+
+pub(super) const ID: &str = "@project-mods";
+
+pub(super) fn tab() -> Guest {
+    Guest {
+        id: ID.into(),
+        name: String::new(),
+        title: tr::PROJECT_MODS.en.into(),
+        icon: None,
+        width: 420.,
+        props: json!({"tab":{"title":{"en":tr::PROJECT_MODS.en,"ru":tr::PROJECT_MODS.ru}}}),
+    }
+}
+
+struct Overview {
+    repo: String,
+    offer: Option<Arc<project::Offer>>,
+    approved: Option<String>,
+    views: Vec<(String, String)>,
+}
+
+impl Overview {
+    fn read(home: &Path, cwd: &str) -> anyhow::Result<Option<Self>> {
+        let Some(repo) = project::main_checkout(cwd)? else {
+            return Ok(None);
+        };
+        let records = project::records(home)?;
+        let offer = project::offer(&repo, records.get(&repo).unwrap_or(&Default::default()))?;
+        let views = project::views(home, &records)
+            .into_iter()
+            .filter(|(_, view)| view.repo == repo)
+            .map(|(id, view)| (id, view.name))
+            .collect();
+        let approved = records.get(&repo).and_then(|record| record.approved.clone());
+        Ok(Some(Self {
+            repo,
+            offer: offer.map(Arc::new),
+            approved,
+            views,
+        }))
+    }
+}
+
+enum Work {
+    Scan,
+    Decide(Arc<project::Offer>, bool),
+    Open {
+        repo: String,
+        id: String,
+        generation: String,
+    },
+}
+
+enum Answer {
+    Overview(Option<Overview>),
+    Open {
+        id: String,
+        generation: String,
+        view: project::View,
+    },
+}
+
+impl Work {
+    fn perform(self, home: &Path, cwd: &str) -> anyhow::Result<Answer> {
+        match self {
+            Self::Scan => Ok(Answer::Overview(Overview::read(home, cwd)?)),
+            Self::Decide(offer, allow) => {
+                offer.decide_current(home, cwd, allow)?;
+                Ok(Answer::Overview(Overview::read(home, cwd)?))
+            }
+            Self::Open { repo, id, generation } => {
+                anyhow::ensure!(
+                    project::main_checkout(cwd)?.as_deref() == Some(repo.as_str()),
+                    "The current project changed"
+                );
+                let view = project::approved_view(home, &repo, &id, &generation)?;
+                Ok(Answer::Open {
+                    id,
+                    generation,
+                    view,
+                })
+            }
+        }
+    }
+}
+
+struct Mounted {
+    root: Entity<ShellRoot>,
+    _runtime: Rc<ShellRuntime>,
+}
+
+pub(super) struct Panel {
+    model: Entity<Model>,
+    home: PathBuf,
+    cwd: Option<String>,
+    epoch: u64,
+    busy: bool,
+    overview: Option<Overview>,
+    loaded: Option<Mounted>,
+    error: Option<String>,
+}
+
+fn current(model: &Model) -> Option<String> {
+    // on_screen omits cwd for remote conversations and terminal sessions.
+    model.on_screen()["cwd"].as_str().map(str::to_owned)
+}
+
+impl Panel {
+    pub(super) fn new(
+        model: Entity<Model>,
+        home: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.observe_in(&model, window, |panel, _, window, cx| panel.sync(window, cx))
+            .detach();
+        let mut panel = Self {
+            model,
+            home,
+            cwd: None,
+            epoch: 0,
+            busy: false,
+            overview: None,
+            loaded: None,
+            error: None,
+        };
+        panel.sync(window, cx);
+        panel
+    }
+
+    fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let cwd = current(self.model.read(cx));
+        if self.cwd == cwd {
+            return;
+        }
+        self.cwd = cwd;
+        self.epoch += 1;
+        self.busy = false;
+        self.overview = None;
+        self.loaded = None;
+        self.error = None;
+        self.request(self.epoch, Work::Scan, window, cx);
+        cx.notify();
+    }
+
+    fn request(&mut self, epoch: u64, work: Work, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || epoch != self.epoch || current(self.model.read(cx)) != self.cwd {
+            return;
+        }
+        let Some(cwd) = self.cwd.clone() else {
+            return;
+        };
+        self.epoch += 1;
+        let epoch = self.epoch;
+        self.busy = true;
+        self.error = None;
+        cx.notify();
+        let home = self.home.clone();
+        cx.spawn_in(window, async move |panel, cx| {
+            let from = cwd.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { work.perform(&home, &from) })
+                .await;
+            let _ = panel.update_in(cx, |panel, window, cx| {
+                if panel.epoch != epoch || current(panel.model.read(cx)).as_ref() != Some(&cwd) {
+                    return;
+                }
+                panel.busy = false;
+                match result {
+                    Ok(Answer::Overview(overview)) => panel.overview = overview,
+                    Ok(Answer::Open {
+                    id,
+                    generation,
+                    view,
+                }) => {
+                        let repo = view.repo.clone();
+                        match mount(id, view, window, cx) {
+                            Ok(loaded) => {
+                                panel.loaded = Some(loaded);
+                                panel.watch_generation(repo, generation, window, cx);
+                            }
+                            Err(error) => panel.error = Some(error.to_string()),
+                        }
+                    }
+                    Err(error) => panel.error = Some(error.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn watch_generation(
+        &self,
+        repo: String,
+        generation: String,
+        window: &Window,
+        cx: &Context<Self>,
+    ) {
+        let home = self.home.clone();
+        let epoch = self.epoch;
+        cx.spawn_in(window, async move |panel, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let (home, repo, generation) = (home.clone(), repo.clone(), generation.clone());
+                let unchanged = cx.background_executor()
+                    .spawn(async move { project::generation_current(&home, &repo, &generation) })
+                    .await;
+                let keep = panel.update_in(cx, |panel, window, cx| {
+                    if panel.epoch != epoch || panel.loaded.is_none() {
+                        return false;
+                    }
+                    if !unchanged {
+                        panel.close(window, cx);
+                        return false;
+                    }
+                    true
+                });
+                if !matches!(keep, Ok(true)) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.loaded = None;
+        self.request(self.epoch, Work::Scan, window, cx);
+    }
+}
+
+fn mount(
+    id: String,
+    view: project::View,
+    window: &mut Window,
+    cx: &mut App,
+) -> anyhow::Result<Mounted> {
+    let runtime = ShellRuntime::new(cx)?;
+    // Do not install a watcher on approved project bytes. Keep any requests
+    // made by this view marked as project requests, not profile requests.
+    mods::prepare_load(
+        &mods::Instance {
+            name: id.clone(),
+            props: Value::Null,
+        },
+        Some(id),
+    );
+    let root = runtime.try_load(&view.dir, window, cx)?;
+    Ok(Mounted {
+        root,
+        _runtime: runtime,
+    })
+}
+
+fn button(
+    id: impl Into<gpui::ElementId>,
+    text: impl Into<SharedString>,
+    look: Look,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .px(px(8.))
+        .py(px(5.))
+        .rounded(px(6.))
+        .bg(look.raised)
+        .hover(|style| style.bg(look.hover))
+        .cursor_pointer()
+        .child(text.into())
+}
+
+impl Render for Panel {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let look = Look::of(cx);
+        let epoch = self.epoch;
+        let body = if let Some(loaded) = &self.loaded {
+            div()
+                .debug_selector(|| "project-mod-loaded".into())
+                .flex()
+                .flex_col()
+                .size_full()
+                .child(button("project-mod-back", tr::BACK.get(), look).on_click(
+                    cx.listener(|panel, _, window, cx| panel.close(window, cx)),
+                ))
+                .child(div().flex_1().min_h_0().child(loaded.root.clone()))
+                .into_any_element()
+        } else {
+            self.overview.as_ref().map_or_else(
+                || div().child(tr::PROJECT_MODS_LOCAL_REPO.get()).into_any_element(),
+                |overview| overview_body(overview, epoch, self.busy, look, cx),
+            )
+        };
+        div()
+            .id("project-mods-panel")
+            .debug_selector(|| "project-mods-panel".into())
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .p(px(12.))
+            .overflow_y_scroll()
+            .child(div().child(tr::PROJECT_MODS.get()))
+            .children(self.error.as_ref().map(|message| {
+                div()
+                    .debug_selector(|| "project-mod-error".into())
+                    .text_color(look.bad)
+                    .child(message.clone())
+            }))
+            .when(self.busy, |d| d.child(feed::icons::spinner(14., look.dim)))
+            .when(!self.busy && self.loaded.is_none() && self.cwd.is_some(), |d| {
+                d.child(button("project-mod-refresh", tr::TOOLS_REFRESH.get(), look).on_click(
+                    cx.listener(move |panel, _, window, cx| panel.request(epoch, Work::Scan, window, cx)),
+                ))
+            })
+            .child(body)
+    }
+}
+
+fn overview_body(
+    overview: &Overview,
+    epoch: u64,
+    busy: bool,
+    look: Look,
+    cx: &mut Context<Panel>,
+) -> AnyElement {
+    let mut body = div().flex().flex_col().gap(px(8.)).child(div().child(overview.repo.clone()));
+    if let Some(offer) = &overview.offer {
+        let decision = |allow, selector, text| {
+            let offer = offer.clone();
+            button(selector, text, look)
+                .debug_selector(move || selector.into())
+                .on_click(cx.listener(move |panel, _, window, cx| {
+                    panel.request(epoch, Work::Decide(offer.clone(), allow), window, cx);
+                }))
+        };
+        let prompt = if offer.names.is_empty() {
+            tr::PROJECT_MODS_REMOVE.get().to_owned()
+        } else {
+            offer.names.join(", ")
+        };
+        body = body
+            .child(div().child(prompt))
+            .child(div().child(tr::PROJECT_MODS_RUN_PROGRAMS.get()))
+            .when(!busy, |d| {
+                d.child(
+                    div().flex().gap(px(8.))
+                        .child(decision(false, "project-mod-decline", tr::DECLINE.get()))
+                        .child(decision(true, "project-mod-approve", tr::ALLOW.get())),
+                )
+            });
+    }
+    if let Some(generation) = &overview.approved {
+        body = body.children(overview.views.iter().map(|(id, title)| {
+            let repo = overview.repo.clone();
+            let id = id.clone();
+            let generation = generation.clone();
+            let selector = format!("project-mod-open-{title}");
+            div().child(button(SharedString::from(format!("project-mod-open-{id}")), title.clone(), look)
+                .debug_selector(move || selector.clone())
+                .on_click(cx.listener(move |panel, _, window, cx| {
+                    panel.request(epoch, Work::Open {
+                        repo: repo.clone(),
+                        id: id.clone(),
+                        generation: generation.clone(),
+                    }, window, cx);
+                })))
+        }));
+    }
+    if overview.offer.is_none() && overview.views.is_empty() {
+        body = body.child(div().child(tr::PROJECT_MODS_NONE.get()));
+    }
+    body.into_any_element()
+}

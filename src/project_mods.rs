@@ -225,6 +225,12 @@ pub(crate) fn approved_view(home: &Path, repo: &str, id: &str, digest: &str) -> 
     Ok(View { dir, manifest, repo: repo.to_owned(), name: name.clone() })
 }
 
+pub(crate) fn generation_current(home: &Path, repo: &str, digest: &str) -> bool {
+    records(home).ok().is_some_and(|records| {
+        records.get(repo).and_then(|record| record.approved.as_deref()) == Some(digest)
+    })
+}
+
 fn decisions(home: &Path) -> Result<fs::File> {
     let file = fs::OpenOptions::new()
         .write(true)
@@ -289,7 +295,9 @@ impl Offer {
     pub(crate) fn decide_current(&self, home: &Path, cwd: &str, approve: bool) -> Result<()> {
         let _lock = decisions(home)?;
         ensure!(main_checkout(cwd)?.as_deref() == Some(self.repo.as_str()), "The current project changed");
-        ensure!(snapshot(&self.repo)?.digest == self.digest, "The project mods changed");
+        let records = records(home)?;
+        let current = offer(&self.repo, records.get(&self.repo).unwrap_or(&Record::default()))?;
+        ensure!(current.is_some_and(|offer| offer.digest == self.digest), "The project mod offer changed");
         self.decide_locked(home, approve)?;
         Ok(())
     }

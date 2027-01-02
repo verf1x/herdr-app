@@ -4,6 +4,7 @@ mod control;
 mod fonts;
 mod panel;
 mod picker;
+mod project_panels;
 mod terminals;
 #[cfg(all(test, any(windows, target_os = "linux")))]
 mod windows_shortcuts;
@@ -380,6 +381,7 @@ impl desk::Host for Panels {
             .unwrap_or_default();
         let mut guests = self.installed();
         guests.insert(0, terminals::tab());
+        guests.push(project_panels::tab());
         let terminals = cx.new(|cx| terminals::Terminals::new(&shell.model, cx));
         terminals::alerts::listen(&terminals, delivery, window, cx);
         let destinations = terminals.downgrade();
@@ -556,6 +558,7 @@ impl desk::Host for Panels {
         let loaded = Rc::new(RefCell::new(Loaded::default()));
         picker::install(&shell.model, &loaded, cx);
         let panels = loaded.clone();
+        let project_model = shell.model.clone();
         shell.install_guests(
             guests,
             Box::new(move |g, w, cx| {
@@ -566,6 +569,16 @@ impl desk::Host for Panels {
                     panel::current(None);
                     terminals.update(cx, |p, cx| p.open(&source, w, cx));
                     return Ok(terminals.clone().into());
+                }
+                if g.id == project_panels::ID {
+                    let mut loaded = panels.borrow_mut();
+                    loaded.view = None;
+                    loaded.shown();
+                    panel::current(None);
+                    let model = project_model.clone();
+                    return Ok(cx.new(|cx| {
+                        project_panels::Panel::new(model, mods::app_dir(), w, cx)
+                    }).into());
                 }
                 panels
                     .borrow_mut()

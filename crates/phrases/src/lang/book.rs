@@ -66,6 +66,11 @@ macro_rules! counts {
 }
 
 labels! {
+    PROJECT_MODS: "Project mods", "Моды проекта";
+    PROJECT_MODS_LOCAL_REPO: "Open a local Git project to see its mods.", "Откройте локальный Git-проект, чтобы увидеть его моды.";
+    PROJECT_MODS_REMOVE: "Remove all approved mods for this project?", "Убрать все одобренные моды этого проекта?";
+    PROJECT_MODS_RUN_PROGRAMS: "These mods can run programs as you.", "Эти моды могут запускать программы от вашего имени.";
+    PROJECT_MODS_NONE: "No project mods to open.", "В этом проекте нет модов для открытия.";
     MOVE_OR_RENAME: "Move or rename", "Переместить или переименовать";
     CLOSE_AFFECTED_FILE_DRAFTS: "Close affected files and resolve their drafts first.", "Сначала закройте затронутые файлы и разберите их черновики.";
     CLASSIC_INTERFACE_AFTER_RESTART: "Use the classic interface after restart", "Классический интерфейс после перезапуска";

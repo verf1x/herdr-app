@@ -63,6 +63,14 @@ is already open keeps it visible. Turn off **Continue chats in a terminal**
 in Kit settings to hide the action that resumes a chat in a terminal.
 You can still start a new shell or return a live session to its chat.
 
+To use a repository's `.herdr/mods/` views in Kit, open **Project mods**.
+Check the local Git checkout and the listed mods before choosing **Allow**
+or **Decline**. Allow stores the reviewed snapshot. Open an approved view
+explicitly from the list. An approved Classic snapshot can be opened in
+Kit. When the repository files change, review the new snapshot separately.
+Project code can run programs as you. This panel opens JS views, and
+Classic layouts and commands remain available in Classic.
+
 ## What you can and can't do
 
 You can: rearrange and restyle the whole window (layouts), rebind any key,
