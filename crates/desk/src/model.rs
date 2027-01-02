@@ -3652,11 +3652,12 @@ impl Model {
             Do::ConfigureAgent => crate::agent_profile::open(cx.entity(), window, cx),
             Do::Agent(agent) => {
                 self.select_agent(agent, cx);
-                if self
-                    .desk
-                    .agent_here()
-                    .is_some_and(|a| a.acp.is_some() && a.installed)
-                {
+                // Switching from search leaves the picker open, bypassing
+                // the composer's request on opening an empty catalogue.
+                let picking = self.menu.as_ref().is_some_and(|menu| menu.of == "model");
+                if self.desk.agent_here().is_some_and(|a| {
+                    a.installed && if picking { a.models.is_empty() } else { a.acp.is_some() }
+                }) {
                     self.ask_commands();
                 }
                 cx.notify();

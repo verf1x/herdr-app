@@ -72,19 +72,36 @@ fn switching_from_model_search_requests_an_empty_catalogue_once(cx: &mut TestApp
         scene.write("m12");
         assert!(scene.sees("pick-model-m12"));
         scene.asked();
-        scene.press(if target.acp.is_some() { "choice: cursor" } else { "choice: codex" });
+        let button = if target.acp.is_some() { "choice: cursor" } else { "choice: codex" };
+        scene.press(button);
         let requests = scene.asked();
-        let commands: Vec<_> = requests.iter().filter(|r| matches!(r, Request::Commands { .. })).collect();
-        assert_eq!(commands, [&Request::Commands {
-            agent: target.agent.clone(),
-            folder: "/w/shop".into(),
-            model: None,
-        }]);
+        let commands: Vec<_> = requests
+            .iter()
+            .filter(|r| matches!(r, Request::Commands { .. }))
+            .collect();
+        assert_eq!(
+            commands,
+            [&Request::Commands {
+                agent: target.agent.clone(),
+                folder: "/w/shop".into(),
+                model: None,
+            }]
+        );
         assert!(scene.sees("menu: Asking for the list of models…"));
         target.models.push(named("response"));
         scene.hear(vec![Word::News(News::Agent(target))]);
         assert!(scene.sees("pick-model-response"));
         assert!(!scene.sees("menu: Asking for the list of models…"));
+
+        scene.keys("escape");
+        scene.press("agent");
+        scene.press("to-claude");
+        scene.press("model");
+        scene.spoken_click("More: 8");
+        scene.asked();
+        scene.press(button);
+        assert!(scene.sees("pick-model-response"));
+        assert!(!scene.asked().iter().any(|r| matches!(r, Request::Commands { .. })));
     }
 }
 
