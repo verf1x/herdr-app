@@ -407,7 +407,19 @@ fn may_be_path(text: &str) -> bool {
         Some((at, _)) => &text[..at],
         None => text,
     };
-    let bare = path.strip_prefix("~/").unwrap_or(path);
+    // Check a drive path like a Unix absolute path, keeping the original
+    // spelling for lookup. A one-letter URL scheme is not a drive.
+    let normalized;
+    let bare = if drive(path) {
+        normalized = slash(path);
+        let rest = &normalized[2..];
+        if rest.starts_with("//") || rest == "/" {
+            return false;
+        }
+        rest
+    } else {
+        path.strip_prefix("~/").unwrap_or(path)
+    };
     if bare.is_empty() || matches!(bare, "." | "..") {
         return false;
     }

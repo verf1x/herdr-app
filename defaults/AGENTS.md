@@ -64,6 +64,10 @@ Selecting an open panel keeps it visible. Turn off **Continue chats in a termina
 in Kit settings to hide the action that resumes a chat in a terminal.
 You can still start a new shell or return a live session to its chat.
 
+In Kit chat, put a local file path without spaces in backticks to link
+to an existing file. Windows drive paths work with either separator,
+for example `C:\site\index.html` or `D:/src/page.rs:4-7`.
+
 To use a repository's `.herdr/mods/` views in Kit, open **Project mods**.
 Check the local Git checkout and the listed mods before choosing **Allow**
 or **Decline**. Allow stores the reviewed snapshot. Open an approved view
