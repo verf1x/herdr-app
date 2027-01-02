@@ -373,13 +373,15 @@ fn chat_wheel_lines_match_kit_and_pixel_scroll_stays_exact(cx: &mut TestAppConte
     // Markdown folds single newlines. Use enough separate paragraphs to
     // fill the test viewport and leave room for both wheel directions.
     let long = |id: &str| over(text(id, &"Words and words.\n\n".repeat(60)));
-    let items = vec![said("u", "go"), long("a"), said("v", "more"), long("b")];
+    let items = vec![said("u", "go"), long("a"), said("v", "more"), over(text("b", "Short answer.\n\n".repeat(6).as_str()))];
     let mut scene = Scene::new(cx, Path::new("/w/shop"), items);
     let size = scene.cx.update(|w, _| w.viewport_size());
     let position = point(size.width / 2., size.height / 2.);
     let list = scene.feed.read_with(&scene.cx, |f, _| f.list().clone());
-    let start = list.scroll_px_offset_for_scrollbar().y;
-    assert!(start < px(-123.), "expected scrollable chat, got {start:?}");
+    assert!(list.scroll_px_offset_for_scrollbar().y < px(-123.));
+    // Virtualized rows can change the scrollbar estimate as they are measured.
+    // Track a visible message through all three events instead.
+    let start = scene.cx.debug_bounds("bubble-v").unwrap().top();
     let mut scroll = |delta| {
         scene.cx.simulate_event(ScrollEvent {
             position,
@@ -387,7 +389,7 @@ fn chat_wheel_lines_match_kit_and_pixel_scroll_stays_exact(cx: &mut TestAppConte
             ..Default::default()
         });
         scene.rest();
-        list.scroll_px_offset_for_scrollbar().y - start
+        scene.cx.debug_bounds("bubble-v").unwrap().top() - start
     };
     assert_eq!(scroll(ScrollDelta::Lines(point(0., 3.))), px(63.));
     assert_eq!(scroll(ScrollDelta::Pixels(point(px(0.), px(60.)))), px(123.));
