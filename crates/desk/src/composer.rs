@@ -1610,6 +1610,10 @@ impl Composer {
             .to_owned();
             return line
                 .debug_selector(|| "agent-place".into())
+                .when(!short && !look.stillglass, |line| {
+                    // Kit leaves 4px around the footer and 8px at the workspace edge.
+                    line.h(px(28.)).mt(px(4.)).mb(px(4. + 8.))
+                })
                 .w_full()
                 .min_w_0()
                 .child(icon("folder", 12., look.dim))
@@ -1972,10 +1976,14 @@ impl Render for Composer {
         // A short window must still fit a line of input, Send and the
         // project selector below the title bar.
         let short = window.viewport_size().height < px(180.);
+        let chat = !short && !look.stillglass && self.model.read(cx).desk.open().is_some();
         let (above, below) = if short {
             (2., 2.)
         } else if self.model.read(cx).desk.page == Page::New {
             (13., 9.)
+        } else if chat {
+            // Keep the 22px line for chips and multiline drafts. Kit uses 21px plus 5px below.
+            (13., 4.)
         } else {
             (12., 8.)
         };
@@ -2114,7 +2122,10 @@ impl Render for Composer {
                         .on_action(|_: &Enter, _, _| {})
                         .child(self.with_chips(look, cx)),
                 )
-                .child(self.controls(look, cx));
+                .child(
+                    self.controls(look, cx)
+                        .when(chat, |row| row.min_h(px(44.)).pb(px(4.))),
+                );
         div()
             .w_full()
             .text_color(look.text)
