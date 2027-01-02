@@ -452,19 +452,33 @@ impl Feed {
         cx.spawn(async move |feed, cx| {
             let found = found.await;
             let _ = feed.update(cx, |feed, cx| {
-                let linked = found.iter().any(|f| f.1.is_some());
-                {
-                    let places = &mut feed.prose.borrow_mut().places;
+                let changed = {
+                    let mut prose = feed.prose.borrow_mut();
+                    let places = &mut prose.places;
                     places.looks = false;
-                    if linked {
+                    let mut changed = false;
+                    let mut stale = false;
+                    for (words, path) in found {
+                        let previous = places.known.get(&words).and_then(Option::as_ref);
+                        if previous != path.as_ref() {
+                            changed = true;
+                            stale |= previous.is_some();
+                        }
+                        places.known.insert(words, path);
+                    }
+                    if changed {
                         places.found += 1;
                     }
-                    places.known.extend(found);
-                }
-                // A miss leaves the displayed text unchanged. Drain requests
-                // from later rows without waiting for another frame.
+                    if stale {
+                        // Pieces that already contained a link do not wait
+                        // for the next path revision.
+                        prose.clear_words();
+                    }
+                    changed
+                };
+                // Drain requests from later rows even if nothing changed.
                 feed.look_for_places(cx);
-                if linked {
+                if changed {
                     feed.views.invalidate();
                     cx.notify();
                 }
