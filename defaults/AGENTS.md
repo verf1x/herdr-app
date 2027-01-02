@@ -10,7 +10,8 @@ Use `herdr-app --native status` or `herdr-app --classic status` to target one.
 Without a flag, status and shot prefer the most recently active interface. The Kit window runs with its sibling
 `herdr-native-engine`. It keeps chat history under `HERDR_NATIVE_HOME`
 or the `desktop` subdirectory of an explicit `HERDR_APP_HOME`. Use a fresh
-profile for tests. In the standalone preview, Settings > Window theme
+profile for tests. Leave engine-start.lock and engine.lock in place. The OS
+releases their locks when the owning processes exit. In the standalone preview, Settings > Window theme
 offers System, Light, Dark, Stillglass, Atom One Dark and Win98. The choice is saved in
 `window.json` and applies to detached chats too. Turn off
 “Preview local HTML pages in the app” in Settings to read HTML as source.

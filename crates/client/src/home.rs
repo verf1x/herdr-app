@@ -75,13 +75,21 @@ impl Home {
     }
 
     /// The file is reused across starts. Never truncate an existing path.
-    #[cfg(windows)]
     pub fn open_lock(&self) -> Result<std::fs::File> {
-        Ok(crate::private::open_rw(&self.lock())?)
+        Self::open_lock_file(&self.lock())
+    }
+
+    pub(crate) fn open_start_lock(&self) -> Result<std::fs::File> {
+        Self::open_lock_file(&self.0.join("engine-start.lock"))
+    }
+
+    #[cfg(windows)]
+    fn open_lock_file(path: &Path) -> Result<std::fs::File> {
+        Ok(crate::private::open_rw(path)?)
     }
 
     #[cfg(unix)]
-    pub fn open_lock(&self) -> Result<std::fs::File> {
+    fn open_lock_file(path: &Path) -> Result<std::fs::File> {
         use std::os::unix::fs::OpenOptionsExt;
         let lock = std::fs::File::options()
             .write(true)
@@ -89,7 +97,7 @@ impl Home {
             .truncate(false)
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(self.lock())?;
+            .open(path)?;
         if !lock.metadata()?.is_file() {
             bail!("invalid engine lock");
         }

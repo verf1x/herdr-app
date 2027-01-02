@@ -688,6 +688,13 @@ fn engine_log(home: &Home) -> Result<File> {
 /// Starts the engine so that it outlives this program, unless the profile
 /// already has an engine owner.
 pub fn start_engine(program: &Path, home: &Home) -> Result<()> {
+    // Reserve the launch before probing the owner. The child may take
+    // longer than START even to reach its own lock on a cold machine.
+    let launch = match crate::home::Writer::take(home.open_start_lock()?) {
+        Ok(guard) => guard,
+        Err(std::fs::TryLockError::WouldBlock) => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
     // Startup takes the lock before the socket is ready. A retry in that
     // interval should wait for the owner instead of spawning a contender.
     match crate::home::Writer::take(home.open_lock()?) {
@@ -718,7 +725,10 @@ pub fn start_engine(program: &Path, home: &Home) -> Result<()> {
         .spawn()
         .with_context(|| format!("{}", program.display()))?;
     // Somebody has to hear of its end, or it stays in the list of processes.
-    thread::spawn(move || engine.wait());
+    thread::spawn(move || {
+        let _ = engine.wait();
+        drop(launch);
+    });
     Ok(())
 }
 
