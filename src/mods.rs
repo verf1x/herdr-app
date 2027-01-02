@@ -1440,6 +1440,18 @@ pub(crate) const PROJECT_KIT_MESSAGE: &str = "_project_kit_message";
 // An owner cannot be supplied without the exact approval that created it.
 type ProjectCopy = (String, crate::project_mods::Approval);
 
+// Project views can outlive a decision made in the other interface.
+// Recheck before direct effects as well as requests without an owner.
+fn approved_action(
+    check: impl Fn() -> Result<(), HostError> + 'static,
+    action: impl Fn(&herdr_shell::HostArguments) -> herdr_shell::HostResult,
+) -> impl Fn(&herdr_shell::HostArguments) -> herdr_shell::HostResult {
+    move |args| {
+        check()?;
+        action(args)
+    }
+}
+
 fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule {
     let queued_source = source.as_ref().map(|(owner, approval)| (owner.clone(), approval.generation().to_owned()));
     let (project, approval) = source.unzip();
@@ -1449,6 +1461,8 @@ fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule 
         }
         Ok(())
     };
+    let final_approval = require_approval.clone();
+    let hc_approval = require_approval.clone();
     let exec_approval = require_approval.clone();
     let read_approval = require_approval.clone();
     let write_approval = require_approval.clone();
@@ -1522,7 +1536,7 @@ fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule 
             Ok(crate::mod_files::write_text(path, a.string(1)?.to_owned(), expected))
         })
         .async_function("hc", move |a| {
-            require_approval()?;
+            hc_approval()?;
             if checking() { tracing::warn!("check: mod called hc; it runs for real"); }
             Ok(exec_future("hc".into(), strings(a.get(0)), None, None, EXEC_LIMIT))
         })
@@ -1531,10 +1545,10 @@ fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule 
         .function("appHome", |_| Ok(app_dir().to_string_lossy().into_owned().into()))
         .function("fonts", |_| Ok(to_host(&json!(*FONTS.lock().unwrap()))))
         .function("updates", |_| Ok(to_host(&crate::update::status())))
-        .function("presentUpdateNotes", |a| {
+        .function("presentUpdateNotes", approved_action(require_approval.clone(), |a| {
             crate::update_notes::presented(&strings(a.get(0)));
             Ok(HostValue::Null)
-        })
+        }))
         .function("telemetry", |_| Ok(to_host(&crate::telemetry::status())))
         .function("feedbackPreview", move |a| {
             let images = a.get(2).and_then(|v| match v { HostValue::Number(n) => Some(*n as usize), _ => None }).unwrap_or(0);
@@ -1630,10 +1644,10 @@ fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule 
             let list: Vec<Value> = crate::settings::themes().into_iter().map(|(name, colors)| json!({ "light": crate::settings::theme_is_light(&name), "name": name, "colors": colors })).collect();
             Ok(to_host(&Value::Array(list)))
         })
-        .function("playSound", |a| {
+        .function("playSound", approved_action(require_approval.clone(), |a| {
             crate::sound::play(a.string(0)?);
             Ok(HostValue::Null)
-        })
+        }))
         .function("run", move |a| {
             let name = a.string(0)?.to_owned();
             let args = a.get(1).map(from_host).unwrap_or(Value::Null);
@@ -1642,6 +1656,7 @@ fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule 
             }
             let final_kill = (name == "terminal.kill").then(|| FINAL_KILLS.with_borrow(Clone::clone)).flatten();
             if let Some((core, deadline)) = final_kill {
+                final_approval()?;
                 if let Err(error) = core.call_timeout(&name, args, deadline.saturating_duration_since(std::time::Instant::now())) {
                     tracing::warn!("final terminal.kill: {error:#}");
                 }
@@ -1663,27 +1678,27 @@ fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule 
         .function("machines", reader(reads.clone(), "machines", |s| &s.machines))
         .function("agents", reader(reads.clone(), "agents", |s| &s.agents))
         .function("panes", reader(reads.clone(), "panes", |s| &s.panes))
-        .function("setAgentOrder", |a| {
+        .function("setAgentOrder", approved_action(require_approval.clone(), |a| {
             AGENT_ORDER.with(|s| *s.borrow_mut() = strings(a.get(0)));
             Ok(HostValue::Null)
-        })
-        .function("setWindowTitle", |a| {
+        }))
+        .function("setWindowTitle", approved_action(require_approval.clone(), |a| {
             let title = match a.get(0) {
                 Some(v) if !v.is_null() => Some(a.string(0)?.to_owned()),
                 _ => None,
             };
             request(Request::SetWindowTitle(title));
             Ok(HostValue::Null)
-        })
-        .function("setBadge", |a| {
+        }))
+        .function("setBadge", approved_action(require_approval.clone(), |a| {
             let text = match a.get(0) {
                 Some(v) if !v.is_null() => Some(a.string(0)?.to_owned()),
                 _ => None,
             };
             request(Request::SetBadge(text));
             Ok(HostValue::Null)
-        })
-        .function("systemNotify", move |a| {
+        }))
+        .function("systemNotify", approved_action(require_approval.clone(), move |a| {
             let n = from_host(a.value(0)?);
             let field = |k: &str| n.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
             let (tag, title) = (field("tag"), field("title"));
@@ -1692,11 +1707,11 @@ fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule 
             }
             request(Request::SystemNotify(crate::alert::notification(&notify_as, &tag, title, field("body"))));
             Ok(HostValue::Null)
-        })
-        .function("withdrawSystemNotification", move |a| {
+        }))
+        .function("withdrawSystemNotification", approved_action(require_approval.clone(), move |a| {
             request(Request::WithdrawSystemNotification(crate::alert::system_tag(&withdraw_as, a.string(0)?)));
             Ok(HostValue::Null)
-        })
+        }))
         .function("terminals", reader(reads.clone(), "terminals", |s| &s.terminals))
         .function("terminalRows", terminal_rows)
         .function("focused", reader(reads.clone(), "focused", |s| &s.focused))
@@ -1734,10 +1749,10 @@ fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule 
             overlay(Request::OpenOverlay { id: id.clone(), spec });
             Ok(id.into())
         })
-        .function("closeOverlay", |a| {
+        .function("closeOverlay", approved_action(require_approval.clone(), |a| {
             request(Request::CloseOverlay { id: a.string(0)?.to_owned() });
             Ok(HostValue::Null)
-        })
+        }))
         .function("notify", move |a| {
             let id = new_overlay_id();
             let n = from_host(a.value(0)?);
@@ -1764,7 +1779,7 @@ fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule 
                 Ok(with_shared(|s| s.values.get(k).map(to_host).unwrap_or(HostValue::Null)))
             }
         })
-        .function("setShared", move |a| {
+        .function("setShared", approved_action(require_approval.clone(), move |a| {
             let key = a.string(0)?;
             let value = from_host(a.value(1)?);
             if key == "kit.do" && let Some(message) = &project_message {
@@ -1775,7 +1790,7 @@ fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule 
                 set_shared(key.to_owned(), value);
             }
             Ok(HostValue::Null)
-        })
+        }))
         .cancellable_async_function("watchFolder", HostValue::Array(vec![]), |a| {
             let path = a.string(0)?.to_owned();
             let executor = if crate::wsl::active().is_some() {
