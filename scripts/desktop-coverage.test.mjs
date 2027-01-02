@@ -210,3 +210,28 @@ test("rejects a lone foreign binary or an unknown suite for feed names", () => {
     assert.deepEqual(report.rows[0].checks.map(c => c.status), ["missing", "missing"]);
   }
 });
+
+test("uses a trailing file reference for the named feed test", () => {
+  const report = analyze(baseline("CF-19"), row("CF-19",
+    "`feed/src/rows/tests.rs` `one_step_opens_directly_and_two_or_more_share_one_header` and " +
+    "`feed/tests/window.rs` `every_step_of_an_expanded_group_is_reachable_by_wheel`, " +
+    "`the_single_open_step_stays_open_when_other_calls_join_it_across_pages` in `feed/src/rows/tests.rs`, " +
+    "`feed/tests/window/actions.rs` `a_run_split_across_pages_keeps_one_header_and_its_inset_on_return`"),
+  [log("Running unittests src/lib.rs (/tmp/feed)\n" +
+    "test rows::tests::one_step_opens_directly_and_two_or_more_share_one_header ... ok\n" +
+    "test rows::tests::the_single_open_step_stays_open_when_other_calls_join_it_across_pages ... ok\n" +
+    "Running tests/window.rs (/tmp/window)\n" +
+    "test every_step_of_an_expanded_group_is_reachable_by_wheel ... ok\n" +
+    "test actions::a_run_split_across_pages_keeps_one_header_and_its_inset_on_return ... ok")]);
+  assert.equal(report.rows[0].status, "matched");
+  assert.equal(report.rows[0].checks[2].path, "feed/src/rows/tests.rs");
+});
+
+test("uses the expected feed suite before checking for ambiguous names", () => {
+  const report = analyze(baseline("CF-58"), row("CF-58", "feed: `first`"),
+    [log("Running unittests src/lib.rs (/tmp/feed)\ntest a::first ... ok\n" +
+      "Running unrelated.rs (/tmp/unrelated)\ntest b::first ... FAILED")],
+    () => "#[test]\nfn first() {}", () => ["feed/src/a.rs"]);
+  assert.equal(report.rows[0].status, "matched");
+  assert.deepEqual(report.rows[0].checks[0].observations.map(o => o.test), ["a::first"]);
+});

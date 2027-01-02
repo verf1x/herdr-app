@@ -34,7 +34,8 @@ function sourceChecks(testHere, feedPath) {
   let unsupported = false;
   let feed = /^feed:\s*/.test(testHere);
   const tokens = testHere.replace(/^feed:\s*/, "").split(/(`[^`]+`)/);
-  for (const token of tokens) {
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index];
     if (!token.startsWith("`")) {
       if (!/^(?:[\s,;.]|\band\b)*$/.test(token)) {
         unsupported = true;
@@ -44,6 +45,15 @@ function sourceChecks(testHere, feedPath) {
       continue;
     }
     const value = token.slice(1, -1);
+    const trailingPath = rustName.test(value) && /^\s+in\s+$/.test(tokens[index + 1] ?? "")
+      ? rustReference.exec(tokens[index + 2]?.slice(1, -1) ?? "") : null;
+    if (trailingPath && !trailingPath[2]) {
+      if (previousPath && !foundName) unsupported = true;
+      const location = trailingPath[1];
+      checks.set(`${location}:${value}`, { path: location, test: value });
+      index += 2;
+      continue;
+    }
     const reference = rustReference.exec(value);
     if (reference) {
       feed = false;
@@ -139,14 +149,17 @@ function indexLogs(logs) {
 }
 
 function matchCheck(check, tests, leaves, origins) {
-  const qualified = check.test.includes("::");
-  const names = qualified ? [check.test] : leaves.get(check.test) ?? [];
-  if (names.length > 1 || (!qualified && origins.get(check.test)?.size > 1)) {
-    return { ...check, status: "ambiguous", names };
-  }
   const expectedSuite = check.path.startsWith("feed/src/") ? "unittests src/lib.rs (feed)"
     : check.path === "feed/tests/window.rs" ? "tests/window.rs (window)"
     : undefined;
+  const qualified = check.test.includes("::");
+  const candidates = qualified ? [check.test] : leaves.get(check.test) ?? [];
+  const names = expectedSuite
+    ? candidates.filter((name) => tests.get(name)?.some(({ suite }) => suite === expectedSuite))
+    : candidates;
+  if (names.length > 1 || (!qualified && origins.get(check.test)?.size > 1)) {
+    return { ...check, status: "ambiguous", names };
+  }
   const observations = (tests.get(names[0]) ?? []).filter(
     ({ suite }) => !expectedSuite || suite === expectedSuite,
   );
