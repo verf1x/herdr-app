@@ -29,6 +29,15 @@ pub(crate) fn file(path: &str, text: &str) -> InlineToken {
         .with_label(crate::words::file_name(path).to_owned())
 }
 
+#[test]
+fn attachment_labels_ignore_trailing_separators() {
+    for path in ["/shop/notes/", r"C:\shop\notes\", "C:/shop/notes/"] {
+        assert_eq!(file(path, path).label().as_str(), "notes");
+    }
+    #[cfg(unix)]
+    assert_eq!(file(r"/shop/tea\milk", "ref").label().as_str(), r"tea\milk");
+}
+
 fn terminal_file(span: &InlineTokenSpan) -> Option<&str> {
     span.token().id().strip_prefix("terminal-file:")
 }

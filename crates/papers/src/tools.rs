@@ -501,11 +501,17 @@ mod tests {
     #[test]
     fn a_player_names_its_film_whatever_it_is_called() {
         let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("tea \"1\" #ч.mp4");
+        // Double quotes are forbidden in Windows filenames.
+        let (name, encoded) = if cfg!(windows) {
+            ("tea 1 #ч.mp4", "/tea%201%20%23%D1%87.mp4#t")
+        } else {
+            ("tea \"1\" #ч.mp4", "/tea%20%221%22%20%23%D1%87.mp4#t")
+        };
+        let path = root.path().join(name);
         assert_eq!(player(&path, root.path()), Err(Why::Gone));
         fs::write(&path, "film").unwrap();
         let page = fs::read_to_string(player(&path, root.path()).unwrap()).unwrap();
-        assert!(page.contains("/tea%20%221%22%20%23%D1%87.mp4#t"), "{page}");
+        assert!(page.contains(encoded), "{page}");
         assert!(!page.contains("autoplay"));
     }
 
