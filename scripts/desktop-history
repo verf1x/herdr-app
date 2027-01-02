@@ -37,14 +37,18 @@ for n, title in enumerate(("Huge talk", "Task 1"), 1):
                 print(json.dumps(row, separators=(",", ":")), file=stream)
 PY
 
+# Kit's reference can point to an actively rebuilt host. Freeze the same
+# host and core for both runs before starting either private desktop.
+mkdir -p "$out/seed/.local/bin"
+cp -L "$2"/.local/bin/{herdr-app,herdr-core} "$out/seed/.local/bin/"
+ln -s herdr-core "$out/seed/.local/bin/hc"
+(cd "$out/seed/.local/bin" && sha256sum herdr-app herdr-core) >"$out/host.sha256"
 for mode in kit app; do
     src=$1
     [[ $mode == kit ]] || src=$2
     run=$out/$mode
     cp -a "$out/seed" "$run"
-    mkdir -p "$run/.local/bin" "$run/.config/herdr-app" "$run/runtime"
-    cp -L "$src"/.local/bin/{herdr-app,herdr-core} "$run/.local/bin/"
-    ln -s herdr-core "$run/.local/bin/hc"
+    mkdir -p "$run/.config/herdr-app" "$run/runtime"
     if [[ $mode == kit ]]; then
         cp "$src/.local/bin/herdr-kitd" "$run/.local/bin/"
         cp -a "$src/kit" "$run/kit"
