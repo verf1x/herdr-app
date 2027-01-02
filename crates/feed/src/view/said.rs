@@ -344,6 +344,12 @@ mod tests {
         assert_eq!(bubble_floor(760., &"OK\n".repeat(12)), 40.);
     }
     #[test]
+    fn a_pending_message_uses_the_full_narrow_bubble_cap() {
+        let words = "delivery plan ".repeat(8);
+        assert_eq!(bubble_floor(280., &words), (280. - 2. * SIDE) * 0.82);
+    }
+
+    #[test]
     fn a_new_line_stays_one_in_a_message() {
         assert_eq!(hard_breaks("a\nb\n\nc"), "a  \nb\n\nc");
         assert_eq!(

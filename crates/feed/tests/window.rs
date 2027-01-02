@@ -408,6 +408,47 @@ fn a_long_bubble_grows_up_to_its_column_and_copies_the_whole_message(cx: &mut Te
 }
 
 #[gpui::test]
+fn narrow_message_attachments_stay_reachable_before_and_after_delivery(cx: &mut TestAppContext) {
+    let words = "Please read the attached delivery plan. ".repeat(5);
+    let with_file = |words: &str, reached| {
+        let mut message = said("u", words);
+        let Body::User(said) = &mut message.body else { unreachable!() };
+        said.files.push("/w/shop/cart.md".into());
+        said.reached = reached;
+        message
+    };
+    let mut scene = Scene::new(cx, Path::new("/w/shop"), vec![with_file("", Reached::Sent)]);
+    scene.cx.simulate_resize(gpui::size(px(280.), px(560.)));
+    scene.rest();
+    let fits = |scene: &mut Scene, selector| {
+        let row = scene.cx.debug_bounds("said-u").unwrap();
+        let element = scene.cx.debug_bounds(selector).unwrap();
+        assert!(element.left() >= row.left() && element.right() <= row.right(), "{selector}");
+        element
+    };
+    fits(&mut scene, "message-file-0");
+    assert!(!scene.sees("bubble-u"));
+    scene.click("message-file-0");
+    assert!(matches!(scene.heard.borrow().last(), Some(FeedEvent::Open(place)) if place.path == "/w/shop/cart.md"));
+
+    scene.hear(Update { items: vec![(0, with_file(&words, Reached::Sent))], ..Update::default() });
+    let pending = fits(&mut scene, "bubble-u");
+    scene.cx.simulate_mouse_move(pending.center(), None, Modifiers::default());
+    scene.rest();
+    assert!(!scene.sees("copy-u-said"));
+
+    scene.hear(Update { items: vec![(0, with_file(&words, Reached::Taken))], ..Update::default() });
+    let delivered = fits(&mut scene, "bubble-u");
+    fits(&mut scene, "message-file-0");
+    scene.cx.simulate_mouse_move(delivered.center(), None, Modifiers::default());
+    scene.rest();
+    let copy = fits(&mut scene, "copy-u-said");
+    assert!(copy.right() <= delivered.left());
+    scene.click("copy-u-said");
+    assert_eq!(scene.copied(), words);
+}
+
+#[gpui::test]
 fn a_finished_turn_folds_its_steps_under_the_time_it_took(cx: &mut TestAppContext) {
     let done = step(run("make"), StepState::Done);
     let items = vec![
