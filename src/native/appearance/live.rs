@@ -111,12 +111,11 @@ pub(in crate::native) fn watch(window: &Window, cx: &mut Context<Shell>) {
             let Some(next) = next.filter(|_| changes.wake.is_empty()) else {
                 continue;
             };
-            let _ = shell.update_in(cx, |_, window, cx| {
+            let _ = shell.update_in(cx, |shell, window, cx| {
                 if mode == window.appearance()
                     && let Some(dark) = next.install()
                 {
-                    colours(dark).install(cx);
-                    cx.refresh_windows();
+                    shell.apply_desktop_theme(colours(dark), cx);
                 }
             });
         }

@@ -736,7 +736,7 @@ impl Tune {
                                             m.choose_window_theme(theme, cx);
                                         });
                                         theme
-                                            .resolve(crate::launch::look(window.appearance()))
+                                            .resolve(crate::launch::desktop_look(window.appearance(), cx))
                                             .install(cx);
                                         cx.refresh_windows();
                                     }))

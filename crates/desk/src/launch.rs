@@ -42,6 +42,16 @@ pub trait Host: 'static {
 }
 impl Host for () {}
 
+// All chat windows share one palette. Keep the latest host colours even
+// while an explicit window theme covers them.
+struct DesktopLook(Look);
+impl gpui::Global for DesktopLook {}
+
+pub(crate) fn desktop_look(appearance: WindowAppearance, cx: &gpui::App) -> Look {
+    cx.try_global::<DesktopLook>()
+        .map_or_else(|| look(appearance), |desktop| desktop.0)
+}
+
 impl Shell {
     /// Install once on the main window. Secondary thread windows share
     /// this appearance.
@@ -51,18 +61,19 @@ impl Shell {
         window: &mut gpui::Window,
         cx: &mut gpui::Context<Self>,
     ) {
+        self.apply_desktop_theme(Look::of(cx), cx);
         cx.observe_window_appearance(window, move |shell, window, cx| {
-            shell
-                .model
-                .read(cx)
-                .desk
-                .kept
-                .window_theme
-                .resolve(host.theme(window.appearance()))
-                .install(cx);
-            cx.refresh_windows();
+            shell.apply_desktop_theme(host.theme(window.appearance()), cx);
         })
         .detach();
+    }
+
+    /// The host can also change its palette without an OS appearance event.
+    pub fn apply_desktop_theme(&self, desktop: Look, cx: &mut gpui::App) {
+        cx.set_global(DesktopLook(desktop));
+        let theme = self.model.read(cx).desk.kept.window_theme;
+        theme.resolve(desktop).install(cx);
+        cx.refresh_windows();
     }
 }
 
@@ -160,10 +171,6 @@ pub fn launch(assets: impl gpui::AssetSource, host: impl Host) -> anyhow::Result
             crate::updates::watch(&mut model, cx);
             model
         });
-        let theme = model.read(cx).desk.kept.window_theme;
-        if !theme.system() {
-            theme.resolve(Look::of(cx)).install(cx);
-        }
         speak(model.read(cx).desk.kept.language.as_deref());
         locale::watch_host(&model, cx);
         let hears = model.clone();

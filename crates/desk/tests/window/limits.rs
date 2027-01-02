@@ -347,4 +347,14 @@ fn returning_to_system_restores_the_imported_window_palette(cx: &mut TestAppCont
     assert_eq!(scene.cx.update(|_, cx| Look::of(cx)), Look::light());
     choose(&mut scene, "theme-auto");
     assert_eq!(scene.cx.update(|_, cx| Look::of(cx)), imported);
+
+    choose(&mut scene, "theme-dark");
+    let mut edited = imported;
+    edited.focus = gpui::rgb(0x5dcaa2).into();
+    scene.shell.update(&mut scene.cx, |shell, cx| {
+        shell.apply_desktop_theme(edited, cx);
+    });
+    assert_eq!(scene.cx.update(|_, cx| Look::of(cx)), Look::dark());
+    choose(&mut scene, "theme-auto");
+    assert_eq!(scene.cx.update(|_, cx| Look::of(cx)), edited);
 }
