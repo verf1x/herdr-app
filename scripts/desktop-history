@@ -155,10 +155,17 @@ def ms(ns):
 
 from pathlib import Path
 TASK_SESSION = "00000002-0000-4000-8000-000000000000"
+
+def is_task(state):
+    selected = state.get("selected_session") or {}
+    return (bool(state.get("open")) and selected.get("chat") == state["open"]
+            and selected.get("agent") == "claude" and selected.get("session") == TASK_SESSION
+            and selected.get("folder") == state.get("folder") == "/trial/work/project-2")
+
 if os.getenv("REOPEN"):
     shot("reopened")
     state = json.loads(Path("state/window.json").read_bytes())
-    assert state["open"] == TASK_SESSION, "Reopened the wrong synthetic session"
+    assert is_task(state), "Reopened the wrong synthetic session"
     assert pixels() == Path("task.rgb").read_bytes(), "Expected the short chat after reopening"
     raise SystemExit
 
@@ -179,13 +186,13 @@ for query in ("huge talk", "task 1"):
     shot("open-" + label)
 
     templates[label] = pixels()
-    if label == "task":
+    if label == "task" and os.environ["MODE"] == "app":
         # Pair the pixel sample with the persisted synthetic session ID;
         # identical pixels from another chat must not make this pass.
         deadline = time.monotonic() + 2
         while True:
-            state = json.loads(Path("state/window.json").read_bytes())
-            if state.get("open") == TASK_SESSION:
+            path = Path("state/window.json")
+            if path.is_file() and is_task(json.loads(path.read_bytes())):
                 break
             assert time.monotonic() < deadline, "Task 1 session was not persisted"
             time.sleep(.05)
@@ -311,7 +318,7 @@ if os.environ["MODE"] == "app":
     assert elapsed < 400, "Did not exit within the autosave delay"
     saved = json.loads(path.read_bytes())
     assert saved["open"] == target and saved["thread_tabs"] == tabs
-    assert saved["folder"] == "/trial/work/project-2"
+    assert is_task(saved), "Closed with the wrong synthetic session"
 PY
 WINDOW_PID="$pid" python3 -I drive.py
 if [[ $MODE == app ]]; then
