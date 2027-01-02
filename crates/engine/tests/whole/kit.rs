@@ -788,7 +788,10 @@ fn viewer_aliases_keep_the_calling_session_and_fall_back_to_the_real_program() {
     ] {
         let output = invoke(name, id, &args);
         assert_eq!(output.status.code(), Some(23), "{output:?}");
-        assert_eq!(String::from_utf8(output.stdout).unwrap(), args.join("\n") + "\n");
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            args.join("\n") + "\n"
+        );
     }
     assert_eq!(view.now().shown, files);
     std::fs::write(settings, r#"{"ignore_panel_files":true}"#).unwrap();

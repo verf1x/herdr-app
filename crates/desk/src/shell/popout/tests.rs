@@ -201,9 +201,8 @@ fn viewer_commands_have_a_saved_switch_shared_with_detached_chats(cx: &mut TestA
         view.simulate_keystrokes("escape");
         view.run_until_parked();
     };
-    let saved = || {
-        serde_json::from_slice::<serde_json::Value>(&std::fs::read(&path).unwrap()).unwrap()
-    };
+    let saved =
+        || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&path).unwrap()).unwrap();
     toggle(&mut top);
     assert_eq!(saved()["ignore_viewer_commands"], true);
     assert!(saved().get("ignore_panel_files").is_none());

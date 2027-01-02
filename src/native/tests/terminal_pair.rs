@@ -97,8 +97,18 @@ fn reopening_one_window_restores_its_split_without_moving_the_other(cx: &mut Tes
     let (a, mut first) = open(cx, &shop, &left);
     let (b, mut second) = open(cx, &site, &other);
     let (one, two) = (pane(&left), pane(&other));
-    run(&mut first, one, "slot=left; echo $slot > before", &shop.join("before"), "left");
-    first.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-d" } else { "ctrl-shift-d" });
+    run(
+        &mut first,
+        one,
+        "slot=left; echo $slot > before",
+        &shop.join("before"),
+        "left",
+    );
+    first.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-d"
+    } else {
+        "ctrl-shift-d"
+    });
     wait(&mut first, "split", |v| {
         a.read_with(v, |m, _| m.desk.kept.console_layouts.contains_key(&left))
     });
@@ -107,8 +117,20 @@ fn reopening_one_window_restores_its_split_without_moving_the_other(cx: &mut Tes
     assert_ne!(right, left);
     let split = pane(right);
     wait(&mut first, split, |v| v.debug_bounds(split).is_some());
-    run(&mut first, split, "slot=right; echo $slot > right", &shop.join("right"), "right");
-    run(&mut second, two, "slot=site; echo $slot > before", &site.join("before"), "site");
+    run(
+        &mut first,
+        split,
+        "slot=right; echo $slot > right",
+        &shop.join("right"),
+        "right",
+    );
+    run(
+        &mut second,
+        two,
+        "slot=site; echo $slot > before",
+        &site.join("before"),
+        "site",
+    );
     first.update(|window, cx| {
         a.update(cx, |m, _| m.save_now());
         window.remove_window();
@@ -118,16 +140,37 @@ fn reopening_one_window_restores_its_split_without_moving_the_other(cx: &mut Tes
     assert!(shop.join("window.json").is_file());
     let (a, mut reopened) = open(cx, &shop, &left);
     wait(&mut reopened, split, |v| v.debug_bounds(split).is_some());
-    assert_eq!(a.read_with(&reopened, |m, _| m.desk.kept.console_layouts[&left].clone()), layout);
+    assert_eq!(
+        a.read_with(&reopened, |m, _| m.desk.kept.console_layouts[&left].clone()),
+        layout
+    );
     assert!(reopened.debug_bounds(two).is_none());
     assert!(second.debug_bounds(one).is_none() && second.debug_bounds(split).is_none());
     b.read_with(&second, |m, _| {
         assert!(m.desk.kept.console_layouts.is_empty());
         assert_eq!(m.desk.kept.visible_console.as_ref(), Some(&other));
     });
-    run(&mut reopened, split, "echo $slot > after-right", &shop.join("after-right"), "right");
-    run(&mut reopened, one, "echo $slot > after-left", &shop.join("after-left"), "left");
-    run(&mut second, two, "echo $slot > after", &site.join("after"), "site");
+    run(
+        &mut reopened,
+        split,
+        "echo $slot > after-right",
+        &shop.join("after-right"),
+        "right",
+    );
+    run(
+        &mut reopened,
+        one,
+        "echo $slot > after-left",
+        &shop.join("after-left"),
+        "left",
+    );
+    run(
+        &mut second,
+        two,
+        "echo $slot > after",
+        &site.join("after"),
+        "site",
+    );
     for id in [left.as_str(), right, other.as_str()] {
         core.call("terminal.kill", json!({"terminal":id})).unwrap();
     }

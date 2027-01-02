@@ -1034,7 +1034,13 @@ mod tests {
         let feed = cx.new(|cx| {
             let head = Head::default();
             let rows = Rows::new(0, vec![], &head);
-            Feed::new(rows, head, folder.path().to_str().unwrap(), "Claude Code", cx)
+            Feed::new(
+                rows,
+                head,
+                folder.path().to_str().unwrap(),
+                "Claude Code",
+                cx,
+            )
         });
         cx.run_until_parked();
         let notices = cx.new(|cx| {
@@ -1044,7 +1050,10 @@ mod tests {
 
         feed.update(cx, |feed, cx| {
             let mut waits = false;
-            feed.prose.borrow_mut().places.stands("missing.js", &mut waits);
+            feed.prose
+                .borrow_mut()
+                .places
+                .stands("missing.js", &mut waits);
             feed.look_for_places(cx);
         });
         cx.run_until_parked();
@@ -1082,7 +1091,13 @@ mod tests {
         let feed = cx.new(|cx| {
             let head = Head::default();
             let rows = Rows::new(0, vec![], &head);
-            Feed::new(rows, head, folder.path().to_str().unwrap(), "Claude Code", cx)
+            Feed::new(
+                rows,
+                head,
+                folder.path().to_str().unwrap(),
+                "Claude Code",
+                cx,
+            )
         });
         cx.run_until_parked();
 
@@ -1113,7 +1128,11 @@ mod tests {
         std::fs::remove_file(file).unwrap();
         feed.update(cx, |feed, cx| {
             // A second row queued this lookup before the first result arrived.
-            feed.prose.borrow_mut().places.asked.insert("gone.js".into());
+            feed.prose
+                .borrow_mut()
+                .places
+                .asked
+                .insert("gone.js".into());
             feed.look_for_places(cx);
         });
         cx.run_until_parked();
