@@ -55,6 +55,40 @@ fn switching_agents_during_model_search_shows_the_new_catalogue_above_the_draft(
 }
 
 #[gpui::test]
+fn reselecting_the_next_agent_during_search_keeps_plan_access_and_the_chosen_model(
+    cx: &mut TestAppContext,
+) {
+    let mut current = row("a", 1, Status::Idle);
+    current.settings.access = Some(Access::Full);
+    let mut codex = agent("codex");
+    codex.models = (0..13).map(|n| named(&format!("m{n}"))).collect();
+    let mut scene = Scene::new(cx, None, vec![current]);
+    scene.hear(vec![Word::News(News::Agent(codex))]);
+    scene.go(Page::Chat("a".into()));
+    scene.tell("a", Head::default());
+    scene.adapter(true);
+    scene.press("model");
+    scene.press("choice: codex");
+    scene.press("access");
+    scene.press("line-2");
+    scene.press("model");
+    scene.press("pick-model-m2");
+    let chosen = scene.desk(|d| d.settings());
+    assert_eq!(chosen.access, Some(Access::Plan));
+    assert_eq!(chosen.model.as_deref(), Some("m2"));
+
+    scene.press("model");
+    scene.spoken_click("More: 8");
+    scene.write("m12");
+    assert!(scene.sees("pick-model-m12") && !scene.sees("pick-model-m2"));
+    scene.press("choice: codex");
+    assert!(scene.desk(|d| d.next_agent().is_some_and(|n| n.agent == "codex")));
+    assert_eq!(scene.desk(|d| d.settings()), chosen);
+    assert!(scene.sees("pick-model-m2"));
+    assert!(scene.sent().is_empty());
+}
+
+#[gpui::test]
 fn the_model_menu_opens_only_missing_installers_and_returns_to_the_same_draft(
     cx: &mut TestAppContext,
 ) {
