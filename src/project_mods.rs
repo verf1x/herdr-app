@@ -74,7 +74,7 @@ pub fn records(home: &Path) -> Result<Records> {
     read_records(home, None)
 }
 
-fn read_records(home: &Path, lock: Option<&fs::File>) -> Result<Records> {
+fn read_records(home: &Path, lock: Option<&DecisionLock>) -> Result<Records> {
     let path = home.join("project-mods.json");
     let bytes = match fs::read(&path) {
         Ok(bytes) => bytes,
@@ -88,7 +88,7 @@ fn read_records(home: &Path, lock: Option<&fs::File>) -> Result<Records> {
             // damaged file before we acquire the lock, so read it again.
             let lock = decision_file(home)?;
             lock.try_lock()?;
-            read_records(home, Some(&lock))
+            read_records(home, Some(&DecisionLock(lock)))
         }
         Err(error) => {
             let saved = crate::window::aside(&path, "damaged");
@@ -274,10 +274,20 @@ fn decision_file(home: &Path) -> Result<fs::File> {
         .open(home.join("project-mods.lock"))?)
 }
 
-fn decisions(home: &Path) -> Result<fs::File> {
+struct DecisionLock(fs::File);
+
+impl Drop for DecisionLock {
+    fn drop(&mut self) {
+        // On Unix a concurrent fork can keep the descriptor alive until exec.
+        // Finish the critical section now, including on early returns.
+        let _ = self.0.unlock();
+    }
+}
+
+fn decisions(home: &Path) -> Result<DecisionLock> {
     let file = decision_file(home)?;
     file.lock()?;
-    Ok(file)
+    Ok(DecisionLock(file))
 }
 
 impl Offer {
@@ -342,7 +352,7 @@ impl Offer {
         self.decide_locked(home, approve, &lock)
     }
 
-    fn decide_locked(&self, home: &Path, approve: bool, lock: &fs::File) -> Result<(Records, Option<PathBuf>)> {
+    fn decide_locked(&self, home: &Path, approve: bool, lock: &DecisionLock) -> Result<(Records, Option<PathBuf>)> {
         let mut all = read_records(home, Some(lock))?;
         let record = all.entry(self.repo.clone()).or_default();
         let mut kept = None;
@@ -511,12 +521,13 @@ mod tests {
         let home = scratch("decision-fd");
         let writer = decisions(&home)?;
         // A concurrent fork retains the same open file description until exec.
-        let inherited = writer.try_clone()?;
+        let inherited = writer.0.try_clone()?;
         let next = decision_file(&home)?;
         assert!(matches!(next.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
         drop(writer);
         next.try_lock()?;
         drop(inherited);
+        assert!(matches!(decision_file(&home)?.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
         fs::remove_dir_all(home)?;
         Ok(())
     }
