@@ -688,8 +688,8 @@ impl Platform for TestPlatform {
         true
     }
 
-    fn reveal_path(&self, _path: &std::path::Path) {
-        unimplemented!()
+    fn reveal_path(&self, path: &std::path::Path) {
+        *self.opened_url.borrow_mut() = Some(format!("reveal {}", path.display()));
     }
 
     fn on_quit(&self, _callback: Box<dyn FnMut() -> bool>) {}
@@ -835,8 +835,9 @@ impl Platform for TestPlatform {
         unimplemented!()
     }
 
-    fn open_with_system(&self, _path: &Path) {
-        unimplemented!()
+    // HERDR: tests see what was handed to the system.
+    fn open_with_system(&self, path: &Path) {
+        *self.opened_url.borrow_mut() = Some(format!("open {}", path.display()));
     }
 }
 

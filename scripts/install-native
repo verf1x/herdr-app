@@ -1,0 +1,70 @@
+#!/bin/sh
+# One complete compound command. A stream cut short cannot start an install.
+# Only for the separate Herdr Desktop distribution.
+(
+    set -eu
+    umask 077
+    fail() { printf '%s\n' "$*" >&2; exit 1; }
+    repo=verf1x/herdr-app
+    case "$(uname -s)" in
+        Darwin) os=macos ;;
+        Linux) os=linux ;;
+        *) fail 'Herdr Desktop requires macOS or Linux.' ;;
+    esac
+    case "$(uname -m)" in
+        x86_64) arch=x64 ;;
+        arm64|aarch64) arch=arm64 ;;
+        *) fail 'No build for this CPU.' ;;
+    esac
+    command -v gh >/dev/null 2>&1 || fail 'Install GitHub CLI (gh) to verify Herdr Desktop.'
+    command -v curl >/dev/null 2>&1 || fail 'Install curl to download Herdr Desktop.'
+    asset=herdr-desktop-$os-$arch-launcher
+    version=''
+    force=''
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --version)
+                [ -z "$version" ] && [ "$#" -ge 2 ] || fail 'Expected one --version 1.2.3.'
+                version=${2#v}
+                case "$version" in ''|*[!0-9a-zA-Z._-]*|*..*) fail 'Invalid version.' ;; esac
+                shift 2 ;;
+            --now) [ -z "$force" ] || fail 'Repeated --now.'; force=--now; shift ;;
+            *) fail 'Usage: install-native [--version 1.2.3] [--now]' ;;
+        esac
+    done
+    release=latest
+    if [ -n "$version" ]; then release="tags/v$version"; fi
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/hn-get.XXXXXXXX")
+    cleanup_native() { rm -f "$tmp/launcher"; rmdir "$tmp"; }
+    trap cleanup_native EXIT
+    trap 'exit 1' HUP INT TERM
+    meta=$(gh api --hostname github.com "repos/$repo/releases/$release" \
+        --jq 'select(.draft == false and .prerelease == false) | [.tag_name, (.assets[] | select(.name == "'"$asset"'") | .digest)] | join(" ")') \
+        || fail 'Download failed. Check the version and your connection.'
+    tag=${meta%% *}
+    digest=${meta#* sha256:}
+    case "$tag" in ''|*[!0-9a-zA-Z._-]*|*..*) fail 'Download failed. Invalid release tag.' ;; esac
+    printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || fail 'Invalid version.'
+    if [ -n "$version" ]; then
+        [ "$tag" = "v$version" ] || fail 'The requested version was not found.'
+    fi
+    case "$digest" in ''|*[!a-f0-9]*) fail 'No SHA-256 for this system and CPU.' ;; esac
+    [ "${#digest}" -eq 64 ] || fail 'Invalid SHA-256.'
+    curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+        --connect-timeout 10 --max-time 180 --max-filesize 67108864 \
+        --output "$tmp/launcher" "https://github.com/$repo/releases/download/$tag/$asset" \
+        || fail 'Download failed. Check the version and your connection.'
+    if command -v sha256sum >/dev/null 2>&1; then
+        actual=$(sha256sum < "$tmp/launcher")
+    else
+        actual=$(shasum -a 256 < "$tmp/launcher")
+    fi
+    [ "${actual%% *}" = "$digest" ] || fail 'SHA-256 mismatch.'
+    gh attestation verify "$tmp/launcher" --hostname github.com --repo "$repo" \
+        --deny-self-hosted-runners --signer-workflow "$repo/.github/workflows/release.yml" \
+        --source-ref "refs/tags/$tag" || fail 'Cannot verify the launcher. Check gh and try again.'
+    chmod 700 "$tmp/launcher"
+    set -- install --version "${tag#v}"
+    if [ -n "$force" ]; then set -- "$@" "$force"; fi
+    "$tmp/launcher" "$@"
+)

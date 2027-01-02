@@ -6,6 +6,7 @@ use crate::Inspector;
 use crate::profiler;
 use crate::subscription::SingleSubscriberSet;
 use crate::taffy::TaffyLayoutEngine;
+use crate::view::ViewElementState;
 use crate::{
     Action, AnyDrag, AnyElement, AnyImageCache, AnyTooltip, AnyView, App, AppContext, Arena, Asset,
     AsyncWindowContext, AtlasTile, AvailableSpace, Background, BorderStyle, Bounds, BoxShadow,
@@ -1078,7 +1079,7 @@ pub(crate) struct Frame {
     pub(crate) tab_stops: TabStopMap,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub(crate) struct PrepaintStateIndex {
     hitboxes_index: usize,
     tooltips_index: usize,
@@ -1088,7 +1089,7 @@ pub(crate) struct PrepaintStateIndex {
     line_layout_index: LineLayoutIndex,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub(crate) struct PaintIndex {
     scene_index: usize,
     #[cfg(any(test, feature = "test-support"))]
@@ -1102,7 +1103,69 @@ pub(crate) struct PaintIndex {
     line_layout_index: LineLayoutIndex,
 }
 
+// HERDR: a retained descendant indexes the last frame, even when it did
+// not render because an ancestor replayed the whole subtree. Preserve its
+// offsets inside each copied slice, including those of deferred children.
+impl PrepaintStateIndex {
+    fn rebase(&mut self, old: &Self, new: &Self) {
+        self.hitboxes_index = self.hitboxes_index - old.hitboxes_index + new.hitboxes_index;
+        self.tooltips_index = self.tooltips_index - old.tooltips_index + new.tooltips_index;
+        self.deferred_draws_index =
+            self.deferred_draws_index - old.deferred_draws_index + new.deferred_draws_index;
+        self.dispatch_tree_index =
+            self.dispatch_tree_index - old.dispatch_tree_index + new.dispatch_tree_index;
+        self.accessed_element_states_index = self.accessed_element_states_index
+            - old.accessed_element_states_index
+            + new.accessed_element_states_index;
+        self.line_layout_index
+            .rebase(&old.line_layout_index, &new.line_layout_index);
+    }
+}
+
+impl PaintIndex {
+    fn rebase(&mut self, old: &Self, new: &Self) {
+        self.scene_index = self.scene_index - old.scene_index + new.scene_index;
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            self.debug_bounds_index =
+                self.debug_bounds_index - old.debug_bounds_index + new.debug_bounds_index;
+        }
+        self.mouse_listeners_index =
+            self.mouse_listeners_index - old.mouse_listeners_index + new.mouse_listeners_index;
+        self.mouse_observers_index =
+            self.mouse_observers_index - old.mouse_observers_index + new.mouse_observers_index;
+        self.input_handlers_index =
+            self.input_handlers_index - old.input_handlers_index + new.input_handlers_index;
+        self.cursor_styles_index =
+            self.cursor_styles_index - old.cursor_styles_index + new.cursor_styles_index;
+        self.accessed_element_states_index = self.accessed_element_states_index
+            - old.accessed_element_states_index
+            + new.accessed_element_states_index;
+        self.tab_handle_index = self.tab_handle_index - old.tab_handle_index + new.tab_handle_index;
+        self.line_layout_index
+            .rebase(&old.line_layout_index, &new.line_layout_index);
+    }
+}
+
 impl Frame {
+    // HERDR: the same view key occurs in both phases. Each range starts
+    // just after its own state access and must move only on that access.
+    fn rebase_views(
+        &mut self,
+        keys: Range<usize>,
+        mut rebase: impl FnMut(&mut ViewElementState, usize),
+    ) {
+        for i in keys {
+            let key = &self.accessed_element_states[i];
+            if key.1 == TypeId::of::<ViewElementState>()
+                && let Some(state) = self.element_states.get_mut(key)
+                && let Some(Some(view)) = state.inner.downcast_mut::<Option<ViewElementState>>()
+            {
+                rebase(view, i + 1);
+            }
+        }
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn record_debug_bounds(&mut self, selector: String, bounds: Bounds<Pixels>) {
         self.debug_bounds.insert(selector.clone(), bounds);
@@ -1299,6 +1362,8 @@ pub struct Window {
     modifiers: Modifiers,
     capslock: Capslock,
     scale_factor: f32,
+    // HERDR: G14. Independent of monitor density and native window bounds.
+    content_zoom: f32,
     pub(crate) bounds_observers: SingleSubscriberSet<AnyObserver>,
     appearance: WindowAppearance,
     pub(crate) appearance_observers: SingleSubscriberSet<AnyObserver>,
@@ -1852,7 +1917,11 @@ impl Window {
                 .spawn(async move {
                     while activation_receiver.recv().await.is_ok() {
                         handle
-                            .update(&mut async_cx, |_, window, _| window.refresh())
+                            .update(&mut async_cx, |_, window, _| {
+                                // HERDR: AT-SPI can attach after the window moved.
+                                window.platform_window.a11y_update_window_bounds();
+                                window.refresh();
+                            })
                             .with_context(|| {
                                 format!(
                                     "handling accessibility activation for window {:?}",
@@ -2305,7 +2374,7 @@ impl Window {
             let mut cx = cx.to_async();
             Box::new(move |event| {
                 handle
-                    .update(&mut cx, |_, window, cx| window.dispatch_event(event, cx))
+                    .update(&mut cx, |_, window, cx| window.dispatch_event(event.at_zoom(window.content_zoom), cx))
                     .with_context(|| {
                         format!("dispatching input for window {:?}", handle.window_id())
                     })
@@ -2497,6 +2566,7 @@ impl Window {
             modifiers,
             capslock,
             scale_factor,
+            content_zoom: 1.0,
             bounds_observers: SingleSubscriberSet::new(),
             appearance,
             appearance_observers: SingleSubscriberSet::new(),
@@ -3202,17 +3272,46 @@ impl Window {
         })
     }
 
+    /// HERDR: G14. Set the logical scale of this window without resizing it.
+    pub fn set_content_zoom(&mut self, zoom: f32, cx: &mut App) {
+        if zoom.is_finite() && (0.5..=3.0).contains(&zoom) && self.content_zoom != zoom {
+            self.content_zoom = zoom;
+            self.scale_factor = self.content_scale();
+            self.viewport_size = self.logical_size();
+            self.mouse_position = self.platform_window.mouse_position().map(|p| p * zoom.recip());
+            cx.sync_window_update_entry(self);
+            self.refresh();
+        }
+    }
+
+    /// The ratio of platform points to logical pixels in the content area.
+    pub fn content_zoom(&self) -> f32 {
+        self.content_zoom
+    }
+
+    fn logical_size(&self) -> Size<Pixels> {
+        self.platform_window.content_size().map(|p| p * self.content_zoom.recip())
+    }
+
+    fn content_scale(&self) -> f32 {
+        self.platform_window.scale_factor() * self.content_zoom
+    }
+
     /// Notify the window that its bounds have changed.
     ///
     /// This updates internal state like `viewport_size` and `scale_factor` from
     /// the platform window, then notifies observers. Normally called automatically
     /// by the platform's resize callback, but exposed publicly for test infrastructure.
     pub fn bounds_changed(&mut self, cx: &mut App) {
-        self.scale_factor = self.platform_window.scale_factor();
-        self.viewport_size = self.platform_window.content_size();
+        self.scale_factor = self.content_scale();
+        self.viewport_size = self.logical_size();
         self.last_window_bounds = self.platform_window.window_bounds();
+        // HERDR: keep AT-SPI screen coordinates aligned on move and resize.
+        if self.a11y.is_active() {
+            self.platform_window.a11y_update_window_bounds();
+        }
         cx.sync_window_update_entry(self);
-        self.mouse_position = self.platform_window.mouse_position();
+        self.mouse_position = self.platform_window.mouse_position().map(|p| p * self.content_zoom.recip());
 
         self.refresh();
 
@@ -3309,10 +3408,7 @@ impl Window {
         );
         anyhow::ensure!(
             self.rendered_frame_size
-                == Some((
-                    self.platform_window.content_size(),
-                    self.platform_window.scale_factor()
-                )),
+                == Some((self.logical_size(), self.content_scale())),
             "window size or scale changed; wait for the next frame"
         );
         self.platform_window
@@ -3394,7 +3490,7 @@ impl Window {
     /// During drawing this is a consistent frame snapshot. Outside drawing it
     /// reflects the latest platform sample, not a synchronous geometry query.
     pub fn visual_viewport_bounds(&self) -> Bounds<Pixels> {
-        self.platform_window.visual_viewport_bounds()
+        self.platform_window.visual_viewport_bounds().map(|p| p * self.content_zoom.recip())
     }
 
     /// Returns a conservative rectangle avoiding platform-known obscured content.
@@ -3402,7 +3498,7 @@ impl Window {
     /// Intersects the visual viewport with the full layout area inset by system
     /// safe areas and keyboard occlusion. Unknown overlays cannot be excluded.
     pub fn fully_visible_bounds(&self) -> Bounds<Pixels> {
-        let insets = self.platform_window.insets().effective();
+        let insets = self.platform_window.insets().effective().map(|p| *p * self.content_zoom.recip());
         let viewport = self.viewport_size();
         let left = insets.left.max(Pixels::ZERO).min(viewport.width);
         let top = insets.top.max(Pixels::ZERO).min(viewport.height);
@@ -4484,7 +4580,7 @@ impl Window {
                             .iter()
                             .copied(),
                     );
-                    self.reuse_prepaint(prepaint_range);
+                    self.reuse_prepaint(prepaint_range, &prepaint_start);
                 }
                 let prepaint_end = self.prepaint_index();
                 self.next_frame.deferred_draws[deferred_draw_ix].prepaint_range =
@@ -4530,7 +4626,7 @@ impl Window {
                 });
                 deferred_draw.accessed_entities.extend(accessed_entities);
             } else {
-                self.reuse_paint(deferred_draw.paint_range.clone());
+                self.reuse_paint(deferred_draw.paint_range.clone(), &paint_start);
             }
             let paint_end = self.paint_index();
             deferred_draw.paint_range = paint_start..paint_end;
@@ -4557,7 +4653,23 @@ impl Window {
         }
     }
 
-    pub(crate) fn reuse_prepaint(&mut self, range: Range<PrepaintStateIndex>) {
+    pub(crate) fn reuse_prepaint(
+        &mut self,
+        range: Range<PrepaintStateIndex>,
+        start: &PrepaintStateIndex,
+    ) {
+        if range.start != *start {
+            self.rendered_frame.rebase_views(
+                range.start.accessed_element_states_index..range.end.accessed_element_states_index,
+                |view, at| {
+                    let child = &mut view.prepaint_range;
+                    if child.start.accessed_element_states_index == at {
+                        child.start.rebase(&range.start, start);
+                        child.end.rebase(&range.start, start);
+                    }
+                },
+            );
+        }
         self.next_frame.hitboxes.extend(
             self.rendered_frame.hitboxes[range.start.hitboxes_index..range.end.hitboxes_index]
                 .iter()
@@ -4624,7 +4736,19 @@ impl Window {
         }
     }
 
-    pub(crate) fn reuse_paint(&mut self, range: Range<PaintIndex>) {
+    pub(crate) fn reuse_paint(&mut self, range: Range<PaintIndex>, start: &PaintIndex) {
+        if range.start != *start {
+            self.rendered_frame.rebase_views(
+                range.start.accessed_element_states_index..range.end.accessed_element_states_index,
+                |view, at| {
+                    let child = &mut view.paint_range;
+                    if child.start.accessed_element_states_index == at {
+                        child.start.rebase(&range.start, start);
+                        child.end.rebase(&range.start, start);
+                    }
+                },
+            );
+        }
         // Cached elements still exist in the frame even when their paint methods don't run.
         #[cfg(any(test, feature = "test-support"))]
         for (selector, bounds) in &self.rendered_frame.debug_bounds_records
@@ -4809,6 +4933,18 @@ impl Window {
         let index = self.prepaint_index();
         let result = f(self);
         if result.is_err() {
+            // HERDR: the attempted views already point into the discarded
+            // slices. Their retained descendants may still be awaiting
+            // Frame::finish in the old frame. Rebuild only those drawings
+            // on retry, preserving widget state and adjacent view caches.
+            for key in
+                &self.next_frame.accessed_element_states[index.accessed_element_states_index..]
+            {
+                if key.1 == TypeId::of::<ViewElementState>() {
+                    self.next_frame.element_states.remove(key);
+                    self.rendered_frame.element_states.remove(key);
+                }
+            }
             self.next_frame.hitboxes.truncate(index.hitboxes_index);
             self.next_frame
                 .tooltip_requests
@@ -7454,7 +7590,7 @@ impl Window {
         self.on_next_frame(|window, cx| {
             if let Some(mut input_handler) = window.platform_window.take_input_handler() {
                 if let Some(bounds) = input_handler.selected_bounds(window, cx) {
-                    window.platform_window.update_ime_position(bounds);
+                    window.platform_window.update_ime_position(bounds.map(|p| p * window.content_zoom));
                 }
                 window.platform_window.set_input_handler(input_handler);
             }
@@ -8394,8 +8530,8 @@ impl AnyWindowHandle {
                     window.rendered_frame_size.is_some(),
                     "no window frame has been rendered yet"
                 );
-                let size = window.platform_window.content_size();
-                let scale = window.platform_window.scale_factor();
+                let size = window.logical_size();
+                let scale = window.content_scale();
                 if size.width > px(0.) && size.height > px(0.) && scale > 0.0 {
                     if window.viewport_size != size || window.scale_factor != scale {
                         window.bounds_changed(cx);

@@ -96,9 +96,10 @@ fn preset(name: &str) -> Option<&'static Palette> {
 /// The shipped theme files (defaults/themes), written to `themes/` when missing.
 const THEMES: &[(&str, &str)] = &[
     ("atom-one-dark", include_str!("../defaults/themes/atom-one-dark.json")),
+    ("stillglass", include_str!("../defaults/themes/stillglass.json")),
     ("win98", include_str!("../defaults/themes/win98.json")),
 ];
-pub const SHIPPED_THEMES: &[&str] = &["atom-one-dark", "win98"];
+pub const SHIPPED_THEMES: &[&str] = &["atom-one-dark", "stillglass", "win98"];
 
 /// `themes/<name>.json`: a palette, plus `colors` overrides like settings.json's.
 #[derive(Deserialize)]
@@ -838,6 +839,29 @@ fn read_updates_setting(path: &std::path::Path) -> Option<UpdateMode> {
     }
 }
 
+// Read separately so unrelated settings writes preserve the next launch choice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Interface {
+    #[default]
+    Kit,
+    Classic,
+}
+
+pub fn load_interface() -> Interface {
+    raw_setting("interface").unwrap_or_default()
+}
+
+fn interface_text(previous: &str, choice: Interface) -> std::io::Result<String> {
+    let mut raw = validated_person_map(previous)?;
+    raw.insert("interface".into(), serde_json::to_value(choice)?);
+    Ok(serde_json::to_string_pretty(&raw)? + "\n")
+}
+
+pub fn remember_interface(choice: Interface) -> std::io::Result<()> {
+    edit_person_file(&path(), |previous| interface_text(previous.unwrap_or("{}"), choice).map(Some))
+}
+
 fn raw_setting<T: serde::de::DeserializeOwned>(key: &str) -> Option<T> {
     let text = std::fs::read_to_string(path()).ok()?;
     let raw: serde_json::Value = serde_json::from_str(&text).ok()?;
@@ -853,6 +877,25 @@ pub fn clear_wsl() -> std::io::Result<()> {
         let Some(previous) = previous else { return Ok(None) };
         let mut raw: serde_json::Map<String, serde_json::Value> = serde_json::from_str(previous)?;
         if raw.remove("wsl").is_none() { return Ok(None); }
+        Ok(Some(serde_json::to_string_pretty(&raw)? + "\n"))
+    })
+}
+
+#[cfg(feature = "native")]
+pub fn remember_native_zoom(zoom: f32) -> std::io::Result<()> {
+    edit_person_file(&path(), |previous| {
+        let mut raw = validated_person_map(previous.unwrap_or("{}"))?;
+        raw.insert("zoom".into(), serde_json::to_value(zoom)?);
+        Ok(Some(serde_json::to_string_pretty(&raw)? + "\n"))
+    })
+}
+
+#[cfg(feature = "native")]
+pub fn remember_native_theme(appearance: Appearance, theme: &crate::layout::ThemeChoice) -> std::io::Result<()> {
+    edit_person_file(&path(), |previous| {
+        let mut raw = validated_person_map(previous.unwrap_or("{}"))?;
+        raw.insert("appearance".into(), serde_json::to_value(appearance)?);
+        raw.insert("theme".into(), serde_json::to_value(theme)?);
         Ok(Some(serde_json::to_string_pretty(&raw)? + "\n"))
     })
 }
@@ -959,6 +1002,42 @@ pub fn set(s: Settings) -> bool {
         *c.borrow_mut() = (Rc::new(s), Rc::new(theme));
         true
     })
+}
+
+/// Reloading colours is independent of reconnecting Core, reloading fonts
+/// and changing the terminal. An incomplete save keeps the last good palette.
+#[cfg(feature = "native")]
+pub(crate) struct NativeTheme(Settings, Theme, bool);
+
+#[cfg(feature = "native")]
+impl NativeTheme {
+    pub fn read(person: &str, look: &crate::layout::Look, dark: bool) -> Option<Self> {
+        let next = Settings::compose(&parse_person(person).ok()?, look, dark);
+        if next.colors.values().any(|value| parse_hex(value).is_none()) {
+            return None;
+        }
+        let (p, mut colors) = palette(&next.theme).ok()?;
+        colors.extend(next.colors.clone());
+        Some(Self(next, resolve(&p, &colors), !is_light(p.background)))
+    }
+
+    pub fn install(self) -> Option<bool> {
+        let Self(fresh, theme, dark) = self;
+        CURRENT.with_borrow_mut(|(current, colors)| {
+            let mut next = (**current).clone();
+            next.theme = fresh.theme;
+            next.theme_light = fresh.theme_light;
+            next.theme_dark = fresh.theme_dark;
+            next.dark = fresh.dark;
+            next.colors = fresh.colors;
+            if **current == next && **colors == theme {
+                return None;
+            }
+            *current = Rc::new(next);
+            *colors = Rc::new(theme);
+            Some(dark)
+        })
+    }
 }
 
 /// The zoom a first start picks: the system's text size (GNOME's large text,
@@ -1088,6 +1167,21 @@ pub const DEFAULT_FONT: &str = "JetBrains Mono";
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn interface_changes_preserve_other_settings() {
+        use super::*;
+        assert_eq!(Interface::default(), Interface::Kit);
+        let before = r#"{"zoom":1.5,"plugin":{"enabled":true}}"#;
+        let text = interface_text(before, Interface::Classic).unwrap();
+        let raw: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(raw, serde_json::json!({"interface":"classic","zoom":1.5,"plugin":{"enabled":true}}));
+        let person = parse_person(&text).unwrap();
+        let saved = person_text(&person, &text).unwrap();
+        let raw: serde_json::Value = serde_json::from_str(&saved).unwrap();
+        assert_eq!(raw["interface"], "classic");
+        assert!(interface_text("{", Interface::Kit).is_err());
+    }
+
     #[test]
     fn terminal_ligatures_default_off_and_can_be_enabled() {
         use super::*;

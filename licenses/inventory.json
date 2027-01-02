@@ -43,6 +43,127 @@
   ],
   "components": [
     {
+      "name": "Geist, Geist Mono, Inter, IBM Plex Sans and IBM Plex Mono (static faces)",
+      "source": "https://github.com/KirillSachkov/herdr-kit/tree/2566b4ce7b71f0618f932f6798fbb02423a8b470/herdr/mods/kit/fonts",
+      "files": [
+        "assets/native-fonts/LICENSE-Geist.txt",
+        "assets/native-fonts/LICENSE-IBMPlex.txt",
+        "assets/native-fonts/LICENSE-Inter.txt"
+      ]
+    },
+    {
+      "name": "herdr-kit (chat commands, start over and command translations)",
+      "source": "https://github.com/KirillSachkov/herdr-kit/tree/4be42fd47fbb947aa0384ec85e7130b2439e54d1",
+      "files": [
+        "licenses/herdr-kit-MIT.txt"
+      ]
+    },
+    {
+      "name": "herdr-kit (Claude working context, agent handover and ACP steering)",
+      "source": "https://github.com/KirillSachkov/herdr-kit/tree/5c824a7a03bafb54c3c951a084a7e5d4695fcb77",
+      "files": [
+        "licenses/herdr-kit-MIT.txt"
+      ]
+    },
+    {
+      "name": "herdr-kit (continuous history, position recovery and navigation)",
+      "source": "https://github.com/KirillSachkov/herdr-kit/tree/53586df6185d23febd9310aaaf6b0b96a27e7b43",
+      "files": [
+        "licenses/herdr-kit-MIT.txt"
+      ]
+    },
+    {
+      "name": "herdr-kit (message rail, search, continuation and updates)",
+      "source": "https://github.com/KirillSachkov/herdr-kit/tree/fceaae27b3f0d7435d512a1f23f1cd91d58eeb40",
+      "files": [
+        "licenses/herdr-kit-MIT.txt"
+      ]
+    },
+    {
+      "name": "herdr-kit (limits, token bars and manual Codex resets)",
+      "source": "https://github.com/KirillSachkov/herdr-kit/tree/c8e3ab5e756827ae6fbc82dcdd583a6bdc908a5d",
+      "files": [
+        "licenses/herdr-kit-MIT.txt"
+      ]
+    },
+    {
+      "name": "herdr-kit (offline mobile shell cache selection)",
+      "source": "https://github.com/KirillSachkov/herdr-kit/tree/98207c2e2170d1381e7454fcb961d9475448f9ed/mobile/sw.js",
+      "files": [
+        "licenses/herdr-kit-MIT.txt"
+      ]
+    },
+    {
+      "name": "herdr-kit (foreground step and summary of a run)",
+      "source": "https://github.com/KirillSachkov/herdr-kit/tree/3fad4fe8c2d7274e0f1caa80c0284ab5d9396ae5",
+      "files": [
+        "licenses/herdr-kit-MIT.txt"
+      ]
+    },
+    {
+      "name": "herdr-kit (live step summaries, command output and reading anchors)",
+      "source": "https://github.com/KirillSachkov/herdr-kit/tree/89fb043aebce6fcac42a947766b7d8710bc76cc5",
+      "files": [
+        "licenses/herdr-kit-MIT.txt"
+      ]
+    },
+    {
+      "name": "herdr-kit (live file previews, page navigation, composer layout and Codex npm discovery)",
+      "source": "https://github.com/KirillSachkov/herdr-kit/tree/ee91d78220cf5ca15662f83687308ade901e33b2",
+      "files": [
+        "licenses/herdr-kit-MIT.txt"
+      ]
+    },
+    {
+      "name": "herdr-kit (file actions, local links, media controls, page input and their labels)",
+      "source": "https://github.com/KirillSachkov/herdr-kit/tree/0fe9b6676509f299e2064c234807dfd3fac2f44e",
+      "files": [
+        "licenses/herdr-kit-MIT.txt"
+      ]
+    },
+    {
+      "name": "herdr-kit (chat plugin, visual format, formulas and plots)",
+      "source": "https://github.com/KirillSachkov/herdr-kit/tree/2566b4ce7b71f0618f932f6798fbb02423a8b470",
+      "files": [
+        "licenses/herdr-kit-MIT.txt"
+      ]
+    },
+    {
+      "name": "herdr-kit (ACP agent profiles and options)",
+      "source": "https://github.com/KirillSachkov/herdr-kit/tree/202c9328aaaeb34dc7b1871a39a183da97af643c",
+      "files": [
+        "licenses/herdr-kit-MIT.txt"
+      ]
+    },
+    {
+      "name": "herdr-kit (ACP call names and update formats)",
+      "source": "https://github.com/KirillSachkov/herdr-kit/tree/d874e6890b9741366a1e4976d6c5a721bc8be1c9/src",
+      "files": [
+        "licenses/herdr-kit-MIT.txt"
+      ]
+    },
+    {
+      "name": "herdr-kit (thread status marks and spinner)",
+      "source": "https://github.com/KirillSachkov/herdr-kit/tree/d874e6890b9741366a1e4976d6c5a721bc8be1c9/herdr/mods/kit",
+      "files": [
+        "licenses/herdr-kit-MIT.txt"
+      ]
+    },
+    {
+      "name": "herdr-kit (Russian agent messages)",
+      "source": "https://github.com/KirillSachkov/herdr-kit/blob/d874e6890b9741366a1e4976d6c5a721bc8be1c9/src/ru.json",
+      "files": [
+        "licenses/herdr-kit-MIT.txt"
+      ]
+    },
+    {
+      "name": "herdr-kit (Russian interface strings)",
+      "source": "https://github.com/KirillSachkov/herdr-kit/blob/d874e6890b9741366a1e4976d6c5a721bc8be1c9/herdr/mods/kit/ru.js",
+      "files": [
+        "licenses/herdr-kit-MIT.txt"
+      ]
+    },
+    {
       "name": "Ghostty (libghostty-vt)",
       "source": "https://github.com/ghostty-org/ghostty/tree/291fd050b9e9c293c8adb6a140742649b7e42d3a",
       "files": [
@@ -139,14 +260,14 @@
       ]
     },
     {
-      "name": "Lucide / Feather icons (defaults/icons and shipped mods)",
+      "name": "Lucide / Feather icons (defaults/icons, crates/feed/icons and shipped mods)",
       "source": "https://github.com/lucide-icons/lucide",
       "files": [
         "defaults/icons/LICENSE-Lucide.txt"
       ]
     },
     {
-      "name": "LobeHub icons",
+      "name": "LobeHub icons (defaults/icons; claude.svg and codex.svg in crates/feed/icons)",
       "source": "https://github.com/lobehub/lobe-icons",
       "files": [
         "defaults/icons/LICENSE-LobeHub.txt"

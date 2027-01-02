@@ -947,13 +947,18 @@ fn registered_argument_conversion_has_recursive_depth_and_aggregate_budgets(
 
     for (name, body, expected) in [
         (
+            "cycle.js",
+            "const value = []; value.push(value); return new BudgetBox(value);",
+            "nested too deeply",
+        ),
+        (
             "deep.js",
             "let value = 'x'; for (let i = 0; i < 40; i++) value = [value]; return new BudgetBox(value);",
             "nested too deeply",
         ),
         (
             "wide.js",
-            "let value = []; for (let i = 0; i < 101; i++) { let row = []; for (let j = 0; j < 100; j++) row.push('x'); value.push(row); } return new BudgetBox(value);",
+            "const rows = Array.from({length: 101}, () => new Array(100).fill('x')); return new BudgetBox(rows);",
             "too many nested values",
         ),
     ] {
@@ -1396,6 +1401,30 @@ export default class Stateful extends View {
         }
     }
     assert_eq!(created.load(Ordering::SeqCst), 1);
+
+    // A registry with states also traverses arrays in the JS adapter.
+    let cyclic = runtime
+        .load_source(
+            "cyclic-state.js",
+            r#"
+import { View } from "gpui-kit";
+import { StatefulBox } from "gpui-component";
+export default class Cyclic extends View {
+  render() {
+    const value = [];
+    value.push(value);
+    return new StatefulBox(value);
+  }
+}"#,
+        )
+        .unwrap();
+    let cyclic = context
+        .update(|window, cx| runtime.instantiate(&cyclic, window, cx))
+        .unwrap();
+    let error = context
+        .update(|window, cx| runtime.render_to_spec(&cyclic, None, window, cx))
+        .unwrap_err();
+    assert!(error.to_string().contains("nested too deeply"), "{error:#}");
 
     let forged = runtime
         .load_source(
@@ -7747,7 +7776,9 @@ export default class FormWithTabs extends View {
   }
 }
 "#;
-    let view_type = runtime.load_source("tabs-not-tab-stop", source).expect("load");
+    let view_type = runtime
+        .load_source("tabs-not-tab-stop", source)
+        .expect("load");
     let runtime_for_view = Rc::clone(&runtime);
     let (root, context) = cx.add_window_view(move |window, cx| {
         let object = runtime_for_view
@@ -7851,7 +7882,9 @@ export default class Keys extends View {
   }
 }
 "#;
-    let view_type = runtime.load_source("dummy-mapper-keys", source).expect("load");
+    let view_type = runtime
+        .load_source("dummy-mapper-keys", source)
+        .expect("load");
     let window = cx.add_window(|_, _| Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let _view = context
@@ -10153,9 +10186,16 @@ fn a_click_cancels_the_pending_native_tooltip(cx: &mut TestAppContext) {
     }
     impl Render for Toggle {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            let label = if self.folded { "Unfold sidebar" } else { "Fold sidebar" };
+            let label = if self.folded {
+                "Unfold sidebar"
+            } else {
+                "Fold sidebar"
+            };
             let labels = self.labels.clone();
-            div().id("fold").w(px(200.)).h(px(40.))
+            div()
+                .id("fold")
+                .w(px(200.))
+                .h(px(40.))
                 .tooltip(move |_, cx: &mut App| -> AnyView {
                     labels.borrow_mut().push(label);
                     cx.new(|_| Label).into()
@@ -10183,14 +10223,22 @@ fn a_click_cancels_the_pending_native_tooltip(cx: &mut TestAppContext) {
     context.update(|_, cx| {
         let toggle = toggle.read(cx);
         assert!(toggle.folded, "click should change the button state");
-        assert!(toggle.labels.borrow().is_empty(), "click should cancel the old label");
+        assert!(
+            toggle.labels.borrow().is_empty(),
+            "click should cancel the old label"
+        );
     });
 
     context.update(|window, cx| window.draw(cx).clear(cx));
     context.simulate_mouse_move(outside, None, Modifiers::default());
     context.simulate_mouse_move(inside, None, Modifiers::default());
     rest(context);
-    context.update(|_, cx| assert_eq!(toggle.read(cx).labels.borrow().as_slice(), &["Unfold sidebar"]));
+    context.update(|_, cx| {
+        assert_eq!(
+            toggle.read(cx).labels.borrow().as_slice(),
+            &["Unfold sidebar"]
+        )
+    });
 }
 
 /// A tooltip that is not a string is refused where it was written.

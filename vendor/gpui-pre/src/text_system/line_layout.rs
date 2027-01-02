@@ -505,11 +505,26 @@ struct FrameCache {
     used_wrapped_lines: Vec<Arc<CacheKey>>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub(crate) struct LineLayoutIndex {
     font_generation: usize,
     lines_index: usize,
     wrapped_lines_index: usize,
+}
+
+impl LineLayoutIndex {
+    // HERDR: keep the offset inside the replayed subtree. When the font
+    // generation changes, reuse_layouts copies no keys, so both ends coincide.
+    pub(crate) fn rebase(&mut self, old: &Self, new: &Self) {
+        if self.font_generation == old.font_generation && old.font_generation == new.font_generation
+        {
+            self.lines_index = self.lines_index - old.lines_index + new.lines_index;
+            self.wrapped_lines_index =
+                self.wrapped_lines_index - old.wrapped_lines_index + new.wrapped_lines_index;
+        } else {
+            *self = new.clone();
+        }
+    }
 }
 
 impl LineLayoutCache {

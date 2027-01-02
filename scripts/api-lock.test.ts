@@ -71,6 +71,12 @@ describe("mod API lock (Gate 2: TypeScript compiler assignability)", () => {
     expect(report.ok).toBe(true);
   });
 
+  test("loads standard TypeScript library declarations from an absolute path", () => {
+    const kit = 'declare module "sample" { export function first(values: ReadonlyArray<string>): Promise<string>; }';
+    const report = checkApiCompatibility(kit, "", kit, "");
+    expect(report.failures).toEqual([]);
+  });
+
   // --- Breaking changes (method bivariance, narrowing, removals) ---
 
   test("fails on renamed method", () => {
@@ -213,8 +219,8 @@ describe("mod API lock (Gate 2: TypeScript compiler assignability)", () => {
     ).toBe(true);
 
     const mutatedReal = releasedHerdr.replace(
-      "export interface PaneInfo {\n  pane: string;",
-      "export interface PaneInfo {\n  pane: string | null;",
+      /(export interface PaneInfo \{\r?\n  pane: string);/,
+      "$1 | null;",
     );
     expect(mutatedReal).not.toBe(releasedHerdr);
     const realReport = checkApiCompatibility(releasedKit, releasedHerdr, releasedKit, mutatedReal);
@@ -611,7 +617,7 @@ describe("kitchen-sink API coverage guard (TypeScript receiver-accurate)", () =>
   });
 
   test("enforces receiver identity (a call on one interface cannot satisfy another)", () => {
-    const source = readFileSync(fixturePath, "utf8");
+    const source = readFileSync(fixturePath, "utf8").replace(/\r\n/g, "\n");
     const mutated = source
       .replace("    this.input.tokens();\n", "")
       .replace("    this.dock.release();\n", "")

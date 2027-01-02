@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Linux startup probe for a trusted build and its bundled engine.
+# STRACE=/absolute/path scripts/test-desktop-network /path/to/herdr-app /dir/with/hc
+# Requires bubblewrap, xvfb-run, xauth, jq, Python 3 and strace.
+set -euo pipefail
+[[ $# == 2 ]] || { echo "usage: $0 /path/to/herdr-app /dir/with/hc" >&2; exit 2; }
+app=$(realpath -- "$1")
+core=$(realpath -- "$2")
+trace=${STRACE:-$(command -v strace)}
+[[ $trace == /* && -f $trace && -x $trace ]] || { echo "invalid STRACE" >&2; exit 2; }
+trace=$(realpath -- "$trace")
+[[ -f $app && -x $app && -x $core/hc ]] || exit 2
+detector=$(realpath -- "$(dirname "$0")/desktop_network.py")
+root=$(mktemp -d /tmp/herdr-net.XXXXXXXX)
+trap 'rm -rf -- "$root"' EXIT
+mkdir -m 700 "$root"/{home,app,native,cache,config,state,runtime}
+session=test-net-${root##*.}
+
+# A private /tmp hides other displays and sockets. Re-expose only the
+# requested build directories and tracer if they are staged under /tmp.
+mounts=()
+for path in "$(dirname "$app")" "$core" "$trace"; do
+    [[ $path != /tmp ]] || { echo "stage binaries in a subdirectory of /tmp" >&2; exit 2; }
+    if [[ $path == /tmp/* ]]; then
+        mounts+=(--ro-bind "$path" "$path")
+    fi
+done
+cat >"$root/probe" <<'SH'
+set -euo pipefail
+hc --version
+"$STRACE" -f -qq -e trace=connect,sendto,sendmsg -s 0 -o calls "$APP" >window.log 2>&1 &
+tracer=$!
+ready=false
+for _ in {1..200}; do
+    kill -0 "$tracer"
+    if timeout 3 "$APP" status >status.json 2>/dev/null && jq -e '.layout == "kit"' status.json >/dev/null; then
+        ready=true
+        break
+    fi
+    sleep .1
+done
+[[ $ready == true ]] || { echo "Kit did not answer status" >&2; exit 1; }
+sleep 9
+kill -0 "$tracer"
+test -s native/journal.db
+test -S native/run/engine
+timeout 3 "$APP" status | jq -e '.layout == "kit"' >/dev/null
+echo "Kit ready, private journal and engine socket present 9 s after status"
+SH
+
+# Only the app and its descendants are traced. The PID namespace tears down
+# the whole private process tree before the host reads the final trace.
+env -i PATH="$core:/usr/bin:/bin" HOME="$root/home" SHELL=/bin/sh LANG=C.UTF-8 \
+    APP="$app" STRACE="$trace" HERDR_CORE_DIRS="$core" HC_SESSION="$session" \
+    HERDR_CORE_SESSION="$session" HERDR_APP_HOME="$root/app" HERDR_NATIVE_HOME="$root/native" \
+    HERDR_KIT_STATE="$root/kit" XDG_CONFIG_HOME="$root/config" XDG_CACHE_HOME="$root/cache" \
+    XDG_STATE_HOME="$root/state" XDG_RUNTIME_DIR="$root/runtime" \
+    bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp "${mounts[@]}" \
+    --bind "$root" "$root" --chdir "$root" --unshare-net --unshare-pid --die-with-parent \
+    xvfb-run -a -s "-screen 0 1180x780x24 -nolisten tcp" bash ./probe
+python3 -I "$detector" <"$root/calls"

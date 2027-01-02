@@ -1,0 +1,15 @@
+[package]
+name = "talk"
+description = "A conversation with an agent, the same for all of them. Pure: no clock, disk, network or tasks."
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+similar = "2"
+
+[lints.clippy]
+all = "deny"

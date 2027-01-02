@@ -2262,7 +2262,11 @@ impl PlatformInputHandler {
 
     pub fn bounds_for_range(&mut self, range_utf16: Range<usize>) -> Option<Bounds<Pixels>> {
         self.cx
-            .update(|window, cx| self.handler.bounds_for_range(range_utf16, window, cx))
+            // HERDR: G14. Platform text services work in native points.
+            .update(|window, cx| {
+                self.handler.bounds_for_range(range_utf16, window, cx)
+                    .map(|bounds| bounds.map(|p| p * window.content_zoom()))
+            })
             .ok()
             .flatten()
     }
@@ -2270,8 +2274,13 @@ impl PlatformInputHandler {
     pub fn selection_bounds_for_range(&mut self, range_utf16: Range<usize>) -> Vec<Bounds<Pixels>> {
         self.cx
             .update(|window, cx| {
-                self.handler
-                    .selection_bounds_for_range(range_utf16, window, cx)
+                let mut bounds = self.handler.selection_bounds_for_range(range_utf16, window, cx);
+                if window.content_zoom() != 1.0 {
+                    for rect in &mut bounds {
+                        *rect = rect.map(|p| p * window.content_zoom());
+                    }
+                }
+                bounds
             })
             .unwrap_or_default()
     }
@@ -2345,7 +2354,10 @@ impl PlatformInputHandler {
     #[allow(unused)]
     pub fn character_index_for_point(&mut self, point: Point<Pixels>) -> Option<usize> {
         self.cx
-            .update(|window, cx| self.handler.character_index_for_point(point, window, cx))
+            .update(|window, cx| {
+                let logical = point.map(|p| p * window.content_zoom().recip());
+                self.handler.character_index_for_point(logical, window, cx)
+            })
             .ok()
             .flatten()
     }

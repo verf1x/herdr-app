@@ -86,6 +86,13 @@ impl RenderImage {
         }
     }
 
+    /// HERDR-NATIVE: pixels of the image to one of the layout, for an image made
+    /// smaller than its file for a screen of this scale.
+    pub fn with_scale_factor(mut self, scale_factor: f32) -> Self {
+        self.scale_factor = scale_factor;
+        self
+    }
+
     pub(crate) fn with_animation(mut self, bytes: Vec<u8>, format: image::ImageFormat) -> Self {
         self.animation = Some(Animation { bytes, format });
         self

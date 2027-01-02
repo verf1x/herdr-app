@@ -222,6 +222,8 @@ pub struct TextSelectionRegistration {
     scope: TextSelectionScopeId,
     // HERDR: confines drags to one host surface (e.g. a single mod's ShellRoot).
     boundary: Option<EntityId>,
+    // HERDR (B40): gaps between paragraphs belong to the same surface.
+    boundary_bounds: Option<Bounds<Pixels>>,
     document_order: u64,
     paint_order: bool,
     text_bounds: Vec<Bounds<Pixels>>,
@@ -239,6 +241,7 @@ impl TextSelectionRegistration {
             scroll_offset: Point::default(),
             scope: TextSelectionScopeId::default(),
             boundary: None,
+            boundary_bounds: None,
             document_order: 0,
             paint_order: false,
             text_bounds: Vec::new(),
@@ -675,7 +678,19 @@ pub enum TextSelectionEvent {
     TouchSelectionChanged,
 }
 
+// herdr-native: a slice of a single literal document (B42). Ask for the
+// bytes between selected views only on copy, never during layout.
+type ReadGap = dyn Fn(Range<usize>, &App) -> Option<String>;
+
+pub(crate) struct LiteralPart {
+    pub(crate) source: (EntityId, u64),
+    pub(crate) span: Range<usize>,
+    pub(crate) read: Box<ReadGap>,
+}
+
 struct CopyItem {
+    message: Option<SharedString>,
+    literal: Option<(Rc<LiteralPart>, TextSelectionCoverage)>,
     document_order: u64,
     callback: Option<CopyCallback>,
     fallback: String,
@@ -683,16 +698,39 @@ struct CopyItem {
 
 fn resolve_copy_items(mut items: Vec<CopyItem>, cx: &mut App) -> String {
     items.sort_by_key(|item| item.document_order);
-    items
-        .into_iter()
-        .map(|item| {
-            item.callback
-                .map(|callback| callback(cx))
-                .unwrap_or(item.fallback)
-        })
-        .filter(|text| !text.trim().is_empty())
-        .collect::<Vec<_>>()
-        .join("\n")
+    let mut text = String::new();
+    let mut in_message = false;
+    let mut previous: Option<Rc<LiteralPart>> = None;
+    for item in items {
+        let part = item.callback.map(|callback| callback(cx)).unwrap_or(item.fallback);
+        if part.trim().is_empty() {
+            if previous.as_ref().map(|p| p.source) != item.literal.as_ref().map(|(p, _)| p.source) {
+                previous = None;
+            }
+            continue;
+        }
+        if !text.is_empty() {
+            let gap = previous.as_ref().zip(item.literal.as_ref()).and_then(|(left, (right, coverage))| {
+                if left.source == right.source
+                    && left.span.end <= right.span.start
+                    && matches!(coverage, TextSelectionCoverage::Full | TextSelectionCoverage::FromStart)
+                {
+                    (right.read)(left.span.end..right.span.start, cx)
+                } else {
+                    None
+                }
+            });
+            let separator = if in_message && item.message.is_some() { "\n\n" } else { "\n" };
+            text.push_str(gap.as_deref().unwrap_or(separator));
+        }
+        previous = item.literal.and_then(|(part, coverage)| {
+            matches!(coverage, TextSelectionCoverage::Full | TextSelectionCoverage::ToEnd)
+                .then_some(part)
+        });
+        in_message = item.message.is_some();
+        text.push_str(if in_message { part.trim_matches('\n') } else { &part });
+    }
+    text
 }
 
 fn dispatch_clear_handlers(handlers: Vec<ClearHandler>, cx: &mut App) {
@@ -718,6 +756,9 @@ fn clear_departed_participants(
 }
 
 struct SelectableTextState {
+    // herdr-native: opt-in for paragraphs of a chat message (B33).
+    message: RefCell<Option<SharedString>>,
+    literal: RefCell<Option<Rc<LiteralPart>>>,
     fallback_copy_text: String,
     window_selection: RefCell<Option<WeakEntity<WindowSelectionState>>>,
     /// The selected text as the participant last painted it. Painting
@@ -738,6 +779,8 @@ impl EventEmitter<TextSelectionEvent> for SelectableTextState {}
 impl SelectableTextState {
     fn new(fallback_copy_text: impl Into<String>) -> Self {
         Self {
+            message: RefCell::default(),
+            literal: RefCell::default(),
             fallback_copy_text: fallback_copy_text.into(),
             window_selection: RefCell::new(None),
             projected_copy_text: RefCell::new(None),
@@ -862,6 +905,10 @@ impl SelectableTextState {
 
     fn copy_item(&self, document_order: u64) -> Option<CopyItem> {
         (self.snapshot.is_some() || self.local_selection).then(|| CopyItem {
+            message: self.message.borrow().clone(),
+            literal: self.snapshot.and_then(|selection| {
+                self.literal.borrow().clone().map(|part| (part, selection.coverage()))
+            }),
             document_order,
             callback: self.copy.clone(),
             fallback: self
@@ -961,8 +1008,12 @@ impl TextSelectionHandle {
             registration.scope = scope;
         }
         // HERDR: inherit the enclosing host surface boundary, if any.
-        registration.boundary =
-            current_text_selection_boundary(window.window_handle().window_id(), cx);
+        if let Some((id, bounds)) =
+            current_text_selection_boundary(window.window_handle().window_id(), cx)
+        {
+            registration.boundary = Some(id);
+            registration.boundary_bounds = Some(bounds);
+        }
         let Some(state) = WindowSelectionState::existing(window, cx) else {
             return;
         };
@@ -1005,9 +1056,17 @@ impl TextSelectionHandle {
         *self.0.read(cx).runs.borrow_mut() = runs.to_vec();
     }
 
-    /// HERDR (B20): delegates to `hold_unit`, which is a no-op so dragging
-    /// after a double or triple click leaves the selection unchanged (matching
-    /// 1ccf011).
+    pub(crate) fn set_copy_source(
+        &self,
+        message: Option<SharedString>,
+        literal: Option<Rc<LiteralPart>>,
+        cx: &App,
+    ) {
+        let state = self.0.read(cx);
+        *state.message.borrow_mut() = message;
+        *state.literal.borrow_mut() = literal;
+    }
+
     pub(crate) fn hold_multi_click(
         &self,
         start: Bounds<Pixels>,
@@ -1201,6 +1260,11 @@ struct SelectionEndpoint {
 }
 
 impl SelectionEndpoint {
+    fn is_message(&self, cx: &App) -> bool {
+        self.participant.as_ref().and_then(|p| p.upgrade())
+            .is_some_and(|p| p.read(cx).message.borrow().is_some())
+    }
+
     fn snapshot(&self) -> TextSelectionEndpoint {
         let snapshot = TextSelectionEndpoint::new(self.entity_id(), self.point);
         if let Some(content_key) = self.content_key {
@@ -1736,6 +1800,7 @@ impl WindowSelectionState {
             return;
         }
         self.is_selecting = false;
+        self.unit = None;
         if !self.did_hit_text {
             self.anchor = None;
             self.cursor = None;
@@ -2300,20 +2365,20 @@ impl WindowSelectionState {
         })
     }
 
-    /// HERDR (B20): no-op so `is_selecting` stays `false` and moving the mouse
-    /// before releasing a double or triple click leaves the selection unchanged
-    /// (matching 1ccf011).
-    fn hold_unit(&mut self, _unit: SelectionUnit, _cx: &mut App) {
-        // HERDR (B20): exact 1ccf011 behavior — after a double/triple-click,
-        // `is_selecting` stays `false` so moving the mouse before release does
-        // not alter the selection, while Shift-click keeps master's behavior.
-        self.unit = None;
+    // B33: keep B20 outside chat and for triple-clicks. A stationary
+    // double-click keeps the local selection until the pointer leaves it.
+    fn hold_unit(&mut self, unit: SelectionUnit, cx: &mut App) {
+        if unit.click_count == 2 && unit.start.is_message(cx) {
+            self.is_selecting = true;
+            self.unit = Some(unit);
+        } else {
+            self.unit = None;
+        }
     }
 
     /// Moves the cursor to the edge of the unit at `position`, which
     /// `endpoint` hit, and the anchor to the far edge of `unit`. A pointer
     /// over no text moves the cursor to itself, as a plain drag does.
-    #[allow(dead_code)]
     fn extend_unit(
         &mut self,
         unit: &SelectionUnit,
@@ -2467,10 +2532,16 @@ impl WindowSelectionState {
             .anchor_registration()
             .map(|(_, registration)| registration.boundary);
         let endpoint = self.endpoint_in_boundary(position, window, boundary, cx);
-        // HERDR (B20): keep dragging after double/triple-click extending per character
-        // rather than snapping by word/line/paragraph (matching 1ccf011).
-        self.did_hit_text |= endpoint.inside_text;
-        self.cursor = Some(endpoint);
+        if let Some(unit) = self.unit.take() {
+            self.extend_unit(&unit, position, endpoint, cx);
+            self.unit = Some(unit);
+        } else {
+            // A fast drag can cross a whole message between two samples.
+            self.did_hit_text |= endpoint.inside_text
+                || (self.anchor.as_ref().is_some_and(|a| a.is_message(cx))
+                    && endpoint.is_message(cx));
+            self.cursor = Some(endpoint);
+        }
         if window.is_none() {
             self.update_participant_auto_scroll(position, cx);
         }
@@ -2520,6 +2591,16 @@ impl WindowSelectionState {
                 }) {
                     hit = Some((registration.clone(), area));
                 }
+            }
+            // HERDR (B40): a press in the margin has no hitbox. Restrict its
+            // fallback to the pane under the pointer. Once anchored, a drag
+            // can still run past the pane's edges to select off-screen text.
+            if boundary.is_none()
+                && participant_geometry
+                    .boundary_bounds
+                    .is_some_and(|bounds| !bounds.contains(&position))
+            {
+                continue;
             }
             if participant_geometry.bounds.top() <= position.y
                 && predecessor.as_ref().is_none_or(|best| {
@@ -2868,7 +2949,17 @@ struct TextSelectionScopeStacks(HashMap<gpui::WindowId, Vec<TextSelectionContext
 #[derive(Clone, Copy, Default)]
 struct TextSelectionContext {
     scope: Option<TextSelectionScopeId>,
-    boundary: Option<EntityId>,
+    boundary: Option<(EntityId, Bounds<Pixels>)>,
+}
+
+impl TextSelectionContext {
+    // HERDR (B40): the surface area is known after layout.
+    fn at(mut self, bounds: Bounds<Pixels>) -> Self {
+        if let Some((_, area)) = &mut self.boundary {
+            *area = bounds;
+        }
+        self
+    }
 }
 
 impl Global for TextSelectionScopeStacks {}
@@ -2931,7 +3022,10 @@ fn with_text_selection_scope<T>(
     )
 }
 
-fn current_text_selection_boundary(window_id: gpui::WindowId, cx: &App) -> Option<EntityId> {
+fn current_text_selection_boundary(
+    window_id: gpui::WindowId,
+    cx: &App,
+) -> Option<(EntityId, Bounds<Pixels>)> {
     cx.has_global::<TextSelectionScopeStacks>()
         .then(|| {
             cx.global::<TextSelectionScopeStacks>()
@@ -2967,7 +3061,7 @@ impl TextSelection {
         TextSelectionScopeMarker {
             context: TextSelectionContext {
                 scope: None,
-                boundary: Some(id),
+                boundary: Some((id, Bounds::default())),
             },
             element: element.into_element(),
         }
@@ -3001,10 +3095,27 @@ impl TextSelection {
         resolve_copy_items(items, cx)
     }
 
+    /// herdr-native: resolve only this message's selected paragraphs, in
+    /// document order, with the same live projections as keyboard copy.
+    pub fn selected_message(message: &str, window: &Window, cx: &mut App) -> String {
+        let Some(state) = live_text_selection_state(window, cx) else {
+            return String::new();
+        };
+        let mut items = state.read(cx).copy_items(cx);
+        items.retain(|item| item.message.as_deref() == Some(message));
+        resolve_copy_items(items, cx)
+    }
+
     /// Returns whether the window has a geometry selection or any participant
     /// has an active participant-local selection such as select-all.
     pub fn has_selection(window: &mut Window, cx: &mut App) -> bool {
         live_text_selection_state(window, cx).is_some_and(|state| state.read(cx).has_selection(cx))
+    }
+
+    /// HERDR: expose the live endpoints while a gesture is still in
+    /// progress. A virtualized document cannot wait for the final copy.
+    pub fn snapshot(window: &Window, cx: &App) -> Option<TextSelectionSnapshot> {
+        WindowSelectionState::existing(window, cx)?.read(cx).snapshot()
     }
 
     /// Clears window selection and every participant's local selection.
@@ -3252,7 +3363,7 @@ impl<E: Element> Element for TextSelectionScopeMarker<E> {
         cx: &mut App,
     ) -> Self::PrepaintState {
         let window_id = window.window_handle().window_id();
-        with_text_selection_context(window_id, self.context, cx, |cx| {
+        with_text_selection_context(window_id, self.context.at(bounds), cx, |cx| {
             self.element
                 .prepaint(id, inspector_id, bounds, request_layout, window, cx)
         })
@@ -3269,7 +3380,7 @@ impl<E: Element> Element for TextSelectionScopeMarker<E> {
         cx: &mut App,
     ) {
         let window_id = window.window_handle().window_id();
-        with_text_selection_context(window_id, self.context, cx, |cx| {
+        with_text_selection_context(window_id, self.context.at(bounds), cx, |cx| {
             self.element.paint(
                 id,
                 inspector_id,
@@ -3758,6 +3869,53 @@ mod tests {
         cell::{Cell, RefCell},
         rc::Rc,
     };
+
+    #[gpui::test]
+    fn literal_copy_restores_only_gaps_between_parts_of_the_same_source(cx: &mut TestAppContext) {
+        use TextSelectionCoverage::{FromStart, Full, ToEnd};
+        let a = cx.new(|_| ());
+        let b = cx.new(|_| ());
+        let text = "雪ball\n\nunpainted\nlast";
+        let last = text.len() - 4;
+        let part = |id, order, span: Range<usize>, coverage| CopyItem {
+            message: None,
+            document_order: order,
+            callback: None,
+            fallback: text[span.clone()].to_owned(),
+            literal: Some((Rc::new(LiteralPart {
+                source: id,
+                span,
+                read: Box::new(move |span, _| text.get(span).map(str::to_owned)),
+            }), coverage)),
+        };
+        let items = vec![
+            part((a.entity_id(), 1), 2, 3..7, Full),
+            part((a.entity_id(), 1), 1, 0..3, ToEnd),
+            part((a.entity_id(), 1), 3, last..text.len(), FromStart),
+        ];
+        assert_eq!(cx.update(|cx| resolve_copy_items(items, cx)), text);
+        for other in [(b.entity_id(), 1), (a.entity_id(), 2)] {
+            let items = vec![
+                part((a.entity_id(), 1), 1, 0..3, ToEnd),
+                part(other, 2, last..text.len(), FromStart),
+            ];
+            assert_eq!(cx.update(|cx| resolve_copy_items(items, cx)), "雪\nlast");
+        }
+        let ordinary = |document_order| CopyItem {
+            message: Some("shop".into()),
+            document_order,
+            literal: None,
+            callback: None,
+            fallback: "words".into(),
+        };
+        let items = vec![
+            part((a.entity_id(), 1), 1, 0..3, ToEnd),
+            ordinary(2),
+            ordinary(3),
+            part((a.entity_id(), 1), 4, last..text.len(), FromStart),
+        ];
+        assert_eq!(cx.update(|cx| resolve_copy_items(items, cx)), "雪\nwords\n\nwords\nlast");
+    }
 
     struct FakeParticipant {
         selection: TextSelectionHandle,

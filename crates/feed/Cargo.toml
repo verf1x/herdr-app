@@ -1,0 +1,27 @@
+[package]
+name = "feed"
+description = "The feed of a conversation: what is said, cut into rows, and the list that draws them."
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+phrases = { path = "../phrases" }
+gpui = { package = "gpui-pre", version = "=0.3.14" }
+gpui-base = { path = "../../vendor/gpui-kit/crates/base" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico", "tiff"] }
+jiff = "1"
+markdown = "1.0.0"
+mermaid-rs-renderer = { version = "0.3", default-features = false }
+serde_json = { version = "1", features = ["preserve_order"] }
+talk = { path = "../talk" }
+unicode-width = "0.2"
+
+[dev-dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", features = ["font-kit", "runtime_shaders", "test-support"] }
+tempfile = "3"
+
+[lints.clippy]
+all = "deny"

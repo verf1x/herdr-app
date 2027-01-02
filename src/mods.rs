@@ -549,7 +549,9 @@ fn scan_dir(root: &Path, prefix: &str, previous: &BTreeMap<String, Found>) -> BT
 
 /// What mods ask of the window.
 pub enum Request {
-    FromProject { owner: String, request: Box<Request> },
+    // Window actions have no overlay owner, but still need their original grant.
+    IfApproved(Box<(crate::project_mods::Approval, Request)>),
+    FromProject { owner: String, generation: String, request: Box<Request> },
     Run { name: String, args: Value },
     OpenOverlay { id: String, spec: Value },
     CloseOverlay { id: String },
@@ -567,6 +569,22 @@ pub enum Request {
     Changed,
     /// From `herdr-app do` / `herdr-app status` (control.rs); answer on `reply`.
     Control { cmd: Value, reply: std::sync::mpsc::Sender<Value> },
+}
+
+impl Request {
+    fn for_window(self, approval: Option<&crate::project_mods::Approval>) -> Self {
+        match approval {
+            Some(grant) => Self::IfApproved(Box::new((grant.clone(), self))),
+            None => self,
+        }
+    }
+
+    pub(crate) fn at_delivery(self) -> Option<Self> {
+        match self {
+            Self::IfApproved(entry) => entry.0.current().then_some(entry.1),
+            other => Some(other),
+        }
+    }
 }
 
 static REQUESTS: OnceLock<async_channel::Sender<Request>> = OnceLock::new();
@@ -618,6 +636,21 @@ pub fn set_shared(key: String, value: Value) {
 
 fn shared_key(key: &str) -> String {
     format!("shared\u{0}{key}")
+}
+
+/// A classic process may also be open. Its whole-file writer must not
+/// overwrite changes belonging to Kit (or vice versa).
+#[cfg(feature = "native")]
+pub fn init_kit_shared(dir: &std::path::Path) {
+    let path = dir.join("kit-shared.json");
+    let seed = !path.exists();
+    let mut store = SharedStore::load(path);
+    if seed && let Ok(bytes) = std::fs::read(dir.join("shared.json"))
+        && let Ok(values) = serde_json::from_slice(&bytes)
+    {
+        store.values = values;
+    }
+    SHARED.with_borrow_mut(|slot| *slot = Some(store));
 }
 
 fn with_shared<R>(f: impl FnOnce(&mut SharedStore) -> R) -> R {
@@ -917,18 +950,46 @@ pub fn publish_focused(mut v: Value) -> bool {
 }
 
 #[derive(Default)]
-struct LiveReads(HashMap<String, u64>);
+struct ProjectMailbox {
+    value: Option<Value>,
+    read: bool,
+    changed: bool,
+}
+
+impl ProjectMailbox {
+    fn read(&mut self) -> HostValue {
+        self.read = true;
+        self.value.as_ref().map(to_host).unwrap_or(HostValue::Null)
+    }
+
+    fn set(&mut self, value: Value) -> bool {
+        if self.value.as_ref() == Some(&value) {
+            return false;
+        }
+        self.value = Some(value);
+        self.changed |= self.read;
+        self.read
+    }
+}
+
+#[derive(Default)]
+struct LiveReads {
+    revisions: HashMap<String, u64>,
+    mailbox: Option<Rc<RefCell<ProjectMailbox>>>,
+}
 
 impl LiveReads {
     fn record(&mut self, key: &str, revisions: &HashMap<String, u64>) {
-        if !self.0.contains_key(key) {
-            self.0.insert(key.to_owned(), revisions.get(key).copied().unwrap_or(0));
+        if !self.revisions.contains_key(key) {
+            self.revisions.insert(key.to_owned(), revisions.get(key).copied().unwrap_or(0));
         }
     }
 
     fn changed(&mut self, revisions: &HashMap<String, u64>) -> bool {
-        let mut changed = false;
-        for (key, seen) in &mut self.0 {
+        let mut changed = self.mailbox.as_ref().is_some_and(|mailbox| {
+            std::mem::take(&mut mailbox.borrow_mut().changed)
+        });
+        for (key, seen) in &mut self.revisions {
             let revision = revisions.get(key.as_str()).copied().unwrap_or(0);
             changed |= *seen != revision;
             *seen = revision;
@@ -1045,6 +1106,11 @@ pub fn send_command_to(copy: u64, command: &str) -> bool {
         c.retain(|(_, _, tx)| !tx.is_closed());
         c.iter().any(|(id, _, tx)| *id == copy && tx.try_send(command.to_owned()).is_ok())
     })
+}
+
+#[cfg(test)]
+pub fn command_consumed(copy: u64) -> bool {
+    COMMANDS.with_borrow(|commands| commands.iter().any(|(id, _, tx)| *id == copy && !tx.is_closed() && tx.is_empty()))
 }
 
 /// The copies on screen now (`prepare_load` numbers them).
@@ -1385,14 +1451,76 @@ fn settings_frame_declarations() -> String {
     format!("{DECLARATIONS}\nexport function unavailableLayoutOptions(): unknown;")
 }
 
-fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
-    let send = move |req| match &project {
-        Some(owner) => request(Request::FromProject { owner: owner.clone(), request: Box::new(req) }),
+/// Internal argument on a project Run, populated only by the host.
+pub(crate) const KIT_VIEW_OWNER: &str = "kit-panel:";
+pub(crate) const PROJECT_KIT_MESSAGE: &str = "_project_kit_message";
+
+// An owner cannot be supplied without the exact approval that created it.
+type ProjectCopy = (String, crate::project_mods::Approval);
+
+// Project views can outlive a decision made in the other interface.
+// Recheck before direct effects as well as requests without an owner.
+fn approved_action(
+    check: impl Fn() -> Result<(), HostError> + 'static,
+    action: impl Fn(&herdr_shell::HostArguments) -> herdr_shell::HostResult,
+) -> impl Fn(&herdr_shell::HostArguments) -> herdr_shell::HostResult {
+    move |args| {
+        check()?;
+        action(args)
+    }
+}
+
+fn check_project(approval: Option<&crate::project_mods::Approval>) -> Result<(), HostError> {
+    if approval.is_some_and(|grant| !grant.current()) {
+        return Err(HostError::new("Project mod approval changed"));
+    }
+    Ok(())
+}
+
+fn window_action(
+    approval: Option<crate::project_mods::Approval>,
+    action: impl Fn(&herdr_shell::HostArguments) -> Result<Request, HostError>,
+) -> impl Fn(&herdr_shell::HostArguments) -> herdr_shell::HostResult {
+    move |args| {
+        check_project(approval.as_ref())?;
+        request(action(args)?.for_window(approval.as_ref()));
+        Ok(HostValue::Null)
+    }
+}
+
+fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule {
+    let queued_source = source.as_ref().map(|(owner, approval)| (owner.clone(), approval.generation().to_owned()));
+    let (project, approval) = source.unzip();
+    let window_approval = approval.clone();
+    let require_approval = move || check_project(approval.as_ref());
+    let final_approval = require_approval.clone();
+    let hc_approval = require_approval.clone();
+    let exec_approval = require_approval.clone();
+    let read_approval = require_approval.clone();
+    let write_approval = require_approval.clone();
+    let agents_approval = require_approval.clone();
+    let folder_approval = require_approval.clone();
+    let files_approval = require_approval.clone();
+    let watch_approval = require_approval.clone();
+    // The reserved Kit mailbox belongs to the project copy that sends its
+    // Run request. All other shared keys retain profile-wide semantics.
+    let project_message = project.as_deref()
+        .is_some_and(|owner| owner.starts_with(KIT_VIEW_OWNER))
+        .then(|| Rc::new(RefCell::new(ProjectMailbox::default())));
+    let outgoing = project_message.clone();
+    let incoming = project_message.clone();
+    let send = move |req| match &queued_source {
+        Some((owner, generation)) => request(Request::FromProject {
+            owner: owner.clone(), generation: generation.clone(), request: Box::new(req),
+        }),
         None => request(req),
     };
     let run = send.clone();
     let overlay = send.clone();
-    let reads = Rc::new(RefCell::new(LiveReads::default()));
+    let reads = Rc::new(RefCell::new(LiveReads {
+        mailbox: project_message.clone(),
+        ..LiveReads::default()
+    }));
     LIVE_READS.with_borrow_mut(|copies| {
         copies.retain(|_, reads| reads.strong_count() > 0);
         copies.insert(copy, Rc::downgrade(&reads));
@@ -1411,12 +1539,14 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
     let click_mod = inst.name.clone();
     let (notify_as, withdraw_as) = (inst.name.clone(), inst.name.clone());
     let module = HostModule::new("herdr")
-        .async_function("exec", |a| {
+        .async_function("exec", move |a| {
+            exec_approval()?;
             let command = a.string(0)?.to_owned();
             if checking() { tracing::warn!("check: mod exec'd `{command}`; the child runs for real"); }
             Ok(exec_future(command, strings(a.get(1)), opt_str(a.get(2), "cwd"), opt_str(a.get(2), "on"), exec_limit(a.get(2))?))
         })
-        .async_function("readTextFile", |a| {
+        .async_function("readTextFile", move |a| {
+            read_approval()?;
             let path = a.string(0)?.to_owned();
             let on = opt_str(a.get(1), "on");
             let read = crate::mod_files::read_with(on, path, |on, path| match on {
@@ -1424,17 +1554,25 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
                 None => read_local(path),
             });
             Ok(async move {
-                let text = read.recv().await.map_err(|e| HostError::new(e.to_string()))?.map_err(HostError::new)?;
+                // herdr-native: like exec_future, do not register a GPUI test
+                // waker on the file worker. Keep the actual shared file read.
+                #[cfg(test)]
+                let result = read.recv_blocking();
+                #[cfg(not(test))]
+                let result = read.recv().await;
+                let text = result.map_err(|e| HostError::new(e.to_string()))?.map_err(HostError::new)?;
                 Ok(text.map(HostValue::from).unwrap_or(HostValue::Null))
             })
         })
-        .async_function("writeTextFile", |a| {
+        .async_function("writeTextFile", move |a| {
+            write_approval()?;
             let expected = a.get(2).and_then(|v| match v { HostValue::Str(s) => Some(s.clone()), _ => None });
             let path = a.string(0)?.to_owned();
             if checking() { tracing::warn!("check: mod wrote `{path}`; the write lands for real"); }
             Ok(crate::mod_files::write_text(path, a.string(1)?.to_owned(), expected))
         })
-        .async_function("hc", |a| {
+        .async_function("hc", move |a| {
+            hc_approval()?;
             if checking() { tracing::warn!("check: mod called hc; it runs for real"); }
             Ok(exec_future("hc".into(), strings(a.get(0)), None, None, EXEC_LIMIT))
         })
@@ -1443,10 +1581,10 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
         .function("appHome", |_| Ok(app_dir().to_string_lossy().into_owned().into()))
         .function("fonts", |_| Ok(to_host(&json!(*FONTS.lock().unwrap()))))
         .function("updates", |_| Ok(to_host(&crate::update::status())))
-        .function("presentUpdateNotes", |a| {
+        .function("presentUpdateNotes", approved_action(require_approval.clone(), |a| {
             crate::update_notes::presented(&strings(a.get(0)));
             Ok(HostValue::Null)
-        })
+        }))
         .function("telemetry", |_| Ok(to_host(&crate::telemetry::status())))
         .function("feedbackPreview", move |a| {
             let images = a.get(2).and_then(|v| match v { HostValue::Number(n) => Some(*n as usize), _ => None }).unwrap_or(0);
@@ -1482,7 +1620,8 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
                 Ok(to_host(&Value::Array(out)))
             })
         })
-        .async_function("knownAgents", |a| {
+        .async_function("knownAgents", move |a| {
+            agents_approval()?;
             let on = opt_str(a.get(0), "on");
             // The table is loaded on the window thread; workers have only defaults.
             let list = crate::programs::startable();
@@ -1495,7 +1634,8 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
                 Ok(to_host(&agents))
             })
         })
-        .async_function("pickFolder", |a| {
+        .async_function("pickFolder", move |a| {
+            folder_approval()?;
             let prompt = a.get(0).map(from_host).and_then(|v| v.get("prompt").and_then(Value::as_str).map(str::to_owned)).unwrap_or_else(|| "Open".into());
             let picked = herdr_shell::with_current_app(|cx| cx.prompt_for_paths(gpui::PathPromptOptions {
                 files: false, directories: true, multiple: false, prompt: Some(prompt.into()),
@@ -1509,7 +1649,8 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
                 Ok(HostValue::Str(path))
             })
         })
-        .async_function("pickFiles", |a| {
+        .async_function("pickFiles", move |a| {
+            files_approval()?;
             let options = a.get(0);
             let prompt = opt_str(options, "prompt").unwrap_or_else(|| "Open".into());
             let multiple = options.and_then(|o| o.get("multiple")).and_then(HostValue::as_bool).unwrap_or(false);
@@ -1542,10 +1683,10 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
             let list: Vec<Value> = crate::settings::themes().into_iter().map(|(name, colors)| json!({ "light": crate::settings::theme_is_light(&name), "name": name, "colors": colors })).collect();
             Ok(to_host(&Value::Array(list)))
         })
-        .function("playSound", |a| {
+        .function("playSound", approved_action(require_approval.clone(), |a| {
             crate::sound::play(a.string(0)?);
             Ok(HostValue::Null)
-        })
+        }))
         .function("run", move |a| {
             let name = a.string(0)?.to_owned();
             let args = a.get(1).map(from_host).unwrap_or(Value::Null);
@@ -1554,10 +1695,20 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
             }
             let final_kill = (name == "terminal.kill").then(|| FINAL_KILLS.with_borrow(Clone::clone)).flatten();
             if let Some((core, deadline)) = final_kill {
+                final_approval()?;
                 if let Err(error) = core.call_timeout(&name, args, deadline.saturating_duration_since(std::time::Instant::now())) {
                     tracing::warn!("final terminal.kill: {error:#}");
                 }
             } else {
+                let args = if name == "kit.do" && args.get("picker").is_none()
+                    && let Some(message) = &outgoing
+                {
+                    let message = message.borrow();
+                    let Some(message) = message.value.as_ref() else { return Ok(HostValue::Null) };
+                    json!({ (PROJECT_KIT_MESSAGE): message })
+                } else {
+                    args
+                };
                 run(Request::Run { name, args });
             }
             Ok(HostValue::Null)
@@ -1566,40 +1717,36 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
         .function("machines", reader(reads.clone(), "machines", |s| &s.machines))
         .function("agents", reader(reads.clone(), "agents", |s| &s.agents))
         .function("panes", reader(reads.clone(), "panes", |s| &s.panes))
-        .function("setAgentOrder", |a| {
+        .function("setAgentOrder", approved_action(require_approval.clone(), |a| {
             AGENT_ORDER.with(|s| *s.borrow_mut() = strings(a.get(0)));
             Ok(HostValue::Null)
-        })
-        .function("setWindowTitle", |a| {
+        }))
+        .function("setWindowTitle", window_action(window_approval.clone(), |a| {
             let title = match a.get(0) {
                 Some(v) if !v.is_null() => Some(a.string(0)?.to_owned()),
                 _ => None,
             };
-            request(Request::SetWindowTitle(title));
-            Ok(HostValue::Null)
-        })
-        .function("setBadge", |a| {
+            Ok(Request::SetWindowTitle(title))
+        }))
+        .function("setBadge", window_action(window_approval.clone(), |a| {
             let text = match a.get(0) {
                 Some(v) if !v.is_null() => Some(a.string(0)?.to_owned()),
                 _ => None,
             };
-            request(Request::SetBadge(text));
-            Ok(HostValue::Null)
-        })
-        .function("systemNotify", move |a| {
+            Ok(Request::SetBadge(text))
+        }))
+        .function("systemNotify", window_action(window_approval.clone(), move |a| {
             let n = from_host(a.value(0)?);
             let field = |k: &str| n.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
             let (tag, title) = (field("tag"), field("title"));
             if tag.is_empty() || title.is_empty() {
                 return Err(HostError::new("systemNotify needs { tag, title }"));
             }
-            request(Request::SystemNotify(crate::alert::notification(&notify_as, &tag, title, field("body"))));
-            Ok(HostValue::Null)
-        })
-        .function("withdrawSystemNotification", move |a| {
-            request(Request::WithdrawSystemNotification(crate::alert::system_tag(&withdraw_as, a.string(0)?)));
-            Ok(HostValue::Null)
-        })
+            Ok(Request::SystemNotify(crate::alert::notification(&notify_as, &tag, title, field("body"))))
+        }))
+        .function("withdrawSystemNotification", window_action(window_approval.clone(), move |a| {
+            Ok(Request::WithdrawSystemNotification(crate::alert::system_tag(&withdraw_as, a.string(0)?)))
+        }))
         .function("terminals", reader(reads.clone(), "terminals", |s| &s.terminals))
         .function("terminalRows", terminal_rows)
         .function("focused", reader(reads.clone(), "focused", |s| &s.focused))
@@ -1637,10 +1784,9 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
             overlay(Request::OpenOverlay { id: id.clone(), spec });
             Ok(id.into())
         })
-        .function("closeOverlay", |a| {
-            request(Request::CloseOverlay { id: a.string(0)?.to_owned() });
-            Ok(HostValue::Null)
-        })
+        .function("closeOverlay", window_action(window_approval.clone(), |a| {
+            Ok(Request::CloseOverlay { id: a.string(0)?.to_owned() })
+        }))
         .function("notify", move |a| {
             let id = new_overlay_id();
             let n = from_host(a.value(0)?);
@@ -1660,15 +1806,27 @@ fn module(inst: Instance, copy: u64, project: Option<String>) -> HostModule {
                 if k == "herd.enabled" {
                     return Ok(HostValue::Bool(std::env::var_os("HERDR_HERD").is_some_and(|v| v == "1")));
                 }
+                if k == "kit.do" && let Some(message) = &incoming {
+                    return Ok(message.borrow_mut().read());
+                }
                 record(&reads, &shared_key(k));
                 Ok(with_shared(|s| s.values.get(k).map(to_host).unwrap_or(HostValue::Null)))
             }
         })
-        .function("setShared", |a| {
-            set_shared(a.string(0)?.to_owned(), from_host(a.value(1)?));
+        .function("setShared", approved_action(require_approval.clone(), move |a| {
+            let key = a.string(0)?;
+            let value = from_host(a.value(1)?);
+            if key == "kit.do" && let Some(message) = &project_message {
+                if message.borrow_mut().set(value) {
+                    request(Request::Changed);
+                }
+            } else {
+                set_shared(key.to_owned(), value);
+            }
             Ok(HostValue::Null)
-        })
-        .cancellable_async_function("watchFolder", HostValue::Array(vec![]), |a| {
+        }))
+        .cancellable_async_function("watchFolder", HostValue::Array(vec![]), move |a| {
+            watch_approval()?;
             let path = a.string(0)?.to_owned();
             let executor = if crate::wsl::active().is_some() {
                 Some(herdr_shell::with_current_app(|cx| cx.background_executor().clone())
@@ -1784,13 +1942,13 @@ pub fn install_policy() -> async_channel::Receiver<Request> {
 /// view a copy of the default, so each copy needs a fresh policy for its host
 /// module. Persistent storage is shared by path.
 /// Readies the next load of `inst`; returns the copy's number (for commands).
-pub fn prepare_load(inst: &Instance, project: Option<String>) -> u64 {
+pub(crate) fn prepare_load(inst: &Instance, project: Option<ProjectCopy>) -> u64 {
     let (copy, policy) = mod_policy(inst, project);
     herdr_shell::policy::set_default(policy);
     copy
 }
 
-fn mod_policy(inst: &Instance, project: Option<String>) -> (u64, herdr_shell::policy::Policy) {
+fn mod_policy(inst: &Instance, project: Option<ProjectCopy>) -> (u64, herdr_shell::policy::Policy) {
     let copy = COPY_SEQ.with(|s| {
         s.set(s.get() + 1);
         s.get()
@@ -2223,6 +2381,26 @@ mod tests {
     }
 
     #[test]
+    fn a_project_mailbox_only_marks_its_own_reader_and_ignores_equal_writes() {
+        let own = Rc::new(RefCell::new(ProjectMailbox::default()));
+        let other = Rc::new(RefCell::new(ProjectMailbox::default()));
+        let mut own_reads = LiveReads { mailbox: Some(own.clone()), ..Default::default() };
+        let mut other_reads = LiveReads { mailbox: Some(other.clone()), ..Default::default() };
+        let revisions = HashMap::new();
+
+        assert!(!own.borrow_mut().set(json!("before the first read")));
+        assert!(!own_reads.changed(&revisions));
+        own.borrow_mut().read();
+        other.borrow_mut().read();
+        assert!(own.borrow_mut().set(json!("updated")));
+        own.borrow_mut().read();
+        assert!(own_reads.changed(&revisions));
+        assert!(!other_reads.changed(&revisions));
+        assert!(!own.borrow_mut().set(json!("updated")));
+        assert!(!own_reads.changed(&revisions));
+    }
+
+    #[test]
     fn a_shared_value_redraws_only_the_copies_that_read_it() {
         let root = if cfg!(target_os = "linux") { crate::test_tmp() } else { std::env::temp_dir() };
         let dir = root.join(format!("herdr-shared-reads-{}", std::process::id()));
@@ -2303,6 +2481,47 @@ mod tests {
             drop(reads);
             assert!(!snapshot_changed(1));
         }).join().unwrap();
+    }
+
+    #[test]
+    fn revoked_project_cannot_start_probes_pickers_or_folder_watches() {
+        use crate::project_mods as project;
+        let home = crate::test_tmp().join(format!("herdr-project-async-{}", std::process::id()));
+        std::fs::create_dir(&home).unwrap();
+        let checkout = home.join("repo");
+        let repo = checkout.to_str().unwrap();
+        let source = checkout.join(".herdr/mods/probe");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join("main.js"), "export default function App() {}").unwrap();
+        let offer = project::offer(repo, &project::Record::default()).unwrap().unwrap();
+        let (records, _) = offer.decide(&home, true).unwrap();
+        let (owner, view) = project::views(&home, &records).into_iter().next().unwrap();
+        let inst = Instance { name: owner.clone(), props: Value::Null };
+        let profile = module(inst.clone(), 1, None);
+        let copy = module(inst, 2, Some((owner, view.approval(home.clone()))));
+        let approval = view.approval(home.clone());
+        let badge = || Request::SetBadge(Some("ready".into()));
+        let queued = badge().for_window(Some(&approval));
+        assert!(matches!(badge().for_window(Some(&approval)).at_delivery(), Some(Request::SetBadge(_))));
+
+        // Missing arguments exercise normal validation without starting a watch.
+        let args = herdr_shell::HostArguments::new([]);
+        let missing = args.string(0).unwrap_err();
+        for host in [&profile, &copy] {
+            let error = host.begin("watchFolder", &args).err().unwrap();
+            assert_eq!(error.message(), missing.message());
+        }
+        std::fs::remove_dir_all(source).unwrap();
+        let removal = project::offer(repo, &records[repo]).unwrap().unwrap();
+        removal.decide(&home, true).unwrap();
+        assert!(queued.at_delivery().is_none(), "a queued badge survived removal");
+        assert!(matches!(badge().for_window(None).at_delivery(), Some(Request::SetBadge(_))));
+        for name in ["pickFolder", "pickFiles", "watchFolder", "knownAgents"] {
+            let error = copy.begin(name, &args).err().unwrap_or_else(|| panic!("{name} started after removal"));
+            assert_eq!(error.message(), "Project mod approval changed", "{name}");
+        }
+        assert_eq!(profile.begin("watchFolder", &args).err().unwrap().message(), missing.message());
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

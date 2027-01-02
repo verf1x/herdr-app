@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden }
+  video { display: block; width: 100%; height: 100%; object-fit: contain; outline: none }
+</style>
+<!-- A place in the film, or nothing of it is seen before it plays. -->
+<video controls playsinline preload="metadata" tabindex="0" autofocus src="FILM#t=0.001"></video>
+<script>
+  const film = document.querySelector("video");
+  const fails = () => webkit.messageHandlers.film.postMessage(0);
+  film.addEventListener("error", fails);
+  // Only its sound could be played.
+  film.addEventListener("loadedmetadata", () => {
+    if (!film.videoWidth || !film.videoHeight) return fails();
+    webkit.messageHandlers.film.postMessage(film.videoWidth + "x" + film.videoHeight);
+  });
+</script>

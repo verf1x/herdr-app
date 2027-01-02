@@ -77,6 +77,10 @@ fn plain_text_root(source: &str) -> Node {
 
 /// Parse Markdown into a tree of nodes.
 pub(crate) fn parse(source: &str, cx: &mut NodeContext) -> Result<ParsedDocument, SharedString> {
+    // HERDR: ordinary cells already have a source span and no formatting.
+    if cx.markdown_extensions.literal {
+        return Ok(ast_to_document(source, plain_text_root(source), cx));
+    }
     let options = cx.markdown_extensions.parse_options();
     let mut root = match to_mdast(source, &options) {
         Some(result) => result?,

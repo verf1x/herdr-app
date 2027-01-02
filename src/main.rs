@@ -6,6 +6,8 @@ mod badge;
 mod bench;
 mod commands;
 mod control;
+#[cfg(feature = "bench")]
+mod drive;
 mod core_bin;
 mod files;
 mod hc;
@@ -24,6 +26,10 @@ mod macos;
 #[cfg(target_os = "macos")]
 mod macos_check;
 mod mods;
+#[cfg(feature = "native")]
+mod native;
+#[cfg(feature = "native")]
+mod launch_mode;
 mod mod_files;
 mod process_cwd;
 mod programs;
@@ -37,6 +43,8 @@ mod sprites;
 mod telemetry;
 mod feedback;
 mod terminal;
+#[cfg(all(test, unix))]
+mod test_script; // herdr-native: scripts are written by a child process.
 mod update;
 mod update_notes;
 mod vt;
@@ -50,7 +58,9 @@ const HELP: &str = "\
 herdr-app: the Herdr desktop app. With no arguments it opens the window.
 
 Usage:
-  herdr-app                        open the window
+  herdr-app                        open the saved interface (default: Kit)
+  herdr-app --classic              open the classic interface once
+  herdr-app --native               open Kit once
   herdr-app ls                     spaces, their tabs and terminals, in the open window
   herdr-app do <command> [args]    run a command: --name api --argv '[\"pi\"]', or one JSON object
   herdr-app feedback <text>        draft feedback for the person to review and send
@@ -68,10 +78,10 @@ agents. The app shows them and arranges them in spaces and tabs.
 Home: ~/.config/herdr-app (HERDR_APP_HOME picks another).
 ";
 
-/// The folder tests put their scratch data in: `HERDR_TEST_TMPDIR` if set, else /var/tmp.
+/// The test override, or the system's temporary folder on Windows and /var/tmp on Unix.
 #[cfg(test)]
 fn test_tmp() -> std::path::PathBuf {
-    std::env::var_os("HERDR_TEST_TMPDIR").map_or_else(|| "/var/tmp".into(), Into::into)
+    std::env::var_os("HERDR_TEST_TMPDIR").map_or_else(|| if cfg!(windows) { std::env::temp_dir() } else { "/var/tmp".into() }, Into::into)
 }
 
 /// A Windows window app has no console: answers to `herdr-app ls` and the
@@ -107,11 +117,32 @@ fn prepare_wsl_check() -> Result<(), String> {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    #[cfg(target_os = "macos")]
-    macos_check::startup(&args);
     #[cfg(windows)]
     if args.len() > 1 {
         attach_console();
+    }
+    #[cfg(target_os = "macos")]
+    macos_check::startup(&args);
+    if let [_, flag, command, ..] = args.as_slice()
+        && matches!(flag.as_str(), "--native" | "--classic")
+        && matches!(command.as_str(), "status" | "shot" | "ls" | "do" | "commands" | "feedback")
+    {
+        let mode = if flag == "--native" { settings::Interface::Kit } else { settings::Interface::Classic };
+        std::process::exit(control::client(&args[2..], Some(mode)));
+    }
+    #[cfg(feature = "native")]
+    match launch_mode::route(&args[1..], || settings::load_interface() == settings::Interface::Classic) {
+        launch_mode::Route::Kit | launch_mode::Route::Maintenance => {
+            if args.len() <= 2 && control::raise_running(settings::Interface::Kit) {
+                return;
+            }
+            if let Err(e) = native::run() {
+                eprintln!("herdr-app: {e:#}");
+                std::process::exit(1);
+            }
+            return;
+        }
+        launch_mode::Route::Classic | launch_mode::Route::Command => {}
     }
     // `herdr-app check <mod>` / `herdr-app types <mod>`: gpui-shell's own checker, with Herdr's module installed.
     if matches!(args.get(1).map(String::as_str), Some("check" | "types")) {
@@ -138,13 +169,14 @@ fn main() {
         return;
     }
     if matches!(args.get(1).map(String::as_str), Some("do" | "status" | "ls" | "commands" | "feedback" | "shot")) {
-        std::process::exit(control::client(&args[1..]));
+        std::process::exit(control::client(&args[1..], None));
     }
     // Anything else from a shell answers in the shell; only a bare launch opens the window.
     match args.get(1).map(String::as_str) {
         // Already open on this home: that window comes to the front.
-        None if control::raise_running() => return,
+        None | Some("--classic") if args.len() <= 2 && control::raise_running(settings::Interface::Classic) => return,
         None => {}
+        Some("--classic") if args.len() == 2 => {}
         Some("-h" | "--help" | "help") => return print!("{HELP}"),
         Some("--skill") => return print!("{}", include_str!("SKILL.md")),
         Some("-V" | "--version" | "version") => return println!("herdr-app {}", env!("CARGO_PKG_VERSION")),
@@ -252,7 +284,7 @@ fn main() {
             }
             let requests = mods::install_policy();
             if let Some(tx) = mods::request_sender() {
-                control::listen(tx);
+                control::listen(tx, settings::Interface::Classic);
             }
             match core {
                 Ok(core) => open_main(core, requests, cx),
@@ -284,7 +316,16 @@ pub fn open_main(core: std::sync::Arc<hc::Core>, requests: async_channel::Receiv
                 app_id: Some(std::env::var("HERDR_APP_ID").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "herdr-app".into())),
                 ..Default::default()
             };
-            cx.open_window(options, |window, cx| cx.new(|cx| window::AppWindow::new(core, requests, window, cx)))
+            cx.open_window(options, |window, cx| cx.new(|cx| {
+                control::activated(settings::Interface::Classic);
+                cx.observe_window_activation(window, |_, w, _| {
+                    if w.is_window_active() { control::activated(settings::Interface::Classic); }
+                }).detach();
+                window::AppWindow::new(core, requests, window, cx)
+            }))
                 .expect("cannot open the Herdr window");
-            cx.activate(true);
+            // herdr-native: a window under test must not take the keyboard from the person at this computer.
+            if std::env::var_os("HERDR_APP_BACKGROUND").is_none() {
+                cx.activate(true);
+            }
 }

@@ -1,0 +1,342 @@
+#!/usr/bin/env bash
+# Experimental Xvfb measurements. Pass trusted Kit and integrated scratch directories from kit-reference.sh.
+set -euo pipefail
+[[ $# == 2 ]] || { echo "usage: $0 KIT_REFERENCE APP_REFERENCE" >&2; exit 2; }
+for src in "$@"; do
+    [[ $src =~ ^/var/tmp/desktop-reference\.[a-zA-Z0-9]{8}$ && -O $src &&
+       $(realpath "$src") == "$src" && -f $src/processes.txt ]] || exit 2
+done
+[[ -f $1/kit.json && -f $2/integrated.png ]] || exit 2
+out=$(mktemp -d /var/tmp/desktop-history.XXXXXXXX)
+echo "$out"
+
+# Generate two synthetic Claude logs once, in the format of Kit v0.24.2 tests/seed.ts.
+# The path embedded in both copies is the same inside each private mount namespace.
+python3 -I - "$out" <<'PY'
+import json, sys
+from pathlib import Path
+for n, title in enumerate(("Huge talk", "Task 1"), 1):
+    project = f"project-{n}"
+    cwd = f"/trial/work/{project}"
+    (Path(sys.argv[1]) / "seed/work" / project).mkdir(parents=True)
+    folder = Path(sys.argv[1]) / "seed/.claude/projects" / cwd.replace("/", "-")
+    folder.mkdir(parents=True)
+    session = f"{n:08x}-0000-4000-8000-000000000000"
+    with (folder / f"{session}.jsonl").open("w") as stream:
+        for i in range(500 if n == 1 else 12):
+            for role in ("user", "assistant"):
+                uid = f"{n}-{i}-{role}"
+                if role == "user":
+                    message = dict(role=role, content=f"{title} request {i}")
+                else:
+                    text = f"## {title} response {i}\n\n" + ("Reading synthetic history. " * 12)
+                    message = dict(role=role, id=uid, stop_reason="end_turn",
+                                   content=[dict(type="text", text=text)])
+                row = dict(type=role, uuid=uid, cwd=cwd, sessionId=session, entrypoint="cli",
+                           timestamp=f"2026-01-0{n}T00:{i//60:02}:{i%60:02}Z", message=message)
+                print(json.dumps(row, separators=(",", ":")), file=stream)
+PY
+
+# Kit's reference can point to an actively rebuilt host. Freeze the same
+# host and core for both runs before starting either private desktop.
+mkdir -p "$out/seed/.local/bin"
+cp -L "$2"/.local/bin/{herdr-app,herdr-core} "$out/seed/.local/bin/"
+ln -s herdr-core "$out/seed/.local/bin/hc"
+(cd "$out/seed/.local/bin" && sha256sum herdr-app herdr-core) >"$out/host.sha256"
+for mode in kit app; do
+    src=$1
+    [[ $mode == kit ]] || src=$2
+    run=$out/$mode
+    cp -a "$out/seed" "$run"
+    mkdir -p "$run/.config/herdr-app" "$run/runtime"
+    if [[ $mode == kit ]]; then
+        cp "$src/.local/bin/herdr-kitd" "$run/.local/bin/"
+        cp -a "$src/kit" "$run/kit"
+    else
+        cp "$src/.local/bin/herdr-native-engine" "$run/.local/bin/"
+    fi
+
+    env -i HOME=/trial PATH=/trial/.local/bin:/usr/bin:/bin SHELL=/bin/bash LANG=C.UTF-8 MODE="$mode" \
+      HERDR_APP_HOME=/trial/.config/herdr-app HC_SESSION="history-$mode-$$" XDG_RUNTIME_DIR=/trial/runtime \
+      HERDR_NATIVE_HOME=/trial/state HERDR_NATIVE_LANG=en VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json \
+      bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --ro-bind /etc /etc \
+      --symlink usr/lib /lib --symlink usr/lib /lib64 --symlink usr/bin /bin --proc /proc --dev /dev \
+      --tmpfs /tmp --bind "$run" /trial --chdir /trial bash -eu <<'INNER'
+chmod 700 runtime
+Xvfb -displayfd 3 -screen 0 1400x900x24 -nolisten tcp 3>display >x.log 2>&1 &
+for i in {1..100}; do test -s display && break; sleep .1; done
+test -s display
+export DISPLAY=:$(cat display)
+if [[ $MODE == kit ]]; then
+    echo '{"frame.welcomed":true}' >"$HERDR_APP_HOME/shared.json"
+    echo '{"interface":"classic"}' >"$HERDR_APP_HOME/settings.json"
+fi
+herdr-app >app.log 2>&1 &
+pid=$!
+for i in {1..150}; do
+    kill -0 "$pid"
+    herdr-app status >status.json 2>/dev/null && break
+    sleep .2
+done
+test -s status.json
+if [[ $MODE == kit ]]; then
+    herdr-kitd setup "$HOME/kit"
+    herdr-app do layout.switch --name kit
+fi
+sleep 3
+herdr-app status >status.json
+jq -e '.layout == "kit" and (.errors|length)==0' status.json
+cat > drive.py <<'PY'
+import ctypes as c, json, os, statistics, subprocess, time
+x = c.CDLL("libX11.so.6")
+t = c.CDLL("libXtst.so.6")
+x.XOpenDisplay.restype = c.c_void_p
+display = c.c_void_p(x.XOpenDisplay(None))
+assert display
+root = x.XDefaultRootWindow(display)
+children = c.POINTER(c.c_ulong)()
+count = c.c_uint()
+parent, tree = c.c_ulong(), c.c_ulong()
+assert x.XQueryTree(display, root, c.byref(tree), c.byref(parent), c.byref(children), c.byref(count))
+windows = []
+for wid in children[:count.value]:
+    geom = [c.c_uint() for _ in range(7)]
+    if x.XGetGeometry(display, wid, *(c.byref(v) for v in geom)) and geom[3].value >= 500:
+        windows.append(wid)
+assert len(windows) == 1, windows
+x.XMoveResizeWindow(display, windows[0], 110, 60, 1180, 780)
+x.XSetInputFocus(display, windows[0], 2, 0)
+x.XSync(display, 0)
+
+def keys(*names):
+    for down, order in [(1, names), (0, reversed(names))]:
+        for name in order:
+            code = x.XKeysymToKeycode(display, x.XStringToKeysym(name.encode()))
+            assert code and t.XTestFakeKeyEvent(display, code, down, 0)
+            x.XSync(display, 0)
+    time.sleep(.06)
+
+def shot(label):
+    time.sleep(2)
+    subprocess.run(["import", "-window", "root", "-crop", "1180x780+110+60", "+repage",
+                    label + ".png"], check=True)
+
+def move(left, top):
+    assert t.XTestFakeMotionEvent(display, -1, 110 + left, 60 + top, 0)
+    x.XSync(display, 0)
+    time.sleep(.15)
+
+clock = time.monotonic_ns
+def click(button=1):
+    start = clock()
+    for down in (1, 0):
+        assert t.XTestFakeButtonEvent(display, button, down, 0)
+    x.XFlush(display)
+    return start
+
+# Xvfb depth 24 uses 32 bits per pixel. Read only the text column and
+# compare against the answer heading captured in this run of this app.
+class Image(c.Structure):
+    _fields_ = [("geometry", c.c_int * 4), ("data", c.c_void_p),
+                ("layout", c.c_int * 5), ("stride", c.c_int), ("bits", c.c_int)]
+
+x.XGetImage.restype = c.POINTER(Image)
+def pixels(y=492, height=56):
+    img = x.XGetImage(display, root, 110 + 350, 60 + y, 248, height, c.c_ulong(-1), 2)
+    assert img
+    try:
+        assert img.contents.bits == 32 and img.contents.stride == 248 * 4
+        return c.string_at(img.contents.data, img.contents.stride * height)
+    finally:
+        x.XDestroyImage(img)
+
+def ms(ns):
+    return round(ns / 1e6, 3)
+
+from pathlib import Path
+TASK_SESSION = "00000002-0000-4000-8000-000000000000"
+
+def is_task(state):
+    selected = state.get("selected_session") or {}
+    return (bool(state.get("open")) and selected.get("chat") == state["open"]
+            and selected.get("agent") == "claude" and selected.get("session") == TASK_SESSION
+            and selected.get("folder") == state.get("folder") == "/trial/work/project-2")
+
+if os.getenv("REOPEN"):
+    shot("reopened")
+    state = json.loads(Path("state/window.json").read_bytes())
+    assert is_task(state), "Reopened the wrong synthetic session"
+    assert pixels() == Path("task.rgb").read_bytes(), "Expected the short chat after reopening"
+    raise SystemExit
+
+templates = {}
+
+shot("start")
+for query in ("huge talk", "task 1"):
+    keys("Control_L", "Shift_L", "k")
+    time.sleep(.4)
+    for letter in query:
+        keys("space" if letter == " " else letter)
+    label = query.split()[0]
+    shot("search-" + label)
+    # Click the first result only. Never send Return or submit a draft.
+    y = 240 if os.environ["MODE"] == "kit" else 160
+    move(460, y)
+    click()
+    shot("open-" + label)
+
+    templates[label] = pixels()
+    if label == "task" and os.environ["MODE"] == "app":
+        # Pair the pixel sample with the persisted synthetic session ID;
+        # identical pixels from another chat must not make this pass.
+        deadline = time.monotonic() + 2
+        while True:
+            path = Path("state/window.json")
+            if path.is_file() and is_task(json.loads(path.read_bytes())):
+                break
+            assert time.monotonic() < deadline, "Task 1 session was not persisted"
+            time.sleep(.05)
+
+assert templates["task"] != templates["huge"], "Indistinguishable answers"
+poll_ns = 5_000_000
+def switch(label):
+    move(80, 238 if label == "huge" else 156)
+    target = templates[label]
+    assert pixels() != target, "Already showing target"
+    start = previous = click()
+    switch.clicked = start
+    gaps = []
+    while True:
+        observed = pixels()
+        now = clock()
+        gaps.append(now - previous)
+        previous = now
+        if observed == target:
+            return dict(target=label, elapsed_ms=ms(now - start), max_poll_gap_ms=ms(max(gaps)))
+        if now - start > 5_000_000_000:
+            shot("miss-" + label)
+            raise RuntimeError(f"No matching {label} answer within 5 seconds")
+        time.sleep(poll_ns / 1e9)
+
+# First revisit of each chat warms the caches. Leave the long one visible.
+for label in ("huge", "task", "huge"):
+    switch(label)
+shot("back-huge")
+switches = [switch(label) for _ in range(8) for label in ("task", "huge")]
+move(700, 420)
+assert pixels() == templates["huge"]
+
+# Sample while injecting 20 wheel ticks, then keep sampling through settling.
+# Record each visible change, not compositor frames or inferred FPS.
+last = pixels(100, 520)
+events, changes, samples, frames = [], [], [], [last]
+start = clock()
+while True:
+    if len(events) < 20 and (not events or clock() - events[-1] >= 40_000_000):
+        events.append(click(4))
+    current = pixels(100, 520)
+    now = clock()
+    samples.append(now)
+    if current != last:
+        changes.append(now)
+        frames.append(current)
+        last = current
+    if len(events) == 20 and now - events[-1] >= 750_000_000:
+        break
+    time.sleep(poll_ns / 1e9)
+shot("scroll-huge")
+assert changes and last == pixels(100, 520), "Missing or unsettled scroll"
+
+def intervals(times):
+    return [ms(b - a) for a, b in zip(times, times[1:])]
+
+# Recover downward movement of text by matching whole RGB rows between
+# samples. Include the heading and surrounding whitespace. Report missing data on ambiguous jumps,
+# rather than assuming a fixed pixel distance per wheel tick.
+def shift(before, after):
+    stride = 248 * 4
+    def rows(data):
+        return [data[i:i+stride] for i in range(0, len(data), stride)]
+    old, new = rows(before), rows(after)
+    # Up to two normal wheel ticks. Larger shifts could match the next
+    # repeated paragraph, so require a unique match on the numbered heading.
+    offsets = []
+    for dy in range(1, 161):
+        if all(a == b for a, b in zip(old[30:340], new[30+dy:340+dy])):
+            offsets.append(dy)
+    return offsets[0] if len(offsets) == 1 else None
+
+shifts = [shift(a, b) for a, b in zip(frames, frames[1:])]
+result = dict(mode=os.environ["MODE"], switches=switches,
+              median_ms={label: statistics.median(s["elapsed_ms"] for s in switches
+                                                  if s["target"] == label) for label in templates},
+              scroll=dict(shifts_px=shifts, total_px=sum(shifts) if None not in shifts else None,
+                          wheel_ms=[ms(t - start) for t in events],
+                          changes_ms=[ms(t - start) for t in changes],
+                          max_poll_gap_ms=max(intervals(samples)),
+                          max_visible_gap_ms=max(intervals([events[0], *changes]))))
+with open("history.json", "w") as stream:
+    json.dump(result, stream, indent=2)
+print(json.dumps(result), flush=True)
+if os.environ["MODE"] == "app":
+    # Test the real quit hook while the 400 ms autosave is pending.
+    import select
+    path = Path("state/window.json")
+    before = json.loads(path.read_bytes())
+    assert before["folder"] == "/trial/work/project-1"
+
+    class ClientMessage(c.Structure):
+        _fields_ = [("type", c.c_int), ("serial", c.c_ulong), ("send", c.c_int),
+                    ("display", c.c_void_p), ("window", c.c_ulong), ("message", c.c_ulong),
+                    ("format", c.c_int), ("data", c.c_long * 5)]
+
+    class Event(c.Union):
+        _fields_ = [("client", ClientMessage), ("pad", c.c_long * 24)]
+
+    event = Event()
+    event.client = ClientMessage(33, 0, 1, display, windows[0],
+                                 x.XInternAtom(display, b"WM_PROTOCOLS", 0), 32)
+    event.client.data[0] = x.XInternAtom(display, b"WM_DELETE_WINDOW", 0)
+    # The long answer was scrolled. Switch to the short one and confirm
+    # its pixels changed before requesting a normal window close.
+    tabs = before["thread_tabs"]
+    assert set(tabs) == {"/trial/work/project-1", "/trial/work/project-2"}
+    for ids in tabs.values():
+        assert len(ids) == 1 and isinstance(ids[0], str) and ids[0]
+    target = tabs["/trial/work/project-2"][0]
+    assert before["open"] == tabs[before["folder"]][0] != target
+    Path("task.rgb").write_bytes(templates["task"])
+    poll = select.poll()
+    poll.register(os.pidfd_open(int(os.environ["WINDOW_PID"])), select.POLLIN)
+    switch("task")
+    assert json.loads(path.read_bytes())["open"] == before["open"], "Already saved"
+    assert x.XSendEvent(display, windows[0], 0, 0, c.byref(event))
+    x.XSync(display, 0)
+    assert poll.poll(3000), "Window process did not exit"
+    elapsed = ms(clock() - switch.clicked)
+    print("Click to exit (ms)", elapsed, flush=True)
+    assert elapsed < 400, "Did not exit within the autosave delay"
+    saved = json.loads(path.read_bytes())
+    assert saved["open"] == target and saved["thread_tabs"] == tabs
+    assert is_task(saved), "Closed with the wrong synthetic session"
+PY
+WINDOW_PID="$pid" python3 -I drive.py
+if [[ $MODE == app ]]; then
+    wait "$pid"
+    cp state/window.json closed.json
+    herdr-app >reopen.log 2>&1 &
+    pid=$!
+    for i in {1..100}; do
+        kill -0 "$pid"
+        herdr-app status >reopened.json 2>/dev/null && break
+        sleep .2
+    done
+    jq -e '.chat and .cwd=="/trial/work/project-2"' reopened.json
+    sleep 2
+    REOPEN=1 python3 -I drive.py
+    jq -e --slurpfile prev closed.json '.open==$prev[0].open and
+        .thread_tabs==$prev[0].thread_tabs' state/window.json
+fi
+kill -0 "$pid"
+INNER
+done

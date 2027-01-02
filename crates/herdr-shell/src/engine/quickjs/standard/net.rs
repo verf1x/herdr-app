@@ -58,7 +58,10 @@ fn connect<'js>(ctx: Ctx<'js>, host_name: String, port: u16) -> Result<Promise<'
         let (stream, _) = network_connect::connect_tcp(&host_name, port, TIMEOUT, &operation)?;
         let stream = Async::new(stream)
             .map_err(|error| format!("setting up socket I/O for {operation} failed: {error}"))?;
+        let (cancel_read, closed) = async_channel::bounded(1);
         Ok(Socket {
+            cancel_read,
+            closed,
             stream,
             read: Mutex::new(()),
             write: Mutex::new(()),
@@ -68,6 +71,8 @@ fn connect<'js>(ctx: Ctx<'js>, host_name: String, port: u16) -> Result<Promise<'
 
 struct Socket {
     stream: Async<TcpStream>,
+    cancel_read: async_channel::Sender<()>,
+    closed: async_channel::Receiver<()>,
     read: Mutex<()>,
     write: Mutex<()>,
 }
@@ -143,7 +148,12 @@ impl<'js> IntoJs<'js> for Socket {
                     scheduler::awaiting(&ctx, "socket.read(size)", async move {
                         let _read = stream.read.lock().await;
                         let mut bytes = vec![0; size];
-                        let count = socket_io((&stream.stream).read(&mut bytes))
+                        // Winsock shutdown alone may leave a pending read asleep.
+                        let count =
+                            socket_io(future::or((&stream.stream).read(&mut bytes), async {
+                                let _ = stream.closed.recv().await;
+                                Ok(0)
+                            }))
                             .await
                             .map_err(|error| format!("socket read failed: {error}"))?;
                         if count == 0 {
@@ -158,6 +168,7 @@ impl<'js> IntoJs<'js> for Socket {
         socket.set(
             "close",
             Func::from(move || {
+                connection.cancel_read.close();
                 let _ = connection.stream.get_ref().shutdown(Shutdown::Both);
             }),
         )?;

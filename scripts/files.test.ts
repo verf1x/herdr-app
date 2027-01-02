@@ -113,12 +113,21 @@ test("Files follows directory links one level at a time", async () => {
     await writeFile(join(target, "0.9.0", "STORY.md"), "story preview");
     await mkdir(join(root, ".hidden"));
     await writeFile(join(root, "ordinary.txt"), "ordinary");
-    await symlink("versions", join(root, ".kb"), "dir");
+    // Windows without Developer Mode rejects symlinks. Junctions also expose
+    // reparse points, including targets that cannot be opened as directories.
+    let junctions = false;
+    try {
+      await symlink("versions", join(root, ".kb"), "dir");
+    } catch (error) {
+      if (process.platform !== "win32" || (error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+      junctions = true;
+      await symlink(target, join(root, ".kb"), "junction");
+    }
     if (process.platform === "win32") await symlink(target, join(root, "junction"), "junction");
-    await symlink(join(root, "ordinary.txt"), join(root, "file-link"), "file");
-    await symlink(join(root, "missing"), join(root, "dangling"), "dir");
+    await symlink(join(root, "ordinary.txt"), join(root, "file-link"), junctions ? "junction" : "file");
+    await symlink(join(root, "missing"), join(root, "dangling"), junctions ? "junction" : "dir");
     // A cycle must be listed without recursively walking it.
-    await symlink(target, join(target, "loop"), "dir");
+    await symlink(target, join(target, "loop"), junctions ? "junction" : "dir");
 
     const entries = await directory(root, null);
     expect(entries).toHaveLength(process.platform === "win32" ? 7 : 6);

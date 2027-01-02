@@ -1,5 +1,6 @@
 [workspace]
-members = ["crates/ghostty-sys", "crates/herdr-shell"]
+default-members = [".", "crates/engine"]
+members = ["crates/agents", "crates/client", "crates/desk", "crates/engine", "crates/feed", "crates/papers", "crates/phrases", "crates/refresh", "crates/ghostty-sys", "crates/herdr-shell", "crates/talk", "crates/web"]
 exclude = ["vendor/gpui-kit", "vendor/gpui-pre", "vendor/gpui-pre-wgpu", "vendor/gpui-pre-apple", "vendor/gpui-pre-linux", "vendor/gpui-pre-macos", "vendor/gpui-pre-windows", "vendor/quickjs-jit-runtime", "vendor/zed-xim", "vendor/xim-ctext"]
 resolver = "2"
 
@@ -16,6 +17,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+desk = { path = "crates/desk", optional = true }
+feed = { path = "crates/feed", optional = true }
 ghostty-sys = { path = "crates/ghostty-sys" }
 gpui = { package = "gpui-pre", version = "=0.3.14", features = ["render-to-image"] }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", features = ["font-kit", "x11", "wayland", "runtime_shaders"] }
@@ -38,15 +41,31 @@ regex = "1"
 notify = "7"
 sha2 = "0.10"
 
+[features]
+default = ["native"]
+native = ["dep:desk", "dep:feed"]
+# A build that `bench/` can drive and time (src/drive.rs); the ordinary one carries none of it.
+bench = ["gpui/profiler"]
+
 [[test]]
 name = "shot_pixels"
 path = "tests/shot_pixels.rs"
+harness = false
+
+[[test]]
+name = "native_clipboard"
+path = "tests/native_clipboard.rs"
 harness = false
 
 [dev-dependencies]
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", features = ["test-support"] }
 gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] }
 herdr-shell = { path = "crates/herdr-shell", features = ["render-test-support"] }
+# herdr-native: tests speak the engine client's words and drive an isolated desktop.
+client = { path = "crates/client" }
+
+[target.'cfg(unix)'.dev-dependencies]
+zbus = "5.19.3"
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 gpui_wgpu = { package = "gpui-pre-wgpu", path = "vendor/gpui-pre-wgpu", features = ["test-support"] }
@@ -70,7 +89,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["N
 gpui_windows = { package = "gpui-pre-windows", version = "=0.3.14", features = ["render-to-image"] }
 uds_windows = "1.2"
 raw-window-handle = "0.6"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Console", "Win32_System_Com", "Win32_Media_Multimedia"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Console", "Win32_System_Com", "Win32_System_Diagnostics_ToolHelp", "Win32_Media_Multimedia"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
@@ -104,6 +123,11 @@ strip = "none"
 
 [profile.dev.package."*"]
 opt-level = 2
+
+# With debug info off Cargo strips this proc macro too. On macOS that
+# can leave a misaligned LINKEDIT string pool and rustc cannot load it.
+[profile.dev.package.quickjs-jit-macro]
+strip = "none"
 
 # Workspace members are excluded from `"*"`; keep the mod runtime optimized in dev/sandbox builds.
 [profile.dev.package.herdr-shell]

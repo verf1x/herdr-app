@@ -115,7 +115,7 @@ pub fn shell() -> String {
     std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into())
 }
 
-fn unix_agent_argv(sh: String, cmd: Vec<String>, login: bool) -> Vec<String> {
+pub(crate) fn unix_agent_argv(sh: String, cmd: Vec<String>, login: bool) -> Vec<String> {
     let name = std::path::Path::new(&sh).file_name().and_then(|s| s.to_str());
     if !matches!(name, Some("sh" | "bash" | "zsh" | "dash" | "ksh" | "fish")) {
         // Other shells cannot parse our wrapper: sh uses the same runtime PATH as the
@@ -846,6 +846,11 @@ impl AppWindow {
                                 }
                             };
                             let _ = reply.send(body);
+                            continue;
+                        }
+                        #[cfg(feature = "bench")]
+                        if let Some(steps) = cmd.get("drive") {
+                            let _ = reply.send(crate::drive::run(steps, cx).await);
                             continue;
                         }
                         Request::Control { cmd, reply }
@@ -2159,7 +2164,15 @@ impl AppWindow {
         let project = copy.inst.props.get("overlay").and_then(Value::as_str)
             .and_then(|id| self.overlays.iter().find(|o| o.id == id)).and_then(|o| o.project.clone())
             .or_else(|| self.project_owner(&copy.inst.name));
-        copy.id = mods::prepare_load(&copy.inst, project);
+        copy.id = if let Some(owner) = project {
+            let Some(approval) = self.project_approval(&owner).filter(|approval| approval.current()) else {
+                copy.error = Some("Project mod approval changed".into());
+                return copy;
+            };
+            mods::prepare_load(&copy.inst, Some((owner, approval)))
+        } else {
+            mods::prepare_load(&copy.inst, None)
+        };
         self.mod_stamps.borrow_mut().entry(copy.inst.name.clone()).or_insert_with(|| crate::files::mod_stamp(&folder.dir));
         match runtime.try_load(&folder.dir, window, cx) {
             Ok(root) => {
@@ -3537,6 +3550,7 @@ impl AppWindow {
         let Some(command) = crate::commands::find(name) else {
             // `<mod>.<command>` goes to that mod's nextCommand().
             if let Some((m, c)) = name.split_once('.')
+                && (self.project_owner(m).is_none() || self.project_request_current(m))
                 && mods::send_command(m, c)
             {
                 return json!({ "ok": true });
@@ -4716,6 +4730,12 @@ impl AppWindow {
             cx.notify();
             return;
         }
+        self.close_panel_overlay(id, window, cx);
+    }
+
+    // Project teardown targets an actual overlay, even if its ID also names
+    // a system notification. Do not consume the notification's action.
+    fn close_panel_overlay(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(k) = self.overlays.iter().find(|o| o.id == id).and_then(|o| o.key.clone()) {
             movable::forget(&self.layout_name, &k);
         }
@@ -4774,8 +4794,13 @@ impl AppWindow {
 
     fn handle(&mut self, req: Request, window: &mut Window, cx: &mut Context<Self>) {
         match req {
-            Request::FromProject { owner, request } => {
-                if self.project_owner(&owner).is_none() { return; }
+            queued @ Request::IfApproved(_) => {
+                if let Some(action) = queued.at_delivery() { self.handle(action, window, cx); }
+            }
+            Request::FromProject { owner, generation, request } => {
+                if !self.project_approval(&owner).is_some_and(|approval| {
+                    approval.generation() == generation && approval.current()
+                }) { return; }
                 self.projects.opener = Some(owner);
                 self.handle(*request, window, cx);
                 self.projects.opener = None;
@@ -4911,6 +4936,9 @@ impl AppWindow {
         // With file events the disk is only checked now and then, in case one
         // was missed.
         self.polls += 1;
+        if self.polls.is_multiple_of(5) {
+            self.poll_project_decisions(window, cx);
+        }
         if self.polls.is_multiple_of(25) {
             self.observe();
         }
@@ -5746,6 +5774,31 @@ impl AppWindow {
         }
     }
 
+    fn kit_controls(&self, cx: &mut Context<Self>) -> Div {
+        let button = |id: &'static str, label: &'static str| {
+            div().id(id).role(gpui::Role::Button).aria_label(label.to_owned())
+                .debug_selector(move || id.into())
+                .cursor_pointer().rounded_md().px(settings::z(10.)).py(settings::z(5.))
+                .border_1().border_color(c("border")).hover(|d| d.bg(c("raised"))).child(label)
+        };
+        div().flex().flex_none().items_center().justify_end().gap(settings::z(8.))
+            .p(settings::z(8.)).text_size(settings::z(13.)).text_color(c("foreground"))
+            .child(button("open-chats", "Open chats").on_click(cx.listener(|this, _, window, cx| {
+                match std::env::current_exe().and_then(|exe| crate::spawn::command(exe).arg("--native").spawn()) {
+                    Ok(mut child) => { std::thread::spawn(move || child.wait()); }
+                    Err(error) => this.command_error("Open chats", &error.to_string(), window, cx),
+                }
+            })))
+            .child(button("kit-next-launch", "Use Kit on next launch").on_click(cx.listener(|this, _, window, cx| {
+                if let Err(error) = settings::remember_interface(settings::Interface::Kit) {
+                    this.command_error("Save interface", &error.to_string(), window, cx);
+                    return;
+                }
+                let spec = json!({"kind":"toast", "notification":{"title":"Kit will open on next launch"}});
+                this.open_overlay(mods::new_overlay_id(), spec, window, cx);
+            })))
+    }
+
     fn render_overlays(&self, viewport: Size<Pixels>, rendered_dividers: &mut HashSet<(String, usize)>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut windows = Vec::new();
         let mut overlays = Vec::new();
@@ -5809,7 +5862,8 @@ impl AppWindow {
                 })))
                 .when(o.kind != OverlayKind::Window, |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
                 .when(project_modal, |d| d.on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
-                .child(content);
+                .child(content)
+                .when(o.frame && o.id == "settings", |d| d.flex_col().child(self.kit_controls(cx)));
             match o.kind {
                 OverlayKind::Window => windows.push(self.render_window(o, body, viewport, cx)),
                 OverlayKind::Dialog => overlays.push(
@@ -6069,7 +6123,7 @@ fn remember_pane(history: &mut Vec<String>, id: &str) {
 
 /// Prefer the most recently focused pane along the nearest edge. Unvisited
 /// panes fall back to overlap and layout order, ignoring subpixel split noise.
-fn nearest(cur: Bounds<Pixels>, dir: &str, candidates: impl IntoIterator<Item = (String, Bounds<Pixels>)>, history: &[String]) -> Option<String> {
+pub(crate) fn nearest(cur: Bounds<Pixels>, dir: &str, candidates: impl IntoIterator<Item = (String, Bounds<Pixels>)>, history: &[String]) -> Option<String> {
     let overlap = |a0: Pixels, a1: Pixels, b0: Pixels, b1: Pixels| f32::from(a1.min(b1) - a0.max(b0)).max(0.0);
     let cmp = |a: f32, b: f32| if (a - b).abs() < 1.0 { std::cmp::Ordering::Equal } else { a.total_cmp(&b) };
     candidates
@@ -6238,7 +6292,7 @@ fn reconnect_wait(distro: Option<&str>, failures: u32) -> (Duration, Option<Stri
 }
 
 /// A failed implicit folder gets one retry in the machine's home, without local probes.
-fn run_following_folder(mut folder: String, follow: bool, on: Option<&str>, mut run: impl FnMut(Option<String>) -> anyhow::Result<String>) -> anyhow::Result<(String, String)> {
+pub(crate) fn run_following_folder(mut folder: String, follow: bool, on: Option<&str>, mut run: impl FnMut(Option<String>) -> anyhow::Result<String>) -> anyhow::Result<(String, String)> {
     let result = run(Some(folder.clone()).filter(|f| !f.is_empty()));
     let address = match result {
         // A missing folder and a missing program both report spawn_failed. The holder's
@@ -7192,14 +7246,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn other_shells_run_the_command_on_the_app_path_then_return_to_the_shell() {
-        use std::os::unix::fs::PermissionsExt;
         let temp = if cfg!(target_os = "linux") { std::path::PathBuf::from("/var/tmp") } else { std::env::temp_dir() };
         let dir = temp.join(format!("herdr-other-shell-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         // Stands in for nushell: it would fail on sh syntax, so it only records how it was started.
         let nu = dir.join("nu");
-        std::fs::write(&nu, "#!/bin/sh\nprintf 'shell:%s\\n' \"$@\"\n").unwrap();
-        std::fs::set_permissions(&nu, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script::write(&nu, "#!/bin/sh\nprintf 'shell:%s\\n' \"$@\"\n"); // herdr-native: a child writes it.
         let task = "a 'quoted' task; $(not-a-command)\nnext line";
         // `env` is found only on this PATH, not on the PATH the terminal starts with.
         let cmd = vec!["env".to_owned(), "printf".to_owned(), "[%s]\n".to_owned(), task.to_owned(), "".to_owned()];
@@ -7581,7 +7633,7 @@ mod tests {
             assert_eq!(this.project_palette(window, cx)[0]["id"], id);
             this.run("mod.open", json!({"name":id}), window, cx);
             assert!(this.shown_overlays().any(|o| o.kind == super::OverlayKind::Window));
-            this.handle(Request::FromProject {owner:id.clone(), request:Box::new(Request::OpenOverlay {
+            this.handle(Request::FromProject {owner:id.clone(), generation:offer.digest.clone(), request:Box::new(Request::OpenOverlay {
                 id:"layout".into(), spec:json!({"kind":"window","layout":{"type":"block","content":{"mod":"heavy"}}})
             })}, window, cx);
             let slot = format!("overlay:mod-{id}");
@@ -7613,7 +7665,7 @@ mod tests {
             this.close_overlay("mod-heavy", window, cx);
             let denied = this.run_as("mod.open", json!({"name":id}), false, window, cx);
             assert!(denied["error"].as_str().unwrap().contains("another project"));
-            this.handle(Request::FromProject {owner:id.clone(), request:Box::new(Request::OpenOverlay {
+            this.handle(Request::FromProject {owner:id.clone(), generation:offer.digest.clone(), request:Box::new(Request::OpenOverlay {
                 id:"hidden".into(), spec:json!({"kind":"popup","mod":"heavy"})
             })}, window, cx);
             assert!(!this.shown_overlays().any(|o| o.kind.modal_keys()));
@@ -7624,9 +7676,20 @@ mod tests {
             assert!(this.copies.contains_key("overlay:hidden"));
             this.close_overlay("hidden", window, cx);
             assert_eq!(this.copies[&slot].id, instance);
+            this.handle(Request::FromProject {owner:id.clone(), generation:offer.digest.clone(), request:Box::new(Request::OpenOverlay {
+                id:"core-update-error".into(), spec:json!({"kind":"window","mod":"heavy"})
+            })}, window, cx);
+            assert!(this.shown_overlays().any(|o| o.id == "core-update-error" && o.project.as_ref() == Some(&id)));
+            let child = &this.copies["overlay:core-update-error"];
+            assert_eq!(child.inst.name, "heavy");
+            assert!(child.root.is_some());
+            this.notification_actions.push_back(("layout".into(), json!({"command":"app.help"})));
             instance
         }));
         cx.run_until_parked();
+        let queued = Request::FromProject {owner:id.clone(), generation:offer.digest.clone(), request:Box::new(Request::OpenOverlay {
+            id:"queued-by-old-copy".into(), spec:json!({"kind":"window","mod":"heavy"})
+        })};
         std::fs::write(dir.join("main.js"), heavy_mod(1, 1)).unwrap();
         let update = crate::project_mods::offer(repo, &records[repo]).unwrap().unwrap();
         let (records, _) = update.decide(&home, true).unwrap();
@@ -7634,6 +7697,17 @@ mod tests {
             let views = crate::project_mods::views(&home, &records);
             for task in this.apply_projects(Some(repo), records, views, window, cx) { task.detach(); }
             assert_ne!(this.copies[&format!("overlay:mod-{id}")].id, instance);
+            assert!(!this.overlays.iter().any(|o| o.id == "core-update-error"));
+            assert!(!this.copies.contains_key("overlay:core-update-error"));
+            assert!(!this.overlays.iter().any(|o| o.id == "layout"));
+            assert_eq!(this.take_notification_action("layout"), Some(json!({"command":"app.help"})));
+            this.handle(queued, window, cx);
+            assert!(!this.overlays.iter().any(|o| o.id == "queued-by-old-copy"));
+            this.handle(Request::FromProject {owner:id.clone(), generation:update.digest.clone(), request:Box::new(Request::OpenOverlay {
+                id:"queued-by-current-copy".into(), spec:json!({"kind":"window","mod":"heavy"})
+            })}, window, cx);
+            assert!(this.overlays.iter().any(|o| o.id == "queued-by-current-copy"));
+            this.close_overlay("queued-by-current-copy", window, cx);
             let saved = Node::block("saved", Content::Mod { name: id.clone(), props: json!({}) });
             this.model.add_tab_unselected("s", Tab::with_pane("saved-tab", "", saved));
             for task in this.apply_projects(Some("another"), Default::default(), Default::default(), window, cx) { task.detach(); }
@@ -7646,6 +7720,148 @@ mod tests {
             cx.run_until_parked();
         }
         assert_eq!(view.update(cx, |this, _| this.overlays.iter().filter(|o| o.kind == super::OverlayKind::Toast).count()), 1);
+    }
+
+    #[test]
+    fn classic_rechecks_approval_while_a_project_pane_has_focus() {
+        in_own_process("focused_project_removal");
+    }
+
+    #[gpui::test]
+    fn focused_project_removal(cx: &mut gpui::TestAppContext) {
+        if !running_alone("focused_project_removal") { return; }
+        use crate::project_mods as project;
+        use serde_json::json;
+        use super::{Content, Node, Tab};
+
+        let home = crate::mods::app_dir();
+        let checkout = home.join("repo");
+        let dir = checkout.join(".herdr/mods/probe");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(crate::spawn::command("git").arg("init").arg(&checkout).status().unwrap().success());
+        std::fs::write(dir.join("main.js"), r#"import { View, div } from "gpui-kit";
+            export default class extends View {
+                init(_, cx) { this.input = cx.focus_handle(); this.input.focus(); }
+                render() { return div().size_full().track_focus(this.input); }
+            }"#).unwrap();
+        let repo = project::main_checkout(checkout.to_str().unwrap()).unwrap().unwrap();
+        let offer = project::offer(&repo, &Default::default()).unwrap().unwrap();
+        let (records, _) = offer.decide(&home, true).unwrap();
+        let id = project::views(&home, &records).into_keys().next().unwrap();
+        let (view, cx) = open_window(cx, "heavy", &heavy_mod(0, 1),
+            json!({"id":"main","type":"block","content":{"tab":"active"}}));
+        cx.run_until_parked();
+        view.update_in(cx, |this, window, cx| {
+            this.model.add_space("s", "", &repo, Tab::new("tb", "", "shell", "t1"));
+            let pane = Node::block("probe", Content::Mod { name: id, props: json!({}) });
+            this.model.add_tab("s", Tab::with_pane("probe-tab", "", pane));
+            this.sync(window, cx);
+        });
+        cx.run_until_parked();
+        view.update_in(cx, |this, window, cx| {
+            assert!(this.copies["probe"].root.is_some());
+            assert!(this.focused_terminal(window, cx).is_none());
+        });
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        let removal = project::offer(&repo, &records[&repo]).unwrap().unwrap();
+        removal.decide_current(&home, &repo, true).unwrap();
+        // No terminal activity, file event, manual rescan or focus change.
+        for _ in 0..10 {
+            cx.executor().advance_clock(std::time::Duration::from_millis(400));
+            cx.run_until_parked();
+        }
+        view.update(cx, |this, _| {
+            assert!(this.model.tab_of("probe").is_none());
+            assert!(!this.copies.contains_key("probe"));
+            assert!(this.model.tab_of("shell").is_some());
+        });
+    }
+
+    #[test]
+    fn kit_removal_blocks_classic_project_mods() {
+        in_own_process("project_removal_from_kit");
+    }
+
+    #[gpui::test]
+    fn project_removal_from_kit(cx: &mut gpui::TestAppContext) {
+        if !running_alone("project_removal_from_kit") { return; }
+        use super::{Request, Tab};
+        use crate::project_mods as project;
+        use serde_json::json;
+        let home = crate::mods::app_dir();
+        let checkout = home.join("repo");
+        let dir = checkout.join(".herdr/mods/probe");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(crate::spawn::command("git").arg("init").arg(&checkout).status().unwrap().success());
+        std::fs::write(dir.join("main.js"), r#"
+import {exec, nextCommand, setShared} from "herdr";
+export default function App() {
+  (async () => {
+    setShared("project.removal.hits", 1);
+    await nextCommand();
+    try { setShared("project.removal.hits", 2); }
+    catch (error) { if (!String(error).includes("Project mod approval changed")) return; }
+    try { await exec("herdr_test_missing_command_638", []); }
+    catch (error) {
+      // A revoked copy cannot write a result back to shared storage.
+      if (String(error).includes("Project mod approval changed")) await nextCommand();
+    }
+  })();
+  return null;
+}
+"#).unwrap();
+        let cwd = checkout.to_str().unwrap();
+        let repo = project::main_checkout(cwd).unwrap().unwrap();
+        let offer = project::offer(&repo, &Default::default()).unwrap().unwrap();
+        let (view, cx) = open_heavy(cx, 1);
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            this.model.add_space("s", "", cwd, Tab::new("tb", "", "shell", "t1"));
+            this.cwds.insert("t1".into(), cwd.into());
+            this.track_projects(window, cx, true);
+        }));
+        cx.run_until_parked();
+        // Classic already shows the offer when Kit approves the mod.
+        // No focus change, command or filesystem rescan in Classic.
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            assert!(this.project_palette(window, cx).is_empty());
+        }));
+        let (records, _) = offer.decide(&home, true).unwrap();
+        let id = project::views(&home, &records).into_keys().next().unwrap();
+        for _ in 0..10 {
+            cx.executor().advance_clock(std::time::Duration::from_millis(400));
+            cx.run_until_parked();
+        }
+        let copy = cx.update(|window, cx| view.update(cx, |this, cx| {
+            assert_eq!(this.project_palette(window, cx)[0]["id"], id);
+            this.run("mod.open", json!({"name":id}), window, cx);
+            this.copies[&format!("overlay:mod-{id}")].id
+        }));
+        cx.run_until_parked();
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        let removal = project::offer(&repo, &records[&repo]).unwrap().unwrap();
+        assert_eq!(crate::mods::shared("project.removal.hits"), Some(json!(1)));
+        removal.decide_current(&home, cwd, true).unwrap();
+        assert!(crate::mods::send_command_to(copy, "continue"));
+        assert!(crate::mods::send_command_to(copy, "acknowledge denial"));
+        cx.run_until_parked();
+        assert_eq!(crate::mods::shared("project.removal.hits"), Some(json!(1)));
+        assert!(crate::mods::command_consumed(copy), "exec did not report revoked approval");
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            this.handle(Request::FromProject {owner:id.clone(), generation:offer.digest.clone(), request:Box::new(Request::OpenOverlay {
+                id:"revoked".into(), spec:json!({"kind":"window","mod":"heavy"})
+            })}, window, cx);
+            assert!(!this.overlays.iter().any(|o| o.id == "revoked"));
+            let denied = this.run_as("mod.open", json!({"name":id}), false, window, cx);
+            assert!(denied.get("error").is_some());
+            this.track_projects(window, cx, true);
+        }));
+        cx.run_until_parked();
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            assert!(!this.copies.contains_key(&format!("overlay:mod-{id}")));
+            assert!(this.project_palette(window, cx).is_empty());
+        }));
     }
 
     #[test]
@@ -8225,6 +8441,11 @@ export default class TestSettings extends Settings {
         };
         assert!(settings_order(cx));
         assert!(!selection(cx));
+        crate::settings::remember_interface(crate::settings::Interface::Classic).unwrap();
+        assert!(cx.debug_bounds("open-chats").is_some());
+        let button = cx.debug_bounds("kit-next-launch").unwrap();
+        cx.simulate_click(button.center(), Default::default());
+        assert_eq!(crate::settings::load_interface(), crate::settings::Interface::Kit);
         let path = crate::settings::path();
         let text = r#"{"layouts":{"test":{"compact":true,"unused":"preserved"}}}"#;
         std::fs::write(&path, text).unwrap();

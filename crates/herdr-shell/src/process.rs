@@ -586,12 +586,8 @@ mod tests {
     fn windows_timeout_terminates_the_job() {
         let started = Instant::now();
         let error = run_bounded(
-            "cmd.exe",
-            &[
-                "/D".into(),
-                "/C".into(),
-                "ping.exe -n 20 127.0.0.1 >NUL".into(),
-            ],
+            "ping.exe",
+            &["-n".into(), "20".into(), "127.0.0.1".into()],
             Limits::for_test(Duration::from_millis(100), 1024),
             Cancellation::new(),
         )
@@ -608,12 +604,8 @@ mod tests {
         cancellation.cancel();
         let started = Instant::now();
         let error = run_bounded(
-            "cmd.exe",
-            &[
-                "/D".into(),
-                "/C".into(),
-                "ping.exe -n 20 127.0.0.1 >NUL".into(),
-            ],
+            "ping.exe",
+            &["-n".into(), "20".into(), "127.0.0.1".into()],
             Limits::for_test(Duration::from_secs(2), 1024),
             cancellation,
         )
@@ -637,11 +629,19 @@ mod tests {
         std::fs::create_dir_all(&directory).unwrap();
         let child_script = directory.join("child.cmd");
         let parent_script = directory.join("parent.cmd");
+        let started = directory.join("descendant-started");
         let marker = directory.join("descendant-survived");
+        // The child has no PATH. Resolve both tools before starting the job.
+        let system =
+            std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        let ping = system.join("ping.exe");
+        let cmd = system.join("cmd.exe");
         std::fs::write(
             &child_script,
             format!(
-                "@ping.exe -n 3 127.0.0.1 >NUL\r\n@echo survived>\"{}\"\r\n",
+                "@echo started>\"{}\"\r\n@\"{}\" -n 3 127.0.0.1 >NUL\r\n@echo survived>\"{}\"\r\n",
+                started.display(),
+                ping.display(),
                 marker.display()
             ),
         )
@@ -649,8 +649,10 @@ mod tests {
         std::fs::write(
             &parent_script,
             format!(
-                "@start \"\" /B cmd.exe /D /C call \"{}\"\r\n@ping.exe -n 20 127.0.0.1 >NUL\r\n",
-                child_script.display()
+                "@start \"\" /B \"{}\" /D /C call \"{}\"\r\n@\"{}\" -n 20 127.0.0.1 >NUL\r\n",
+                cmd.display(),
+                child_script.display(),
+                ping.display()
             ),
         )
         .unwrap();
@@ -662,11 +664,12 @@ mod tests {
                 "/C".into(),
                 parent_script.into_os_string().into_string().unwrap(),
             ],
-            Limits::for_test(Duration::from_millis(100), 1024),
+            Limits::for_test(Duration::from_secs(1), 1024),
             Cancellation::new(),
         )
         .expect_err("timeout");
         assert!(error.contains("timed out"), "{error}");
+        assert!(started.is_file(), "the child process never started");
         std::thread::sleep(Duration::from_secs(3));
         assert!(
             !marker.exists(),

@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Smoke-test a trusted local Linux candidate, never the user's installation.
+set -euo pipefail
+candidate=$(realpath "${1:?pass the candidate directory}")
+out=$(realpath -m "${2:?pass a new output directory}")
+mkdir "$out"
+(cd "$candidate" && sha256sum -c SHA256SUMS)
+root=$(mktemp -d /tmp/herdr-offline.XXXXXXXX)
+trap 'rm -rf -- "$root"' EXIT
+cd "$root"
+bsdtar -xf "$candidate"/herdr-desktop-linux-*.zip
+chmod +x bin/* core/herdr-core
+mkdir home state app config cache
+unset SSH_AUTH_SOCK DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY WSL_INTEROP
+export HOME=$root/home HERDR_APP_HOME=$root/app HERDR_NATIVE_HOME=$root/state
+export HC_SESSION=test-desktop-smoke-$$ XDG_CONFIG_HOME=$root/config XDG_STATE_HOME=$root/xdg
+export XDG_CACHE_HOME=$root/cache XDG_RUNTIME_DIR=$root/home HERDR_NATIVE_DRAWN=1 HERDR_NATIVE_LANG=ru
+chmod 700 "$HOME"
+export HERDR_CORE_SESSION=$HC_SESSION HERDR_CORE_DIRS=$root/core HERDR_KIT_STATE=$root/kit
+export PATH=$root/core:/usr/bin:/bin
+ln core/herdr-core core/hc
+cat > probe <<'SH'
+set -eu
+hc --version
+start=$(date +%s%3N)
+bin/window >window.log 2>&1 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true' EXIT
+for i in {1..600}; do
+    kill -0 "$pid" 2>/dev/null || break
+    if grep -q 'native engine connected' window.log; then
+        echo "Connected after $(($(date +%s%3N)-start)) ms"
+        break
+    fi
+    sleep 0.05
+done
+tail -10 window.log
+grep -q 'native engine connected' window.log
+sleep 3
+bin/window status | tee status.json
+grep -Eq '"layout"[[:space:]]*:[[:space:]]*"kit"' status.json
+kill -0 "$pid"
+ps -eo pid,rss,comm
+import -display "$DISPLAY" -window root screen.png
+SH
+# Keep the X server and all descendants inside the private network and PID namespaces.
+bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --bind "$root" "$root" \
+    --chdir "$root" --unshare-net --unshare-pid --die-with-parent \
+    xvfb-run -a -s "-screen 0 1400x900x24 -nolisten tcp" bash ./probe | tee "$out/run.log"
+cp screen.png status.json window.log "$out/"

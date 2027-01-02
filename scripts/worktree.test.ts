@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const source = (await readFile(new URL("../defaults/mods/worktree/main.js", import.meta.url), "utf8"))
-  .replace(/^import .*;\n/gm, "").replace("export default class Worktree", "class Worktree");
+  .replace(/^import .*;\r?\n/gm, "").replace("export default class Worktree", "class Worktree");
 
 // Execute conditional builders and retain text, without native GPUI layout.
 function element() {
@@ -275,6 +275,9 @@ function removeDialog(folder: string, { branch, exec = execute, terminals = () =
   };
 }
 
+// Starting many Git processes can take over 30 seconds on busy Windows hosts.
+const checkoutTimeout = process.platform === "win32" ? 90_000 : undefined;
+
 test("remove leaves the main checkout and its space alone on Enter and with a branch prop", async () => {
   await withLinkedCheckout(async (main) => {
     for (const branch of [undefined, "main"]) {
@@ -288,7 +291,7 @@ test("remove leaves the main checkout and its space alone on Enter and with a br
       expect(existsSync(main)).toBe(true);
     }
   });
-});
+}, checkoutTimeout);
 
 test("remove shows a locked checkout's reason and keeps the space open", async () => {
   await withLinkedCheckout(async (main, linked) => {
@@ -304,7 +307,7 @@ test("remove shows a locked checkout's reason and keeps the space open", async (
     expect(dialog.closedOverlays).toEqual([]);
     expect(existsSync(linked)).toBe(true);
   });
-});
+}, checkoutTimeout);
 
 test("remove lets Git resolve the checkout when its listed path is spelled differently", async () => {
   await withLinkedCheckout(async (_main, linked) => {
@@ -329,7 +332,7 @@ test("remove lets Git resolve the checkout when its listed path is spelled diffe
     expect(dialog.closedSpaces).toEqual([{ id: "target", checkoutPresent: true }]);
     expect(existsSync(linked)).toBe(false);
   });
-});
+}, checkoutTimeout);
 
 test("remove reports a late Git refusal after closing the space", async () => {
   await withLinkedCheckout(async (main, linked) => {
@@ -348,7 +351,7 @@ test("remove reports a late Git refusal after closing the space", async () => {
     expect(dialog.closedOverlays).toEqual([]);
     expect(existsSync(linked)).toBe(true);
   });
-});
+}, checkoutTimeout);
 
 test("remove warns about new changes and waits for the space's terminal before running Git", async () => {
   await withLinkedCheckout(async (main, linked) => {
@@ -378,4 +381,4 @@ test("remove warns about new changes and waits for the space's terminal before r
     expect(existsSync(linked)).toBe(false);
     expect(fixtureGit(main, "branch", "--list", "linked")).toBe("linked");
   });
-});
+}, checkoutTimeout);

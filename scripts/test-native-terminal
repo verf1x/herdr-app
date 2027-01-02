@@ -1,0 +1,82 @@
+#!/bin/sh
+# A real shell and core in each theme. No agents, account or installed mods.
+set -eu
+unset ENV BASH_ENV
+
+# libtest exits successfully even if a stale filter matched nothing.
+checked_tests() {
+    expected=$1
+    shift
+    status=0
+    output=$("$@" --color never) || status=$?
+    printf '%s\n' "$output"
+    if [ "$status" -ne 0 ]; then
+        return "$status"
+    fi
+    case "$output" in
+        *"test result: ok. $expected passed; 0 failed;"*) ;;
+        *) echo "expected $expected passing tests: $*" >&2; return 1 ;;
+    esac
+}
+
+cd "$(dirname "$0")/.."
+if [ "${1:-}" = --desktop ]; then
+    # Also works on Linux builders without Core. The panel is an independent,
+    # local test mod. Run the import and reopening in separate processes.
+    profile=${NATIVE_PROFILE:-dev}
+    shift
+    case "$#:${1:-}" in
+        0:) ;;
+        1:--no-opt)
+            set -- --config 'profile.dev.package."*".opt-level=0' \
+                --config 'profile.dev.package.herdr-shell.opt-level=0'
+            ;;
+        *) echo "usage: $0 --desktop [--no-opt]" >&2; exit 2 ;;
+    esac
+    cargo build --locked --profile "$profile" "$@" -p engine --bin herdr-native-engine --example trial --example stand-in
+    cargo build --locked --profile "$profile" "$@" -p herdr-app --features native --bin herdr-app
+    for mode in light dark; do
+        (
+            umask 077
+            root=$(mktemp -d /tmp/hn-trial.XXXXXXXX)
+            trap 'rm -rf "$root"' EXIT
+            trap 'exit 1' HUP INT TERM
+            NATIVE_DESKTOP_ROOT="$root" NATIVE_DESKTOP_MODE="$mode" \
+                checked_tests 1 cargo test --locked --profile "$profile" "$@" -p herdr-app --features native --bin herdr-app -- \
+                --exact native::tests::desktop::roundtrip --ignored --nocapture
+            test -s "$root/engine/window.json"
+        )
+    done
+    exit
+fi
+command -v hc >/dev/null
+command -v jq >/dev/null
+checked_tests 1 cargo test --locked -p engine --example trial -- --exact tests::terminal_in_the_bundle_home --ignored --nocapture
+cargo build --locked -p engine --bin herdr-native-engine
+binary=$(cargo test --locked -p herdr-app --features native --bin herdr-app --no-run --message-format=json-render-diagnostics |
+    jq -r 'select(.reason=="compiler-artifact" and .target.name=="herdr-app" and .executable!=null) | .executable')
+test -x "$binary"
+for mode in light dark; do
+    (
+        HOME=$(mktemp -d /tmp/hn-shell.XXXXXXXX)
+        export HOME XDG_RUNTIME_DIR="$HOME" XDG_CACHE_HOME="$HOME/cache"
+        export HC_SESSION="test-${HOME##*.}" XDG_STATE_HOME="$HOME/state" XDG_CONFIG_HOME="$HOME/config"
+        export HERDR_CORE_SESSION="$HC_SESSION" HERDR_APP_HOME="$HOME/app" HERDR_NATIVE_HOME="$HOME/native" SHELL=/bin/sh
+        mkdir -p "$XDG_STATE_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$HERDR_APP_HOME" "$HERDR_NATIVE_HOME"
+        unset NATIVE_DARK
+        if [ "$mode" = dark ]; then export NATIVE_DARK=1; fi
+        trap 'hc server stop && rm -rf "$HOME"' EXIT
+        checked_tests 4 "$binary" native::terminals::alerts::tests --nocapture
+        checked_tests 1 "$binary" --exact native::terminals::links::tests::pointer_links_respect_the_originating_machine --nocapture
+        checked_tests 1 "$binary" --exact native::terminals::tests::terminal_buttons_open_select_and_close_only_the_chosen_shell --nocapture
+        checked_tests 1 "$binary" --exact native::tests::terminal_pair::reopening_one_window_restores_its_split_without_moving_the_other --ignored --nocapture
+        checked_tests 1 "$binary" --exact native::tests::restored_main_agent_receives_only_its_own_draft --ignored --nocapture
+        checked_tests 1 "$binary" --exact native::tests::fresh_main_agent_receives_only_its_own_draft --ignored --nocapture
+        checked_tests 1 "$binary" --exact native::tests::native_terminal_takes_keys_in_the_chat_folder --ignored --nocapture
+        checked_tests 1 "$binary" --exact native::tests::agent_update_confirms_a_fake_installer_in_a_private_terminal --ignored --nocapture
+        checked_tests 1 "$binary" --exact native::tests::project_action_runs_only_in_its_reviewed_checkout --ignored --nocapture
+        checked_tests 1 "$binary" --exact native::terminals::tests::only_the_restored_cli_gets_the_unsubmitted_draft --ignored --nocapture
+        checked_tests 1 "$binary" --exact native::terminals::slots::tests::capacity_in_a_private_core --ignored --nocapture
+        checked_tests 1 "$binary" --exact native::terminals::slots::tests::plus_reclaims_one_hidden_shell_and_explains_a_full_panel --ignored --nocapture
+    )
+done

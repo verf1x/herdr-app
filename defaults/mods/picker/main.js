@@ -1,7 +1,8 @@
 // Go to a tab. Drops from the Terminals layout's space chip (popup, at: "top"). Spaces with
 // something that needs you come first, quiet spaces (no agent running)
 // fold into "earlier". Type to filter, ↑/↓ and Enter to go, ctrl+d to close
-// a tab, Esc to leave. Last rows: new work (a tab here, a space on this
+// a tab, Esc to leave. Search can select a pane in a split tab. Last rows:
+// new work (a tab here, a space on this
 // computer or on each connected machine).
 
 import { View, div, svg } from "gpui-kit";
@@ -80,13 +81,17 @@ function matches(words, visible, names) {
 export default class Picker extends View {
   init(_props, cx) {
     this.filter = "";
-    this.input = InputState.new({ placeholder: "Go to a tab, space or agent…" });
+    this.shownPane = null;
+    this.input = InputState.new({ placeholder: "Go to a tab, pane, space or agent…" });
     this.input.on("change", (_e, cx) => {
       this.filter = this.input.value().trim();
+      this.shownPane = null;
       this.at = this.filter ? Math.max(0, this.rows().filter(r => r.kind !== "head").findIndex(r => r.kind === "ctx")) : 0;
       cx.notify();
     });
-    this.input.on("submit", (_e, cx) => this.go(this.rows().filter(r => r.kind !== "head")[this.at], cx));
+    this.input.on("submit", (_e, cx) => {
+      this.go(this.shownPane ?? this.rows().filter(r => r.kind !== "head")[this.at], cx);
+    });
     this.input.focus();
     cx.timer.after(600, () => this.input.focus());
     this.at = null;
@@ -112,7 +117,8 @@ export default class Picker extends View {
     const all = by(agents(), "tab");
     const allPanes = panes();
     const perTab = by(allPanes, "tab");
-    const live = terminals().filter((x) => x.state === "live");
+    const reported = new Map(terminals().map((term) => [term.address, term]));
+    const live = [...reported.values()].filter((term) => term.state === "live");
     const children = by(live, "parent");
     const paned = new Set(allPanes.map((p) => p.terminal));
     const terms = new Map(live.map((x) => [x.address, x]));
@@ -133,10 +139,40 @@ export default class Picker extends View {
     const groups = spaces().map((w) => {
       const ctxs = [];
       for (const ctx of w.tabs) {
-        const mine = all.get(ctx.id) ?? [];
-        const own = perTab.get(ctx.id) ?? [];
+        const tabPanes = perTab.get(ctx.id) ?? [];
+        const split = tabPanes.filter(p => p.pane).length > 1;
+        const searchable = (address) => {
+          if (!address) return true;
+          const term = reported.get(address);
+          return term ? term.state === "live" : !split;
+        };
+        // Use the same live panes for direct results, tab hints and tab labels.
+        const own = tabPanes.filter(p => searchable(p.terminal));
+        const mine = (all.get(ctx.id) ?? []).filter(a => searchable(a.address));
         const name = label(ctx, own.find((p) => p.program?.agent) ?? own[0]);
         const who = mine.map((a) => a.program?.name ?? "agent").join(" · ");
+        let team = 0;
+        for (const a of mine) team += descendants(a.address, false).length;
+        if (words.length && split) {
+          const common = [w.name, ctx.named ? ctx.name : ""].join(" ");
+          const commonWords = common.toLowerCase();
+          const panes = own.flatMap((pane) => {
+            const term = terms.get(pane.terminal);
+            if (!pane.pane) return [];
+            const title = pane.name || pane.title || pane.program?.name || pane.terminal;
+            const cwd = pane.cwd || term?.cwd;
+            const where = [cwd, pane.terminal].filter(Boolean).join(" · ");
+            const names = [title, pane.title, pane.program?.name, term?.title, term?.name, cwd, pane.terminal];
+            if (!words.some(word => !commonWords.includes(word) &&
+              names.some(value => value?.toLowerCase().includes(word)))) return [];
+            const hint = matches(words, [common, title].join(" "), names);
+            return hint === null ? [] : [{ w, ctx, pane, name: title, who, hint, where, team }];
+          });
+          if (panes.length) {
+            ctxs.push(...panes);
+            continue;
+          }
+        }
         let hint = "";
         if (words.length) {
           const names = [ctx.name];
@@ -150,8 +186,6 @@ export default class Picker extends View {
           hint = matches(words, [w.name, name, who].join(" "), names);
           if (hint === null) continue;
         }
-        let team = 0;
-        for (const a of mine) team += descendants(a.address, false).length;
         ctxs.push({ w, ctx, name, who, hint, team });
       }
       return { w, ctxs };
@@ -185,8 +219,21 @@ export default class Picker extends View {
       cx.notify();
       return;
     }
+    if (r.pane) {
+      // Keep Enter and clicks tied to the pane that was shown, even if a
+      // split closes or is rearranged before accepting the result.
+      const current = panes().some(p =>
+        p.pane === r.pane.pane && p.tab === r.ctx.id && p.terminal === r.pane.terminal);
+      const live = !r.pane.terminal || terminals().some(t => t.address === r.pane.terminal && t.state === "live");
+      if (!current || !live) {
+        this.shownPane = null;
+        cx?.notify();
+        return;
+      }
+    }
     this.close();
-    if (r.kind === "ctx") run("tab.select", { id: r.ctx.id });
+    if (r.pane) run("pane.focus", { pane: r.pane.pane });
+    else if (r.kind === "ctx") run("tab.select", { id: r.ctx.id });
     else if (r.kind === "new") run("tab.new");
     else if (r.kind === "space") run("space.new", { machine: r.machine ?? "" });
   }
@@ -198,12 +245,14 @@ export default class Picker extends View {
 
   render() {
     const t = theme();
+    const filter = this.filter;
     const rows = this.rows();
     const pickable = rows.filter((r) => r.kind !== "head");
     // Opens on where you are.
     if (this.at === null) this.at = Math.max(0, pickable.findIndex((r) => r.kind === "ctx" && r.w.active && r.ctx.active));
     this.at = Math.min(this.at, pickable.length - 1);
     const sel = pickable[this.at];
+    this.shownPane = sel?.pane ? sel : null;
     // One continuous strip: each row (and the group title before it) at a fixed
     // y. Scrolling moves the strip only as far as it takes to keep the selected
     // row in view, so the arrows can't run the selection off the list.
@@ -277,9 +326,10 @@ export default class Picker extends View {
           .child(div().w(12).child("+"))
           .child(label);
       }
-      const here = r.w.active && r.ctx.active;
+      const here = r.w.active && r.ctx.active && (!r.pane || r.pane.focused);
+      const detail = r.hint || r.where;
       return h_flex()
-        .id(`pk-${r.ctx.id}`)
+        .id(r.pane ? `pk-pane-${r.pane.pane}` : `pk-${r.ctx.id}`)
         .mx(4)
         .px(10)
 .h(32)
@@ -292,7 +342,7 @@ export default class Picker extends View {
         .on_click(() => this.go(r))
         .child(this.glyph(t, r.ctx.status))
         .child(div().flex_1().truncate().text_color(t.foreground).when(here, (d) => d.font_semibold()).child(r.name))
-        .when(r.hint, (el) => el.child(div().flex_1().truncate().text_size(11).text_color(t.dim).child(r.hint)))
+        .when(detail, (el) => el.child(div().flex_1().truncate().text_size(11).text_color(t.dim).child(detail)))
         .when(r.ctx.status === "blocked", (el) => el.child(div().text_size(11).text_color(t.blocked).child("needs you")))
         .when(r.ctx.status === "done", (el) => el.child(div().text_size(11).text_color(t.done).child("finished")))
         .child(div().text_size(11).text_color(t.dim).child(r.who + (r.team ? `  +${r.team}` : "")));
@@ -313,11 +363,14 @@ export default class Picker extends View {
         if (k === "down") this.at = (this.at + 1) % pickable.length;
         else if (k === "up") this.at = (this.at + pickable.length - 1) % pickable.length;
         else if (k === "d" && e.modifiers.control) {
-          if (sel?.kind === "ctx") {
+          const selected = pickable[this.at];
+          if (this.filter === filter && selected?.kind === "ctx" && !selected.pane &&
+            spaces().some(w => w.id === selected.w.id && w.tabs.some(tab => tab.id === selected.ctx.id))) {
             this.close();
-            run("tab.close", { id: sel.ctx.id });
+            run("tab.close", { id: selected.ctx.id });
           }
         } else return;
+        this.shownPane = pickable[this.at]?.pane ? pickable[this.at] : null;
         cx.stop_propagation();
         cx.notify();
       })

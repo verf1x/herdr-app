@@ -2,6 +2,39 @@
 
 <!-- Written by the Herdr app on every start. Edits here are overwritten. -->
 
+`herdr-app` opens Kit by default. In Kit settings choose Classic for the next launch.
+In Kit, drag the right edge of the left sidebar to resize it. Kit remembers the width.
+In Classic settings, **Open chats** opens Kit alongside Classic. **Use Kit on
+next launch** saves Kit as the default.
+Use `herdr-app --native` or `herdr-app --classic` to open or raise either interface. Both can stay open.
+Use `herdr-app --native status` or `herdr-app --classic status` to target one.
+Without a flag, status and shot prefer the most recently active interface. The Kit window runs with its sibling
+`herdr-native-engine`. It keeps chat history under `HERDR_NATIVE_HOME`
+or the `desktop` subdirectory of an explicit `HERDR_APP_HOME`. Use a fresh
+profile for tests. Leave engine-start.lock and engine.lock in place. The OS
+releases their locks when the owning processes exit. In the standalone preview, Settings > Window theme
+offers System, Light, Dark, Stillglass, Atom One Dark and Win98. The choice is saved in
+`window.json` and applies to detached chats too. Turn off
+“Preview local HTML pages in the app” in Settings to read HTML as source.
+External browsers and video playback remain available. In a chat, right-click
+selected text on a local page and choose “Quote selection in draft”. The user
+can edit the quote before sending it.
+The built-in model picker is the default. In the full model list, use the
+agent buttons above the results to switch catalogues. This clears the search
+and keeps the message draft. To use the optional Codex Orbit mod,
+install it in `mods/orbit` and set `"model_picker": "orbit"` in settings.json.
+Remove that setting to return to the built-in picker. Turn off “Open panel
+file requests in Herdr” to ignore requests from panels. Turn off “Intercept agent
+editor commands in Herdr” to pass commands such as `code` and `open` to the
+original programs on PATH with their arguments intact. Explicit `kit show`
+still opens the file in Herdr. Choose an external editor separately. Opening the editor still requires a file action.
+When no CLI is installed, the standalone model picker offers installation
+commands to copy. It does not execute them.
+A Linux window running inside WSL can attach local files to an answer
+and request title suggestions. A Windows window using a separate WSL
+agent still keeps these actions unavailable.
+The classic window commands below target `herdr-app`.
+
 If `AGENTS.local.md` is in this folder, read it too: the person's own notes
 on their setup (what they changed and how they like it). Herdr never writes
 or replaces it; put lasting notes about this machine's setup there.
@@ -27,6 +60,33 @@ from the same parts you have.
   (`hc --help`). The Herdr app is one client of it.
 
 `herdr-app` controls this app; `hc` controls herdr-core.
+
+In Kit, use the sidebar search to jump to a live terminal by its name or
+folder and to an installed panel by its title. For a split terminal, search
+by current folder, program or terminal address to focus a specific pane.
+Selecting an open panel keeps it visible. Turn off **Continue chats in a terminal**
+in Kit settings to hide the action that resumes a chat in a terminal.
+You can still start a new shell or return a live session to its chat.
+
+In Kit chat, put a local file path without spaces in backticks to link
+to an existing file. Windows drive paths work with either separator,
+for example `C:\site\index.html` or `D:/src/page.rs:4-7`.
+
+To use a repository's .herdr/mods/ views in Kit, select a local folder
+to show **Project mods** in the toolbar, then open it.
+Check the local Git checkout and the listed mods before choosing **Allow**
+or **Decline**. Allow stores the reviewed snapshot. Open an approved view
+explicitly from the list. An approved Classic snapshot can be opened in
+Kit. When the repository files change, review the new snapshot separately.
+Project code can run programs as you. This panel opens JS views, and
+Classic layouts and commands remain available in Classic.
+Only the visible approved project view can send `kit.do` while its
+checkout and approval still match. For these views, `shared("kit.do")` and
+`setShared("kit.do", value)` use a private, in-memory value for each open
+copy. Changing it redraws that copy if it read the key. Other views keep
+their own value or the profile value. Kit ignores picker requests and
+other commands from project views. Refresh redraws the view without
+reloading JS.
 
 ## What you can and can't do
 
@@ -210,7 +270,11 @@ a space picker) and `win98` ("Herdr 98", a desktop in the `win98` mod).
 Add a layout by writing a new file. The Files panel supports Windows folder paths with spaces,
 parentheses and apostrophes, and preserves Unicode file and folder names
 (including Chinese). Directory links expand as folders; their contents load
-only when expanded. For either panel, put `bare` in the layout block's
+only when expanded. In a local checkout, the pencil button beside a file or folder
+opens its actions. Use a checkout-relative path to move or rename without
+replacing an existing entry. Delete requires confirmation and only removes files
+and empty folders. Close affected files and resolve their drafts first.
+For either panel, put `bare` in the layout block's
 `content.props`. For example,
 `"content": { "mod": "files", "props": { "bare": true } }` drops the
 panel's border, rounded corners and background so the layout's surface
@@ -482,7 +546,9 @@ layout's look and a block can differ:
 - `themes/<name>.json`: `{ "background", "foreground", "selection",
   "cursor"?, "ansi": [16 colors], "colors"?: {...} }`, all `#rrggbb`; panel
   colors are derived from these, `colors` overrides them. Herdr ships
-  `atom-one-dark`. The original unedited Atom One Dark and Win98 theme files
+  `atom-one-dark` and `stillglass`. Use `app.theme {name: "stillglass"}` for
+  Stillglass and `app.theme {name: "graphite"}` for the default dark theme.
+  The original unedited Atom One Dark and Win98 theme files
   are upgraded to readable terminal colors; edited theme files are kept.
   A theme named like a layout (`themes/win98.json`) is
   that layout's own: Settings offers it only there.
@@ -997,6 +1063,7 @@ What's about the user, never a look:
   The theme picker overrides any layout and stays on that layout.
 - `colors`: theme color overrides (`{"accent":"#ff8800"}`), with the same
   precedence as fonts.
+- `interface`: `"kit"` (default) or `"classic"`. Restart the app to switch.
 - `appearance`: `"light"` or `"dark"` always; absent, the system's. A layout
   with a light and a dark theme shows the matching one.
 - `updates`: `"auto"` (default) checks hourly, downloads and stages app updates,
@@ -1150,6 +1217,12 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   them into app-home `mods/.projects/` and again when the files change.
   Edit the project source and leave the installed copies and
   `project-mods.json` to Herdr. No links, link handlers, layouts or settings.
+  Classic and Kit share decisions in the same app home. To withdraw approval
+  for all views from a project, remove them from the checkout and approve
+  the resulting removal. Declining an update keeps the prior approval.
+  Classic refreshes pending offers when Kit decides them in the same profile.
+  Once removal is approved, even an open copy in the other interface
+  can no longer write shared values or issue new notifications.
   The focused terminal determines which project entries appear in the
   palette. Unless an entry opens the view, Herdr adds “Open <name>”.
   Floating views hide outside the project
@@ -1201,7 +1274,10 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   space's repo, branch, ahead/behind and uncommitted changes). Shipped mods
   are Herdr's; duplicate with `mod.clone` before editing.
 
-Go to (`picker`) finds tabs by space, tab, program, pane, terminal and sub-agent names or titles. Words can match in any order.
+Classic Go to (`picker`) finds tabs by space, tab, program, pane,
+terminal and sub-agent names or titles. Words can match in any order.
+Search for a split pane by program, terminal address or current folder.
+Selecting its result focuses that pane.
 
 ### Terminal link handlers
 

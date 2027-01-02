@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# Exercise the integrated binary inside a disposable X server. Pass the binary,
+# directory containing hc, and a fresh output directory. Needs Xvfb, bwrap,
+# Python, libXtst, jq and ImageMagick. All clicks target this test display.
+set -euo pipefail
+export APP=$(realpath "${1:?pass the herdr-app binary}")
+export HERDR_CORE_DIRS=$(realpath "${2:?pass the hc directory}")
+test -x "$APP" && test -x "$HERDR_CORE_DIRS/hc" || exit 2
+out=$(realpath -m "${3:?pass a fresh output directory}")
+mkdir "$out"
+root=$(mktemp -d /tmp/herdr-host.XXXXXXXX)
+trap 'rm -rf -- "$root"' EXIT
+cd "$root"
+mkdir home state app config cache
+unset DISPLAY SSH_AUTH_SOCK DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY WSL_INTEROP
+export HOME=$root/home HERDR_APP_HOME=$root/app HERDR_NATIVE_HOME=$root/state
+export HC_SESSION=test-host-$$ XDG_CONFIG_HOME=$root/config XDG_STATE_HOME=$root/xdg
+export XDG_CACHE_HOME=$root/cache XDG_RUNTIME_DIR=$root/home HERDR_NATIVE_DRAWN=1 HERDR_NATIVE_LANG=ru
+chmod 700 "$HOME"
+export HERDR_CORE_SESSION=$HC_SESSION HERDR_KIT_STATE=$root/kit HERDR_APP_NO_UPDATE=1 HERDR_NATIVE_DEFER_PROBES=1
+export PATH=$HERDR_CORE_DIRS:/usr/bin:/bin
+cat > probe <<'SH'
+set -eu
+hc --version
+echo '{"global":{"ctrl-shift-j":"space.new"}}' > app/keys.json
+cp app/keys.json baseline
+# DESK-19. Seed only the disposable profile. Kit reads shared.json when
+# initializing its own store, so the first launch exercises that path too.
+mkdir "$HOME/desk19-private-project"
+jq -n --arg path "$HOME/desk19-private-project" '{
+    "desk19": {project: $path, machine: "desk19-personal-machine",
+               trusted: "desk19-trusted-device", token: "desk19-fake-secret"}
+}' >app/shared.json
+click() {
+    python - "$@" <<'PY'
+import ctypes as c, time, sys
+x=c.CDLL('libX11.so.6')
+t=c.CDLL('libXtst.so.6')
+x.XOpenDisplay.restype=c.c_void_p
+d=c.c_void_p(x.XOpenDisplay(None))
+assert d
+a,b=map(int,sys.argv[1:3])
+t.XTestFakeMotionEvent(d,-1,a,b,0)
+x.XSync(d,0)
+time.sleep(.12)
+for down in (1,0):
+    t.XTestFakeButtonEvent(d,1,down,0)
+    x.XSync(d,0)
+    time.sleep(.09)
+PY
+    sleep .55
+    import -display "$DISPLAY" -window root "$3.png"
+}
+launch() {
+    label=$1; shift
+    "$APP" "$@" > "$label.log" 2>&1 &
+    pid=$!
+    for _ in {1..200}; do
+        kill -0 "$pid" || { tail -20 "$label.log"; exit 1; }
+        if "$APP" status > "$label.json" 2>/dev/null; then break; fi
+        sleep .1
+    done
+    test -s "$label.json" || { tail -20 "$label.log"; exit 1; }
+    head -c 330 "$label.json"
+    sleep 2
+    import -display "$DISPLAY" -window root "$label.png"
+    if [[ $label == kit ]]; then
+        click 246 759 settings
+        click 765 268 toggled
+        jq -e '.interface == "classic"' app/settings.json
+        # A second interface must not reuse the existing window's socket.
+        "$APP" --classic >parallel.log 2>&1 &
+        parallel=$!
+        for _ in {1..100}; do
+            kill -0 "$parallel" || exit 1
+            if "$APP" --classic status >parallel.json 2>/dev/null; then break; fi
+            sleep .1
+        done
+        jq -e '.layout == "main"' parallel.json
+        "$APP" --native status | jq -e '.layout == "kit"'
+        kill "$parallel"
+        wait "$parallel" || true
+        "$APP" --native shot "$PWD/shot.png"
+        test -s shot.png
+    fi
+    if [[ $label == clean ]]; then
+        jq -e '.global["ctrl-shift-j"] != "space.new" and (.global | length > 1)' app/keys.json
+    else
+        cmp app/keys.json baseline
+    fi
+    if [[ $label == kit || $label == override || $label == clean ]]; then
+        timeout 6 "$APP" --native
+    else
+        timeout 6 "$APP" --classic
+    fi
+    kill -0 "$pid"
+    kill "$pid"
+    wait "$pid" || true
+}
+launch kit
+grep -q 'native engine connected' kit.log
+jq -e '.layout == "kit"' kit.json
+# The settings checkbox must persist across the next launches.
+launch classic
+jq -e '.layout == "main"' classic.json
+launch override --native
+jq -e '.layout == "kit"' override.json
+jq -e '.interface == "classic"' app/settings.json
+launch restored
+jq -e '.layout == "main"' restored.json
+
+# Keep the original profile readable. A startup that reuses its settings,
+# keys, paths or private data must fail even with a separate hc session.
+jq -e '.desk19.token == "desk19-fake-secret"' app/shared.json
+(
+    mkdir clean
+    cd clean
+    mkdir -m 700 home app state config cache xdg
+    export HOME=$PWD/home HERDR_APP_HOME=$PWD/app HERDR_NATIVE_HOME=$PWD/state
+    export HERDR_KIT_STATE=$PWD/kit XDG_CONFIG_HOME=$PWD/config XDG_STATE_HOME=$PWD/xdg
+    export XDG_CACHE_HOME=$PWD/cache XDG_RUNTIME_DIR=$HOME
+    export HC_SESSION=test-clean-$$
+    export HERDR_CORE_SESSION=$HC_SESSION
+    launch clean
+    jq -e '.layout == "kit"' clean.json
+    grep -q 'native engine connected' clean.log
+    python - <<'PY'
+import json, os
+from pathlib import Path
+
+fixture = json.loads(Path("../app/shared.json").read_bytes())["desk19"]
+markers = [Path(fixture["project"]).name, fixture["token"], fixture["machine"], fixture["trusted"]]
+for path in Path(".").rglob("*"):
+    if path.is_symlink():
+        data = os.fsencode(os.readlink(path))
+    elif path.is_file():
+        data = path.read_bytes()
+    else:
+        data = b""
+    if any(marker.encode() in data or marker in str(path) for marker in markers):
+        raise SystemExit(f"DESK-19: private profile data found in {path}")
+PY
+)
+cmp app/keys.json baseline
+jq -e '.interface == "classic"' app/settings.json
+echo "DESK-19: fresh Kit profile, separate settings, keys and synthetic markers verified"
+SH
+rc=0
+bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --bind "$root" "$root" --chdir "$root" --unshare-net --unshare-pid --die-with-parent xvfb-run -a -s "-screen 0 1180x780x24 -nolisten tcp" bash ./probe >run.log 2>&1 || rc=$?
+cp ./*.log ./*.json ./*.png "$out/" 2>/dev/null || true
+cp clean/clean.{log,json,png} "$out/" 2>/dev/null || true
+tail -15 run.log
+exit $rc

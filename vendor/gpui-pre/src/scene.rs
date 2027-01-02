@@ -1,6 +1,10 @@
 // todo("windows"): remove
 #![cfg_attr(windows, allow(dead_code))]
 
+// HERDR: paint-only replay while controls disappear.
+mod fade;
+pub use fade::FadingPaint;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -52,6 +56,7 @@ struct Layer {
 #[expect(missing_docs)]
 pub struct Scene {
     pub(crate) paint_operations: Vec<PaintOperation>,
+    fade_frame: Option<Rc<()>>,
     primitive_bounds: BoundsTree<ScaledPixels>,
     layer_stack: Vec<usize>,
     layers: VecDeque<Layer>,
@@ -72,6 +77,7 @@ pub struct Scene {
 #[expect(missing_docs)]
 impl Scene {
     pub fn clear(&mut self) {
+        self.fade_frame = None;
         self.paint_operations.clear();
         self.primitive_bounds.clear();
         self.layer_stack.clear();

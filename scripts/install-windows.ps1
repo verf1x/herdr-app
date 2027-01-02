@@ -8,6 +8,7 @@ function Install-HerdrAppFiles($Binary, $Icon, $Destination) {
     try {
         New-Item -ItemType Directory -Path $stage -Force | Out-Null
         Copy-Item -LiteralPath $Binary -Destination "$stage\herdr-app.exe"
+        Copy-Item -LiteralPath (Join-Path (Split-Path $Binary) "herdr-native-engine.exe") -Destination $stage
         Copy-Item -LiteralPath $Icon -Destination "$stage\herdr-app.svg"
         Copy-Item -LiteralPath "$PSScriptRoot\..\distribution\uninstall.ps1" -Destination $stage
         # Renaming the folder leaves an already running app alive.

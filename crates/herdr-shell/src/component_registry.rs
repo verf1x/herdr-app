@@ -11,6 +11,8 @@ use std::{
     },
 };
 
+pub(crate) const MAX_COMPONENT_ARGUMENT_DEPTH: usize = 32;
+pub(crate) const MAX_COMPONENT_ARGUMENT_NODES: usize = 10_000;
 pub(crate) const MAX_RETAINED_COMPONENT_STATES: usize = 4096;
 
 #[derive(Default)]
@@ -1839,7 +1841,10 @@ const PRELUDE_CHECKED_VOCABULARIES: &[(&str, &[&str])] = &[
     ("anchor", &crate::materialize::ANCHOR_NAMES),
     ("axis", &["horizontal", "vertical"]),
     ("mode", &["scrolling", "hover", "always"]),
-    ("mouse_button", &["left", "right", "middle", "back", "forward"]),
+    (
+        "mouse_button",
+        &["left", "right", "middle", "back", "forward"],
+    ),
 ];
 
 impl fmt::Display for RegistryError {
@@ -2367,14 +2372,46 @@ impl FrozenComponentRegistry {
     }
 
     pub(crate) fn javascript_module_source(&self, state_proof: &str) -> String {
-        let mut source = format!(
-            "const __stateHandles = new WeakMap();\nconst __stateProof = {state_proof:?};\n\
-             function __unwrapState(value) {{\n\
-               if (__stateHandles.has(value)) return {{ __componentStateHandle: __stateHandles.get(value), __componentStateProof: __stateProof }};\n\
-               if (Array.isArray(value)) return value.map(__unwrapState);\n\
-               return value;\n\
-             }}\n"
-        );
+        // Avoid recursive native Array.map frames before the Rust argument checks.
+        // With no state factories the bridge already checks every argument.
+        // Pass it the original arrays instead of copying and walking them twice.
+        let mut source = if self.states.is_empty() {
+            String::new()
+        } else {
+            format!(
+                r#"const __stateHandles = new WeakMap();
+const __stateProof = {state_proof:?};
+function __unwrapState(args) {{
+  const output = new Array(args.length);
+  const stack = [{{ src: args, dst: output, index: 0 }}];
+  let nodes = 0;
+  while (stack.length) {{
+    const frame = stack[stack.length - 1];
+    if (frame.index === frame.dst.length) {{ stack.pop(); continue; }}
+    if (stack.length - 1 > {MAX_COMPONENT_ARGUMENT_DEPTH})
+      throw new RangeError("component arguments are nested too deeply");
+    if (++nodes > {MAX_COMPONENT_ARGUMENT_NODES})
+      throw new RangeError("component arguments contain too many nested values");
+    const i = frame.index++;
+    if (!(i in frame.src)) continue;
+    const value = frame.src[i];
+    if (__stateHandles.has(value)) {{
+      frame.dst[i] = {{ __componentStateHandle: __stateHandles.get(value), __componentStateProof: __stateProof }};
+    }} else if (Array.isArray(value)) {{
+      // Leave oversized arrays for the bridge's own length diagnostic.
+      if (value.length > {MAX_COMPONENT_ARGUMENT_NODES}) {{ frame.dst[i] = value; continue; }}
+      const next = new Array(value.length);
+      frame.dst[i] = next;
+      stack.push({{ src: value, dst: next, index: 0 }});
+    }} else {{
+      frame.dst[i] = value;
+    }}
+  }}
+  return output;
+}}
+"#
+            )
+        };
         for state in self.states() {
             source.push_str("function ");
             source.push_str(state.export);
@@ -2396,7 +2433,11 @@ impl FrozenComponentRegistry {
                     "(...args) { return globalThis.__gpui.__element(globalThis.__gpui_components[",
                 );
                 source.push_str(&format!("{:?}", constructor.export));
-                source.push_str("](args.map(__unwrapState))); }\nexport { ");
+                source.push_str(if self.states.is_empty() {
+                    "](args)); }\nexport { "
+                } else {
+                    "](__unwrapState(args))); }\nexport { "
+                });
                 source.push_str(constructor.export);
                 source.push_str(" };\n");
             }

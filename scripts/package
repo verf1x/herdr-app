@@ -49,8 +49,10 @@ echo "package: herdr-app $version for $target"
 for notice in LICENSE THIRD-PARTY-NOTICES; do
   [[ -s $notice ]] || { echo "package: $notice is missing or empty" >&2; exit 1; }
 done
-# Only release builds update themselves (src/update.rs).
-HERDR_APP_RELEASE=1 cargo build --release --locked ${triple:+--target "$triple"}
+# The fork's signed desktop launcher owns updates. Do not opt classic windows
+# into upstream updates, telemetry or feedback when packaging the fork.
+unset HERDR_APP_RELEASE
+cargo build --release --locked ${triple:+--target "$triple"}
 
 if [[ $os == linux ]]; then export TMPDIR=${TMPDIR:-/var/tmp}; fi
 work=$(mktemp -d)
@@ -61,9 +63,9 @@ if [[ $os == linux || $os == windows ]]; then
   dir="$work/herdr-app"
   mkdir -p "$dir"
   if [[ $os == windows ]]; then
-    cp "$bin/herdr-app.exe" distribution/uninstall.ps1 "$dir/"
+    cp "$bin/herdr-app.exe" "$bin/herdr-native-engine.exe" distribution/uninstall.ps1 "$dir/"
   else
-    cp "$bin/herdr-app" "$dir/"
+    cp "$bin/herdr-app" "$bin/herdr-native-engine" "$dir/"
   fi
   cp assets/icons/herdr-ui-icon-clean.svg "$dir/herdr-app.svg"
   cp LICENSE THIRD-PARTY-NOTICES "$dir/"
@@ -73,6 +75,7 @@ else
   app="$work/Herdr.app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   cp "$bin/herdr-app" "$app/Contents/MacOS/Herdr"
+  cp "$bin/herdr-native-engine" "$app/Contents/MacOS/"
   cp assets/icons/Herdr.icns "$app/Contents/Resources/Herdr.icns"
   cp LICENSE THIRD-PARTY-NOTICES "$app/Contents/Resources/"
   notices_path=Herdr.app/Contents/Resources/THIRD-PARTY-NOTICES

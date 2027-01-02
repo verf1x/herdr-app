@@ -13,7 +13,7 @@ struct Captured {
 type Files = BTreeMap<PathBuf, Captured>;
 pub type Records = BTreeMap<String, Record>;
 
-#[derive(Default, Clone, Serialize, Deserialize)]
+#[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Record {
     pub approved: Option<String>,
     declined: Option<String>,
@@ -29,12 +29,36 @@ pub struct View {
     pub manifest: Value,
     pub repo: String,
     pub name: String,
+    digest: String,
+}
+
+#[derive(Clone)]
+pub struct Approval {
+    home: PathBuf,
+    repo: String,
+    digest: String,
+}
+
+impl Approval {
+    pub(crate) fn generation(&self) -> &str {
+        &self.digest
+    }
+
+    pub(crate) fn current(&self) -> bool {
+        generation_current(&self.home, &self.repo, &self.digest)
+    }
+}
+
+impl View {
+    pub(crate) fn approval(&self, home: PathBuf) -> Approval {
+        Approval { home, repo: self.repo.clone(), digest: self.digest.clone() }
+    }
 }
 
 pub struct Offer {
     pub repo: String,
     pub names: Vec<String>,
-    digest: String,
+    pub(crate) digest: String,
     files: Files,
 }
 
@@ -47,6 +71,10 @@ fn generation(home: &Path, repo: &str, digest: &str) -> PathBuf {
 }
 
 pub fn records(home: &Path) -> Result<Records> {
+    read_records(home, None)
+}
+
+fn read_records(home: &Path, lock: Option<&DecisionLock>) -> Result<Records> {
     let path = home.join("project-mods.json");
     let bytes = match fs::read(&path) {
         Ok(bytes) => bytes,
@@ -55,6 +83,13 @@ pub fn records(home: &Path) -> Result<Records> {
     };
     match parse_records(&bytes) {
         Ok(records) => Ok(records),
+        Err(_) if lock.is_none() => {
+            // Only recovery writes. A concurrent decision can replace the
+            // damaged file before we acquire the lock, so read it again.
+            let lock = decision_file(home)?;
+            lock.try_lock()?;
+            read_records(home, Some(&DecisionLock(lock)))
+        }
         Err(error) => {
             let saved = crate::window::aside(&path, "damaged");
             fs::rename(&path, &saved).with_context(|| format!("Cannot set aside {}", path.display()))?;
@@ -85,7 +120,7 @@ pub fn views(home: &Path, records: &Records) -> BTreeMap<String, View> {
             let dir = generation(home, repo, digest).join(&id);
             if dir.join("main.js").is_file() {
                 let manifest = fs::read(dir.join("mod.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-                out.insert(id, View { dir, manifest, repo: repo.clone(), name: name.clone() });
+                out.insert(id, View { dir, manifest, repo: repo.clone(), name: name.clone(), digest: digest.clone() });
             }
         }
     }
@@ -169,7 +204,7 @@ fn hash(files: &Files) -> String {
     format!("{:x}", h.finalize())
 }
 
-pub fn offer(repo: &str, record: &Record) -> Result<Option<Offer>> {
+fn snapshot(repo: &str) -> Result<Offer> {
     let mut root = PathBuf::from(repo);
     let mut files = Files::new();
     for part in [".herdr", "mods"] {
@@ -194,15 +229,65 @@ pub fn offer(repo: &str, record: &Record) -> Result<Option<Offer>> {
         }
     }
     let digest = hash(&files);
-    if (names.is_empty() && record.mods.is_empty()) || record.approved.as_ref() == Some(&digest) || record.declined.as_ref() == Some(&digest) {
+    Ok(Offer { repo: repo.into(), names, files, digest })
+}
+
+pub fn offer(repo: &str, record: &Record) -> Result<Option<Offer>> {
+    let candidate = snapshot(repo)?;
+    if (candidate.names.is_empty() && record.mods.is_empty())
+        || record.approved.as_ref() == Some(&candidate.digest)
+        || record.declined.as_ref() == Some(&candidate.digest)
+    {
         return Ok(None);
     }
-    Ok(Some(Offer { repo: repo.into(), names, files, digest }))
+    Ok(Some(candidate))
 }
 
 fn installed_hash(path: &Path) -> Result<String> {
     ensure!(checked(path)?.is_dir(), "Expected an installed mod directory");
     Ok(hash(&capture(path, 0)?))
+}
+
+pub(crate) fn approved_view(home: &Path, repo: &str, id: &str, digest: &str) -> Result<View> {
+    let records = records(home)?;
+    let record = records.get(repo).context("Project has no approved mods")?;
+    ensure!(record.approved.as_deref() == Some(digest), "Project mod approval changed");
+    let (name, expected) = record.mods.iter().find(|(name, _)| mod_id(repo, name) == id)
+        .context("Mod is not approved for this project")?;
+    let dir = generation(home, repo, digest).join(id);
+    ensure!(&installed_hash(&dir)? == expected, "The approved copy has changed");
+    let manifest = fs::read(dir.join("mod.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    Ok(View { dir, manifest, repo: repo.to_owned(), name: name.clone(), digest: digest.to_owned() })
+}
+
+pub(crate) fn generation_current(home: &Path, repo: &str, digest: &str) -> bool {
+    fs::read(home.join("project-mods.json")).ok().and_then(|bytes| parse_records(&bytes).ok()).is_some_and(|records| {
+        records.get(repo).and_then(|record| record.approved.as_deref()) == Some(digest)
+    })
+}
+
+fn decision_file(home: &Path) -> Result<fs::File> {
+    Ok(fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(home.join("project-mods.lock"))?)
+}
+
+struct DecisionLock(fs::File);
+
+impl Drop for DecisionLock {
+    fn drop(&mut self) {
+        // On Unix a concurrent fork can keep the descriptor alive until exec.
+        // Finish the critical section now, including on early returns.
+        let _ = self.0.unlock();
+    }
+}
+
+fn decisions(home: &Path) -> Result<DecisionLock> {
+    let file = decision_file(home)?;
+    file.lock()?;
+    Ok(DecisionLock(file))
 }
 
 impl Offer {
@@ -213,8 +298,9 @@ impl Offer {
             let dir = tmp.join(&id);
             fs::create_dir(&dir)?;
             let assets = format!(".projects/{repo}/{}/{id}", self.digest);
-            for (path, Captured { bytes, executable }) in &self.files {
+            for (path, captured) in &self.files {
                 let Ok(rel) = path.strip_prefix(name) else { continue };
+                let bytes = &captured.bytes;
                 let dest = dir.join(rel);
                 fs::create_dir_all(dest.parent().unwrap())?;
                 let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&dest)?;
@@ -239,7 +325,7 @@ impl Offer {
                     file.write_all(bytes)?;
                 }
                 #[cfg(unix)]
-                if *executable {
+                if captured.executable {
                     use std::os::unix::fs::PermissionsExt;
                     let mut permissions = file.metadata()?.permissions();
                     permissions.set_mode(permissions.mode() | 0o100);
@@ -251,8 +337,23 @@ impl Offer {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn decide(&self, home: &Path, approve: bool) -> Result<(Records, Option<PathBuf>)> {
-        let mut all = records(home)?;
+        let lock = decisions(home)?;
+        self.decide_locked(home, approve, &lock)
+    }
+
+    pub(crate) fn decide_current(&self, home: &Path, cwd: &str, approve: bool) -> Result<(Records, Option<PathBuf>)> {
+        let lock = decisions(home)?;
+        ensure!(main_checkout(cwd)?.as_deref() == Some(self.repo.as_str()), "The current project changed");
+        let records = read_records(home, Some(&lock))?;
+        let current = offer(&self.repo, records.get(&self.repo).unwrap_or(&Record::default()))?;
+        ensure!(current.is_some_and(|offer| offer.digest == self.digest), "The project mod offer changed");
+        self.decide_locked(home, approve, &lock)
+    }
+
+    fn decide_locked(&self, home: &Path, approve: bool, lock: &DecisionLock) -> Result<(Records, Option<PathBuf>)> {
+        let mut all = read_records(home, Some(lock))?;
         let record = all.entry(self.repo.clone()).or_default();
         let mut kept = None;
         if approve {
@@ -294,6 +395,20 @@ impl Offer {
 pub fn retire(home: &Path, repo: &str, old: Record) -> Vec<Result<PathBuf>> {
     let mut notices = Vec::new();
     if let Some(digest) = old.approved {
+        // Closing panels is asynchronous. A later decision in another
+        // window may have made this same generation current again.
+        let lock = match decisions(home) {
+            Ok(lock) => lock,
+            Err(error) => return vec![Err(error)],
+        };
+        match read_records(home, Some(&lock)) {
+            Ok(all) => {
+                if all.get(repo).and_then(|r| r.approved.as_ref()) == Some(&digest) {
+                    return notices;
+                }
+            }
+            Err(error) => return vec![Err(error)],
+        }
         let root = generation(home, repo, &digest);
         for (name, expected) in old.mods {
             let path = root.join(mod_id(repo, &name));
@@ -383,6 +498,41 @@ mod tests {
     }
 
     #[test]
+    fn a_reader_leaves_recovery_to_the_client_holding_the_decision_lock() -> Result<()> {
+        let home = scratch("decision-race");
+        let path = home.join("project-mods.json");
+        fs::write(&path, b"{")?;
+        let writer = decisions(&home)?;
+        assert!(records(&home).is_err());
+        assert_eq!(fs::read(&path)?, b"{");
+
+        let digest = "a".repeat(64);
+        let valid = json!({"repo":{"approved":digest,"declined":null,"mods":{}}});
+        persist::write_atomic(&path, serde_json::to_vec(&valid)?)?;
+        drop(writer);
+        assert_eq!(records(&home)?["repo"].approved.as_deref(), Some(digest.as_str()));
+        fs::remove_dir_all(home)?;
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_duplicate_descriptor_cannot_keep_a_finished_decision_locked() -> Result<()> {
+        let home = scratch("decision-fd");
+        let writer = decisions(&home)?;
+        // A concurrent fork retains the same open file description until exec.
+        let inherited = writer.0.try_clone()?;
+        let next = decision_file(&home)?;
+        assert!(matches!(next.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
+        drop(writer);
+        next.try_lock()?;
+        drop(inherited);
+        assert!(matches!(decision_file(&home)?.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
+        fs::remove_dir_all(home)?;
+        Ok(())
+    }
+
+    #[test]
     fn damaged_records_are_set_aside() -> Result<()> {
         let home = scratch("record");
         let path = home.join("project-mods.json");
@@ -393,7 +543,8 @@ mod tests {
             assert!(records(&home).err().unwrap().to_string().contains("project-mods.json.damaged"));
             assert!(records(&home)?.is_empty());
         }
-        assert_eq!(fs::read_dir(&home)?.count(), 2);
+        let damaged = fs::read_dir(&home)?.collect::<std::io::Result<Vec<_>>>()?;
+        assert_eq!(damaged.iter().filter(|e| e.file_name().to_string_lossy().starts_with("project-mods.json.damaged-")).count(), 2);
         fs::create_dir(&path)?;
         assert!(records(&home).is_err());
         assert!(path.is_dir());
@@ -472,6 +623,8 @@ mod tests {
         fs::write(dir.join("main.js"), "demo")?;
         let (approved, _) = offer(repo, &Record::default())?.unwrap().decide(&home, true)?;
         let installed = views(&home, &approved).into_values().next().unwrap().dir;
+        fs::write(dir.join("main.js"), "replacement")?;
+        offer(repo, &approved[repo])?.unwrap().decide(&home, true)?;
         fs::set_permissions(&installed, fs::Permissions::from_mode(0o555))?;
         let notices = retire(&home, repo, approved[repo].clone());
         if installed.exists() { fs::set_permissions(&installed, fs::Permissions::from_mode(0o755))?; }
@@ -490,6 +643,90 @@ mod tests {
         let main = main_checkout(root.join("main").to_str().unwrap())?.unwrap();
         assert_eq!(main_checkout(root.join("linked").to_str().unwrap())?, Some(main));
         fs::remove_dir_all(root)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod kit_tests {
+    use super::*;
+
+    #[test]
+    fn late_classic_cleanup_preserves_the_generation_reapproved_in_kit() -> Result<()> {
+        struct Scratch(PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let path = crate::test_tmp().join(format!("herdr-reapproval-{}", std::process::id()));
+        fs::create_dir(&path)?;
+        let scratch = Scratch(path);
+        let home = &scratch.0;
+        let checkout = home.join("repo");
+        let source = checkout.join(".herdr/mods/probe");
+        fs::create_dir_all(&source)?;
+        let git = crate::spawn::command("git").arg("init").arg(&checkout).output()?;
+        ensure!(git.status.success(), "git init failed");
+        let cwd = checkout.to_str().context("test checkout")?;
+        let repo = main_checkout(cwd)?.context("test repository")?;
+        let file = source.join("main.js");
+        fs::write(&file, "first")?;
+        let first = offer(&repo, &Record::default())?.context("first offer")?;
+        let (old, _) = first.decide(home, true)?;
+        fs::write(&file, "second")?;
+        let second = offer(&repo, &old[&repo])?.context("second offer")?;
+        let (current, _) = second.decide(home, true)?;
+
+        // Classic is waiting for its old panels to close when Kit sees a revert.
+        fs::write(&file, "first")?;
+        let again = offer(&repo, &current[&repo])?.context("reverted offer")?;
+        again.decide_current(home, cwd, true)?;
+        assert!(retire(home, &repo, old[&repo].clone()).is_empty());
+        let installed = approved_view(home, &repo, &mod_id(&repo, "probe"), &first.digest)?;
+        assert_eq!(fs::read_to_string(installed.dir.join("main.js"))?, "first");
+        Ok(())
+    }
+
+    #[test]
+    fn kit_requires_the_current_project_and_the_approved_bytes() -> Result<()> {
+        let home = crate::test_tmp().join(format!("herdr-project-trust-{}", std::process::id()));
+        fs::create_dir(&home)?;
+        struct Scratch(PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let _scratch = Scratch(home.clone());
+        let checkout = home.join("repo");
+        let source = checkout.join(".herdr/mods/probe");
+        fs::create_dir_all(&source)?;
+        let git = crate::spawn::command("git").arg("init").arg(&checkout).output()?;
+        ensure!(git.status.success(), "git init failed");
+        let cwd = checkout.to_str().context("test checkout")?;
+        let repo = main_checkout(cwd)?.context("test repository")?;
+        fs::write(source.join("main.js"), "export default 1;")?;
+        let pending = offer(&repo, &Record::default())?.context("pending offer")?;
+        let id = mod_id(&repo, "probe");
+
+        assert!(approved_view(&home, &repo, &id, &pending.digest).is_err());
+        pending.decide_current(&home, cwd, false)?;
+        assert!(approved_view(&home, &repo, &id, &pending.digest).is_err());
+
+        fs::write(source.join("main.js"), "export default 2;")?;
+        let next = offer(&repo, &records(&home)?[&repo])?.context("next offer")?;
+        assert!(pending.decide_current(&home, cwd, true).is_err());
+        assert!(next.decide_current(&home, home.to_str().unwrap(), true).is_err());
+        next.decide_current(&home, cwd, true)?;
+        assert!(approved_view(&home, &repo, &id, &pending.digest).is_err());
+
+        let view = approved_view(&home, &repo, &id, &next.digest)?;
+        assert_eq!(view.repo, repo);
+        assert!(view.dir.starts_with(home.join("mods/.projects")));
+
+        fs::write(view.dir.join("main.js"), "export default 3;")?;
+        assert!(approved_view(&home, &repo, &id, &next.digest).is_err());
         Ok(())
     }
 }

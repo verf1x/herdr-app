@@ -107,8 +107,8 @@ jobs:
         run: scripts/ci-sources restore
       # Compile the screenshot harness everywhere, even without a desktop.
       # Disable optimized dev dependencies in CI to reduce test compile time.
-      # herdr-shell's own tests run on Linux only until their macOS and
-      # Windows failures (which predate running them anywhere) are sorted out.
+      # Windows runs the shell library separately from the app's binary tests.
+      # The existing macOS shell failures still need investigation.
       - name: Pick packages
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
@@ -152,6 +152,32 @@ jobs:
             --config 'profile.dev.package."*".opt-level=0' \
             --config 'profile.dev.package.herdr-shell.opt-level=0' \
             "${only[@]}" "${threads[@]}"
+      - name: Test shell library on Windows
+        if: runner.os == 'Windows'
+        run: |
+          cargo test --locked -p herdr-shell --lib \
+            --config 'profile.dev.package."*".opt-level=0' \
+            --config 'profile.dev.package.herdr-shell.opt-level=0' \
+            -- --test-threads 3
+      - name: Test desktop window and engine on Linux
+        if: runner.os == 'Linux'
+        run: |
+          export HERDR_NATIVE_HOME="$RUNNER_TEMP/desktop-engine"
+          export HERDR_APP_HOME="$RUNNER_TEMP/desktop-app"
+          flags=(--locked --config 'profile.dev.package."*".opt-level=0')
+          cargo build "${flags[@]}" -p engine --bin herdr-native-engine --example stand-in
+          cargo test "${flags[@]}" -p desk -p engine -p agents -p talk -p client -p refresh --lib -- --test-threads 4
+          cargo test "${flags[@]}" -p desk --test window -- --test-threads 3
+      - name: Check Windows desktop builds and tab behavior
+        if: runner.os == 'Windows'
+        run: |
+          export HERDR_NATIVE_HOME="$RUNNER_TEMP/desktop-engine"
+          export HERDR_APP_HOME="$RUNNER_TEMP/desktop-app"
+          flags=(--locked --config 'profile.dev.package."*".opt-level=0')
+          cargo build "${flags[@]}" -p engine -p desk -p refresh --bins
+          cargo test "${flags[@]}" -p client --lib -- home::
+          cargo test "${flags[@]}" -p desk --lib -- shell::thread_tabs files::manage
+          cargo test "${flags[@]}" -p desk --test window -- pair:: share::new_chats_wait
       - name: Test Windows installer and uninstaller
         if: runner.os == 'Windows'
         shell: powershell

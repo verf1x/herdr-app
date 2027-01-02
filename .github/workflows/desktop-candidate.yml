@@ -1,0 +1,91 @@
+name: Desktop package candidates
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    if: >-
+      github.repository == 'verf1x/herdr-app' && github.ref_type == 'branch'
+      && github.actor == 'verf1x' && github.triggering_actor == 'verf1x'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm, windows-2022]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Check out herdr-core 0.1.23
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: herdrdev/herdr-core
+          ref: d21484342a1431b018f41e753b328ad049983649
+          path: core-source
+          persist-credentials: false
+          submodules: true
+      - name: Read candidate version without creating a release tag
+        run: |
+          version=$(awk -F'"' '/^version = "/ { print $2; exit }' Cargo.toml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "DESKTOP_CANDIDATE_TAG=v$version" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.95.0
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29
+        with:
+          version: 0.16.0
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          scripts/ci-apt pkg-config clang libclang-dev libxcb1-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libvulkan-dev libfontconfig-dev libfreetype-dev
+      - name: Build the bundled core and stage its notices
+        working-directory: core-source
+        run: |
+          cargo build --release --locked -p herdr-core
+          mkdir stage
+          suffix=""
+          if [[ "$RUNNER_OS" == Windows ]]; then suffix=.exe; fi
+          cp "target/release/herdr-core$suffix" LICENSE crates/herdr-core/THIRD-PARTY-NOTICES stage/
+          "stage/herdr-core$suffix" --version | grep -Fx 'hc 0.1.23'
+      - name: Stage verified ConPTY and Microsoft notices
+        if: runner.os == 'Windows'
+        working-directory: core-source
+        shell: pwsh
+        run: |
+          ./scripts/fetch-conpty.ps1 -Dest stage
+          foreach ($file in Get-ChildItem distribution/windows -File | Sort-Object Name) {
+            Add-Content -LiteralPath stage/THIRD-PARTY-NOTICES -Encoding utf8 -Value "`n$($file.Name)`n"
+            Add-Content -LiteralPath stage/THIRD-PARTY-NOTICES -Encoding utf8 -Value (Get-Content -Raw -LiteralPath $file.FullName)
+          }
+      - name: Build Desktop binaries
+        run: |
+          cargo build --release --locked -p herdr-app --bin herdr-app \
+            -p engine --bin herdr-native-engine -p refresh --bin herdr-desktop-launcher
+      - name: Pack, unpack and probe all three staged programs
+        run: |
+          export DESKTOP_BIN="$GITHUB_WORKSPACE/target/release"
+          export DESKTOP_CORE_DIR="$GITHUB_WORKSPACE/core-source/stage"
+          cargo test --locked -p refresh --lib candidate::build_desktop_candidate -- --ignored --exact
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cargo test --locked -p refresh --lib windows::tests::two_local_packages_switch_and_restore_the_installed_windows_commands -- --ignored --exact
+          fi
+          cd target/release/candidate
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: desktop-candidate-${{ matrix.runner }}
+          path: target/release/candidate/
+          if-no-files-found: error
+          retention-days: 7

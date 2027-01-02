@@ -1,0 +1,183 @@
+use super::*;
+use gpui_base::Button;
+use std::path::Path;
+
+pub(super) struct Form {
+    path: String,
+    pub(super) target: Entity<InputState>,
+    deleting: bool,
+    error: Option<String>,
+}
+
+impl FilesView {
+    pub(super) fn manage_button(
+        &self,
+        n: usize,
+        path: String,
+        look: Look,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        Button::new(("manage-entry", n))
+            .debug_selector(|| format!("manage-entry-{n}"))
+            .accessibility_label(format!(
+                "{} / {}",
+                tr::MOVE_OR_RENAME.get(),
+                tr::DELETE.get()
+            ))
+            .flex_none()
+            .cursor_pointer()
+            .p(px(3.))
+            .child(icon("pencil", 13., look.dim))
+            .on_click(cx.listener(move |view, _, window, cx| {
+                cx.stop_propagation();
+                let target = cx.new(|cx| InputState::new(window, cx));
+                target.update(cx, |field, cx| field.set_value(path.clone(), window, cx));
+                target.focus_handle(cx).focus(window, cx);
+                view.action = Some(Form {
+                    path: path.clone(),
+                    target,
+                    deleting: false,
+                    error: None,
+                });
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    pub(super) fn form(&self, look: Look, cx: &Context<Self>) -> Option<gpui::Div> {
+        let form = self.action.as_ref()?;
+        let label = if form.deleting {
+            format!("{} {}?", tr::DELETE.get(), form.path)
+        } else {
+            form.path.clone()
+        };
+        let panel = div()
+            .flex()
+            .flex_col()
+            .gap(px(5.))
+            .mx(px(8.))
+            .mb(px(6.))
+            .text_size(px(SMALL))
+            .child(label)
+            .children(form.error.clone());
+        let button = |id: &'static str, text: &'static str| {
+            Button::new(id)
+                .debug_selector(|| id.into())
+                .px(px(5.))
+                .py(px(3.))
+                .rounded(px(5.))
+                .bg(look.hover)
+                .cursor_pointer()
+                .child(text)
+        };
+        let mut buttons = div().flex().flex_wrap().gap(px(4.));
+        if !form.deleting {
+            buttons = buttons.child(
+                button("move-entry", tr::MOVE_OR_RENAME.get())
+                    .on_click(cx.listener(|v, _, w, cx| v.apply_entry(w, cx))),
+            );
+        }
+        let delete = if form.deleting {
+            tr::CONFIRM.get()
+        } else {
+            tr::DELETE.get()
+        };
+        let delete_id = if form.deleting {
+            "confirm-delete-entry"
+        } else {
+            "delete-entry"
+        };
+        buttons = buttons
+            .child(button(delete_id, delete).on_click(cx.listener(
+                |v, e: &gpui::ClickEvent, w, cx| {
+                    if e.click_count() > 1 {
+                        return;
+                    }
+                    let Some(form) = v.action.as_mut() else {
+                        return;
+                    };
+                    if form.deleting {
+                        v.apply_entry(w, cx);
+                    } else {
+                        form.deleting = true;
+                        form.error = None;
+                        cx.notify();
+                    }
+                },
+            )))
+            .child(
+                button("cancel-entry", tr::CANCEL.get()).on_click(cx.listener(|v, _, _, cx| {
+                    v.action = None;
+                    cx.notify();
+                })),
+            );
+        Some(
+            panel
+                .when(!form.deleting, |p| {
+                    p.child(
+                        div()
+                            .bg(look.hover)
+                            .h(px(26.))
+                            .child(Input::new(&form.target)),
+                    )
+                })
+                .child(buttons),
+        )
+    }
+
+    fn apply_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = self.seen.clone() else {
+            return;
+        };
+        let model = self.model.read(cx);
+        if model.remote_machine().is_some() || model.root().as_ref() != Some(&root) {
+            return;
+        }
+        let Some(form) = &self.action else { return };
+        let path = form.path.clone();
+        let target = (!form.deleting).then(|| form.target.read(cx).value().to_string());
+        let checkout = Path::new(&root);
+        let affected = super::super::manage::Affected::new(
+            checkout.join(&path),
+            target.as_ref().map(|path| checkout.join(path)),
+        );
+        let conflict = |view: &Self| {
+            let drafts = view.edits.borrow();
+            if let Some(reason) = drafts.unavailable() {
+                return Some(reason);
+            }
+            let open = view
+                .papers
+                .values()
+                .any(|paper| affected.contains(&paper.read(cx).doc.full));
+            (open || drafts.has_draft_at(&affected))
+                .then(|| tr::CLOSE_AFFECTED_FILE_DRAFTS.get().to_owned())
+        };
+        let reason = conflict(self).or_else(|| {
+            cx.global::<Editors>()
+                .0
+                .iter()
+                .filter_map(|v| v.upgrade())
+                .filter(|v| v != &cx.entity())
+                .find_map(|v| conflict(v.read(cx)))
+        });
+        let form = self.action.as_mut().unwrap();
+        form.error = reason;
+        cx.notify();
+        if form.error.is_some() {
+            return;
+        }
+        // Keep the protection check and the filesystem operation in one UI turn.
+        match super::super::manage::change(Path::new(&root), &path, target.as_deref()) {
+            Ok(()) => {
+                self.action = None;
+                if let Some(to) = &target {
+                    self.tree(&root).unfold(parent(to));
+                }
+                self.aim = target;
+                self.renew(window, cx);
+            }
+            Err(e) => form.error = Some(e.to_string()),
+        }
+    }
+}

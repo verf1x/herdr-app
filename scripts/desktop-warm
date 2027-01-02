@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Repeat a warm start using only a profile made by kit-reference.sh.
+set -euo pipefail
+base=$(realpath "${1:?pass the scratch directory printed by kit-reference.sh}")
+[[ $base == /var/tmp/desktop-reference.* && -f $base/processes.txt && -O $base ]] || exit 2
+if [[ -f $base/kit.json || -f $base/integrated.png ]]; then
+    program=herdr-app
+else
+    program=herdr-native
+fi
+cd "$base"
+exec env -i HOME="$base" PATH="$base/.local/bin:/usr/bin:/bin" SHELL=/bin/bash LANG=C.UTF-8 \
+    HERDR_APP_HOME="$base/.config/herdr-app" HC_SESSION="test-warm-$$" XDG_RUNTIME_DIR="$base/runtime" \
+    HERDR_NATIVE_HOME="$base/state" HERDR_NATIVE_LANG=en HERDR_NATIVE_DRAWN=1 PROGRAM="$program" \
+    VK_DRIVER_FILES="${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/lvp_icd.json}" \
+    unshare -Urnpf --mount-proc bash -eu <<'INNER'
+mount -t tmpfs tmpfs /tmp
+ip link set lo up
+exec xvfb-run -a -s "-screen 0 1400x900x24 -nolisten tcp" python3 - <<'PY'
+import ctypes as c
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+x = c.CDLL("libX11.so.6")
+x.XOpenDisplay.restype = x.XGetImage.restype = c.c_void_p
+display = c.c_void_p(x.XOpenDisplay(None))
+assert display
+root = x.XDefaultRootWindow(display)
+
+def painted():
+    image = c.c_void_p(x.XGetImage(display, root, 695, 445, 10, 10, c.c_ulong(-1), 2))
+    if not image:
+        return False
+    try:
+        return bool(x.XGetPixel(image, 5, 5) & 0xffffff)
+    finally:
+        x.XDestroyImage(image)
+
+assert not painted()
+program = os.environ["PROGRAM"]
+with open("warm.log", "w") as log:
+    start = time.monotonic()
+    proc = subprocess.Popen([program], stdout=log, stderr=log)
+    while not painted():
+        assert proc.poll() is None and time.monotonic() - start < 45, "no visible frame"
+        time.sleep(0.01)
+    delay = round(1000 * (time.monotonic() - start))
+    time.sleep(5)
+    assert proc.poll() is None
+    if Path("kit.json").is_file():
+        status = json.loads(subprocess.check_output([program, "status"]))
+        assert status["layout"] == "kit" and not status["errors"] and not status["overlays"]
+    else:
+        assert "native engine connected" in Path("warm.log").read_text()
+    memory = {}
+    for path in Path("/proc").glob("[0-9]*/status"):
+        try:
+            fields = dict(line.split(":", 1) for line in path.read_text().splitlines() if ":" in line)
+        except FileNotFoundError:
+            continue
+        name = fields["Name"].strip()
+        if name.startswith("herdr-") and "VmRSS" in fields:
+            memory[name] = memory.get(name, 0) + int(fields["VmRSS"].split()[0])
+    assert program in memory
+    print(json.dumps(dict(program=program, first_nonblack_ms=delay, rss_kib=sum(memory.values()), processes=memory)))
+PY
+INNER

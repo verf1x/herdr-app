@@ -34,7 +34,7 @@ const values: Record<string, any> = {
   settings: () => ({ zoom: 1.2 }), props: () => ({}), shared: () => ({}),
   setShared() {}, closeOverlay() { closed++; }, openOverlay() {}, run(...args: unknown[]) { commands.push(args); }, hc() {},
 };
-const Picker = new Function(...Object.keys(values), source.replace(/^import .*;\n/gm, "").replace("export default class Picker", "return class Picker"))(...Object.values(values));
+const Picker = new Function(...Object.keys(values), source.replace(/^import .*;\r?\n/gm, "").replace("export default class Picker", "return class Picker"))(...Object.values(values));
 const cx = { notify() {}, stop_propagation() {}, timer: { after() {} }, focus_handle() {}, spawn() {} };
 function picker(machines = 12) {
   testSpaces = [];
@@ -314,4 +314,109 @@ test("visible matches beat earlier hidden matches within and across spaces", () 
   testSpaces[0].tabs[1].name = "Falcon docs";
   search(view, "falcon");
   expect(view.rows().filter((r: any) => r.kind === "ctx").map((r: any) => r.ctx.id)).toEqual(["b", "c", "a"]);
+});
+
+test("picker can find and focus either live pane of a split tab", () => {
+  const view = picker(0);
+  testSpaces = [
+    { id: "ops", name: "Ops", status: "working", tabs: [
+      { id: "build", name: "Build", named: true },
+      { id: "docs", name: "Docs", named: true },
+    ] },
+  ];
+  testPanes = [
+    { tab: "build", pane: "left", terminal: "t1", title: "bash", cwd: "/build/api" },
+    { tab: "build", pane: "right", terminal: "t2", title: "bash", cwd: "/build/ui" },
+    { tab: "docs", pane: "docs-pane", terminal: "t3", title: "fish", cwd: "/docs" },
+  ];
+  testTerms = ["t1", "t2", "t3"].map(address => ({ address, state: "live" }));
+
+  let tree = search(view, "bash");
+  expect(find(tree, "pk-pane-left")).toBeDefined();
+  expect(find(tree, "pk-pane-right")).toBeDefined();
+  for (const [needle, id, other] of [
+    ["/build/api", "left", "right"], ["/build/ui", "right", "left"],
+    ["t1", "left", "right"], ["t2", "right", "left"],
+  ]) {
+    commands.length = 0;
+    tree = search(view, needle);
+    expect(find(tree, `pk-pane-${id}`)).toBeDefined();
+    expect(find(tree, `pk-pane-${other}`)).toBeUndefined();
+    view.input.handlers.submit({}, cx);
+    expect(commands).toEqual([["pane.focus", { pane: id }]]);
+  }
+
+  commands.length = 0;
+  tree = search(view, "fish");
+  expect(find(tree, "pk-docs")).toBeDefined();
+  view.input.handlers.submit({}, cx);
+  expect(commands).toEqual([["tab.select", { id: "docs" }]]);
+
+  // The keyboard must not fall through to the other live half if the
+  // selected pane has closed since the most recent render.
+  tree = search(view, "bash");
+  expect(find(tree, "pk-pane-left").calls.bg).toEqual(["hover"]);
+  testPanes = testPanes.filter(pane => pane.pane !== "left");
+  commands.length = 0;
+  const before = closed;
+  view.input.handlers.submit({}, cx);
+  expect(commands).toEqual([]);
+  expect(closed).toBe(before);
+});
+
+test("picker ignores a completed split pane in both search and the tab label", () => {
+  const view = picker(0);
+  testSpaces = [{
+    id: "ops", name: "Ops", status: "working",
+    tabs: [{ id: "build", name: "1", named: false }],
+  }];
+  testPanes = [
+    { tab: "build", pane: "left", terminal: "t1", title: "bash", program: { name: "bash" } },
+    { tab: "build", pane: "right", terminal: "t2", title: "Archived cobalt", name: "Retired ruby",
+      program: { name: "Codex", key: "codex", agent: true } },
+  ];
+  testTerms = [
+    { address: "t1", state: "live" },
+    { address: "t2", state: "finished", title: "Archived cobalt" },
+  ];
+  expect(find(view.render(), "pk-build").nodes[1].nodes).toEqual(["bash"]);
+
+  for (const needle of ["archived cobalt", "retired ruby"]) {
+    const tree = search(view, needle);
+    expect(find(tree, "pk-build")).toBeUndefined();
+    expect(find(tree, "pk-pane-right")).toBeUndefined();
+    commands.length = 0;
+    tree.calls.on_key_down[0]({ key: "d", modifiers: { control: true } }, cx);
+    expect(commands).toEqual([]);
+  }
+
+  expect(find(search(view, "bash"), "pk-pane-left")).toBeDefined();
+});
+
+test("picker close uses the row selected by the arrow keys before a repaint", () => {
+  const view = picker(0);
+  testSpaces = [{
+    id: "ops", name: "Ops", status: "working",
+    tabs: [
+      { id: "docs", name: "Watch docs", named: true },
+      { id: "build", name: "Build", named: true },
+      { id: "archive", name: "Watch archive", named: true },
+    ],
+  }];
+  testPanes = [
+    { tab: "build", pane: "left", terminal: "t1", title: "watch left" },
+    { tab: "build", pane: "right", terminal: "t2", title: "watch right" },
+  ];
+  testTerms = ["t1", "t2"].map(address => ({ address, state: "live" }));
+  const key = search(view, "watch").calls.on_key_down[0];
+  const close = { key: "d", modifiers: { control: true } };
+  commands.length = 0;
+  key({ key: "down" }, cx);
+  key(close, cx);
+  expect(commands).toEqual([]);
+
+  key({ key: "down" }, cx);
+  key({ key: "down" }, cx);
+  key(close, cx);
+  expect(commands).toEqual([["tab.close", { id: "archive" }]]);
 });

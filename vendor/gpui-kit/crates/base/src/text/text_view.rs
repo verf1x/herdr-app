@@ -282,6 +282,9 @@ pub struct TextView {
     blockquote_style: Option<StyleRefinement>,
     style: StyleRefinement,
     selectable: bool,
+    message: Option<SharedString>,
+    literal_part: Option<Rc<crate::text_selection::LiteralPart>>,
+    selection_order: Option<u64>,
     selection_format: SelectionFormat,
     scrollable: bool,
     max_lines: Option<usize>,
@@ -338,6 +341,9 @@ impl TextView {
             blockquote_style: None,
             style: StyleRefinement::default(),
             selectable: true,
+            message: None,
+            literal_part: None,
+            selection_order: None,
             selection_format: SelectionFormat::default(),
             scrollable: false,
             max_lines: None,
@@ -370,6 +376,9 @@ impl TextView {
             style: StyleRefinement::default(),
             state: None,
             selectable: true,
+            message: None,
+            literal_part: None,
+            selection_order: None,
             selection_format: SelectionFormat::default(),
             scrollable: false,
             max_lines: None,
@@ -402,6 +411,9 @@ impl TextView {
             style: StyleRefinement::default(),
             state: None,
             selectable: true,
+            message: None,
+            literal_part: None,
+            selection_order: None,
             selection_format: SelectionFormat::default(),
             scrollable: false,
             max_lines: None,
@@ -472,6 +484,38 @@ impl TextView {
     /// the I-beam still shows while a drag selection is in progress.
     pub fn selectable(mut self, selectable: bool) -> Self {
         self.selectable = selectable;
+        self
+    }
+
+    /// herdr-native: group paragraphs for message copy and enable word drag.
+    pub fn message_selection(mut self, id: impl Into<SharedString>) -> Self {
+        self.message = Some(id.into());
+        self
+    }
+
+    /// herdr-native: select a virtual slice of literal text. Only two
+    /// consecutive selected parts with the same source and version can read
+    /// the intervening bytes. None keeps the usual paragraph separator.
+    pub fn literal_part(
+        mut self,
+        source: gpui::EntityId,
+        version: u64,
+        span: Range<usize>,
+        read: impl Fn(Range<usize>, &App) -> Option<String> + 'static,
+    ) -> Self {
+        self.literal_part = Some(Rc::new(crate::text_selection::LiteralPart {
+            source: (source, version),
+            span,
+            read: Box::new(read),
+        }));
+        self.literal_text().selection_format(SelectionFormat::Source)
+    }
+
+    /// HERDR: A virtual document knows its order even when some
+    /// paragraphs replay their previous paint. Set this on every text
+    /// view in the document with a distinct key in window reading order.
+    pub fn selection_order(mut self, order: u64) -> Self {
+        self.selection_order = Some(order);
         self
     }
 
@@ -700,6 +744,14 @@ impl TextView {
     /// state's own policy applies, which plays no motion by default.
     pub fn motion(mut self, motion: TextViewMotion) -> Self {
         self.motion = Some(motion);
+        self
+    }
+
+    /// HERDR: skip parsing for literal content, preserving the text
+    /// selection, highlighting and link-free source coordinates of a
+    /// Markdown paragraph. The caller has already classified the text.
+    pub fn literal_text(mut self) -> Self {
+        Arc::make_mut(&mut self.markdown_extensions).use_literal_text();
         self
     }
 
@@ -1008,6 +1060,8 @@ impl Element for TextView {
                 state.set_motion(motion.clone());
             }
             state.selectable = self.selectable;
+            let literal = self.literal_part.clone().filter(|_| self.message.is_none());
+            state.selection_adapter.set_copy_source(self.message.clone(), literal, cx);
             // HERDR: only track reports while a selection handler is attached.
             state.set_selection_reporting(self.selection_change_handler.is_some());
             state.hover_cursor = self.style.mouse_cursor;
@@ -1036,8 +1090,7 @@ impl Element for TextView {
             text_style.line_height_in_pixels(window.rem_size()) * max_lines as f32
         });
 
-        let mut el = div()
-            .id(("text-view-scroll", state.entity_id()))
+        let outer = div()
             .key_context("TextView")
             .track_focus(&focus_handle)
             .when(self.scrollable, |this| this.size_full())
@@ -1080,8 +1133,15 @@ impl Element for TextView {
                     ),
                 )
             })
-            .refine_style(&self.style)
-            .into_any_element();
+            .refine_style(&self.style);
+        // HERDR: An ordered paragraph already has a stable TextView
+        // identity. A second stateful div would handle active styles on
+        // release and refresh even the off-screen parts of the document.
+        let mut el = if self.selection_order.is_some() && !self.scrollable {
+            outer.into_any_element()
+        } else {
+            outer.id(("text-view-scroll", state.entity_id())).into_any_element()
+        };
         let layout_id = el.request_layout(window, cx);
         (layout_id, TextViewLayoutState { state, element: el })
     }
@@ -1242,6 +1302,7 @@ impl Element for TextView {
                 content_bounds,
                 scroll_offset,
                 self_scroll,
+                self.selection_order,
                 window,
                 cx,
             );

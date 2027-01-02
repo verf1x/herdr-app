@@ -1,0 +1,3 @@
+interface:
+  display_name: "Codebase Design"
+  short_description: "Choose a small interface for complex behaviour"

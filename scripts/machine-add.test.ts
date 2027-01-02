@@ -32,7 +32,7 @@ function setup(result: any) {
       return { code: 0, stdout: JSON.stringify({ machines }) };
     },
   };
-  const MachineAdd = new Function(...Object.keys(values), source.replace(/^import .*;\n/gm, "").replace("export default class MachineAdd", "return class MachineAdd"))(...Object.values(values));
+  const MachineAdd = new Function(...Object.keys(values), source.replace(/^import .*;\r?\n/gm, "").replace("export default class MachineAdd", "return class MachineAdd"))(...Object.values(values));
   const view = new MachineAdd();
   const cx = {
     notify() {}, focus_handle: () => ({ focus() {} }), spawn(fn: any) { task = fn(cx); },
@@ -211,8 +211,8 @@ function herdSetup(respond: (args: string[], options: { on?: string }) => unknow
       return { code: (data as any)?.error ? 1 : 0, stdout: JSON.stringify(data) };
     },
   };
-  const HerdAdd = new Function(...Object.keys(values), herdSource.replace(/^import .*;\n/gm, "").replace("export class HerdAdd", "return class HerdAdd"))(...Object.values(values));
-  const MachineAdd = new Function("View", "props", "closeOverlay", "run", source.replace(/^import .*;\n/gm, "").replace("export default class MachineAdd", "return class MachineAdd"))(
+  const HerdAdd = new Function(...Object.keys(values), herdSource.replace(/^import .*;\r?\n/gm, "").replace("export class HerdAdd", "return class HerdAdd"))(...Object.values(values));
+  const MachineAdd = new Function("View", "props", "closeOverlay", "run", source.replace(/^import .*;\r?\n/gm, "").replace("export default class MachineAdd", "return class MachineAdd"))(
     values.View, () => ({ overlay: "add" }), (id: string) => closed.push(id),
     (command: string, args: unknown) => returned.push([command, args]),
   );

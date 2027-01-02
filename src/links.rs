@@ -94,6 +94,14 @@ pub struct Resolved {
     guest_file: Option<PathBuf>,
 }
 
+/// Only web and mail links can leave a remote terminal without a remote
+/// viewer. Checking a file of the same name here would cross machines.
+pub(crate) fn remote_url(link: &str) -> Option<Resolved> {
+    let (scheme, _) = link.split_once(':')?;
+    ["http", "https", "mailto"].iter().any(|s| scheme.eq_ignore_ascii_case(s))
+        .then(|| resolve(link, None, true))
+}
+
 /// What a link opens. File paths count only when they exist here; relative
 /// ones need the terminal's folder.
 pub fn resolve(link: &str, cwd: Option<&Path>, remote: bool) -> Resolved {

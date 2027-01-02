@@ -250,9 +250,9 @@ printf 'dev PATH added' >> "$3"''')
         sign.chmod(0o755)
         release = checkout / "target/release"
         release.mkdir(parents=True)
-        for name in ("herdr-app", "herdr-app.exe"):
+        for name in ("herdr-app", "herdr-app.exe", "herdr-native-engine", "herdr-native-engine.exe"):
             (release / name).write_bytes(b"test binary")
-        self.stub("cargo", "exit 0")
+        self.stub("cargo", 'test -z "$HERDR_APP_RELEASE" || exit 98')
         for os_name, arch, target, prefix in (
             ("Linux", "x86_64", "linux-x86_64", "herdr-app"),
             ("Darwin", "arm64", "macos-aarch64", "Herdr.app/Contents/Resources"),
@@ -262,6 +262,10 @@ printf 'dev PATH added' >> "$3"''')
                 result = self.run_script(checkout / "scripts/package", os_name, arch)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 with tarfile.open(checkout / f"dist/herdr-app-{target}.tar.gz") as archive:
+                    engine_dir = "Herdr.app/Contents/MacOS" if os_name == "Darwin" else prefix
+                    suffix = ".exe" if os_name == "MINGW64_NT" else ""
+                    engine = f"{engine_dir}/herdr-native-engine{suffix}"
+                    self.assertEqual(archive.extractfile(engine).read(), b"test binary")
                     for name in ("LICENSE", "THIRD-PARTY-NOTICES"):
                         self.assertEqual(
                             archive.extractfile(f"{prefix}/{name}").read(),

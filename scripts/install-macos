@@ -9,6 +9,8 @@ app="$HOME/Applications/Herdr.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$HOME/.local/bin"
 # Replace atomically so installing does not interrupt a running Herdr.
 cp target/release/herdr-app "$app/Contents/MacOS/Herdr.new"
+cp target/release/herdr-native-engine "$app/Contents/MacOS/herdr-native-engine.new"
+mv -f "$app/Contents/MacOS/herdr-native-engine.new" "$app/Contents/MacOS/herdr-native-engine"
 mv -f "$app/Contents/MacOS/Herdr.new" "$app/Contents/MacOS/Herdr"
 chmod +x "$app/Contents/MacOS/Herdr"
 cp assets/icons/Herdr.icns "$app/Contents/Resources/Herdr.icns"
