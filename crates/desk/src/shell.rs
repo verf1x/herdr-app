@@ -1038,6 +1038,10 @@ impl Shell {
         let model = self.model.read(cx);
         let panel = &model.desk.kept.panel;
         let available = room(model, window, look);
+        if available <= crate::panel::TALK {
+            self.model.update(cx, |model, cx| model.turn_panel(tab, cx));
+            return None;
+        }
         let cached = |view: gpui::AnyView| view.cached(StyleRefinement::default().size_full());
         let (panel_view, width) = match tab {
             Tab::Guest => {
