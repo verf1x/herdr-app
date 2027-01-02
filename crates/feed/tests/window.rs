@@ -464,8 +464,10 @@ fn a_finished_turn_folds_its_steps_under_the_time_it_took(cx: &mut TestAppContex
     scene.click(fold);
     assert!(!scene.sees(line));
     // Under it: all its words to copy, and when it was.
-    let clock = feed::clock(AT + 125_000);
-    assert!(scene.sees(&format!("foot-u: {clock}")));
+    let at = jiff::Timestamp::from_millisecond((AT + 125_000) as i64)
+        .unwrap()
+        .to_zoned_datetime(jiff::tz::TimeZone::system());
+    assert!(scene.sees(&format!("foot-u: {}", at.strftime("%H:%M"))));
     scene.click("copy-u-answer");
     assert_eq!(scene.copied(), "It is built.");
     assert!(scene.sees("copied-u-answer"));
@@ -475,6 +477,29 @@ fn a_finished_turn_folds_its_steps_under_the_time_it_took(cx: &mut TestAppContex
         .advance_clock(std::time::Duration::from_millis(1500));
     scene.rest();
     assert!(scene.sees("copy-u-answer") && !scene.sees("copied-u-answer"));
+}
+
+#[gpui::test]
+fn an_old_answer_shows_local_time_and_keeps_the_date_on_hover(cx: &mut TestAppContext) {
+    let end = 946_685_280_000;
+    let mut answer = over(text("a", "Ready."));
+    answer.at = end - 1_000;
+    answer.end = Some(end);
+    let mut user = said("u", "go");
+    user.at = end - 2_000;
+    let mut scene = Scene::new(cx, Path::new("/w/shop"), vec![user, answer]);
+    let local = jiff::Timestamp::from_millisecond(end as i64)
+        .unwrap()
+        .to_zoned_datetime(jiff::tz::TimeZone::system());
+    let label = format!("foot-u: {}", local.strftime("%H:%M"));
+    let tip = format!("tip: {}", local.strftime("%d.%m.%Y, %H:%M"));
+    assert!(!scene.sees(&tip));
+    let at = scene.cx.debug_bounds(&label).expect("short local time").center();
+    scene.cx.simulate_mouse_move(at, None, Modifiers::default());
+    scene.rest();
+    scene.cx.executor().advance_clock(std::time::Duration::from_millis(780));
+    scene.rest();
+    assert!(scene.sees(&tip), "{tip}");
 }
 
 #[gpui::test]
