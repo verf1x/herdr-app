@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Run only trusted local builds. Arguments: APP CORE KITD KIT_MOD, APP ENGINE CORE or DESK ENGINE.
 set -euo pipefail
+layout=kit
+if [[ ${1:-} == --stillglass ]]; then
+    layout=kit-stillglass
+    shift
+fi
 out=$(mktemp -d /var/tmp/desktop-reference.XXXXXXXX)
 echo "$out"
 mkdir -p "$out/.local/bin" "$out/runtime"
@@ -31,7 +36,7 @@ case $# in
 esac
 cd "$out"
 # Exiting PID 1 tears down the entire private process tree, including daemons.
-exec env -i HOME="$out" PATH="$bin:/usr/bin:/bin" SHELL=/bin/bash LANG=C.UTF-8 MODE="$mode" \
+exec env -i HOME="$out" PATH="$bin:/usr/bin:/bin" SHELL=/bin/bash LANG=C.UTF-8 MODE="$mode" REFERENCE_LAYOUT="$layout" \
     HERDR_APP_HOME="$out/.config/herdr-app" HC_SESSION="test-kit-$$" XDG_RUNTIME_DIR="$out/runtime" \
     HERDR_NATIVE_HOME="$out/state" HERDR_NATIVE_DRAWN=1 HERDR_NATIVE_LANG=en \
     VK_DRIVER_FILES="${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/lvp_icd.json}" \
@@ -50,10 +55,14 @@ if [[ $MODE == kit ]]; then
     pid=$!
     for i in {1..100}; do herdr-app status >status.json 2>/dev/null && break; sleep .2; done
     herdr-kitd setup "$HOME/kit"
-    herdr-app do layout.switch --name kit
+    herdr-app do layout.switch --name "$REFERENCE_LAYOUT"
 else
     program=herdr-native
     if [[ $MODE == integrated ]]; then program=herdr-app; fi
+    if [[ $REFERENCE_LAYOUT == kit-stillglass ]]; then
+        mkdir -p "$HERDR_NATIVE_HOME"
+        echo '{"window_theme":"stillglass"}' >"$HERDR_NATIVE_HOME/window.json"
+    fi
     "$program" >app.log 2>&1 &
     pid=$!
     for i in {1..200}; do grep -q 'native engine connected' app.log && break; sleep .1; done
@@ -84,7 +93,7 @@ sleep 5
 kill -0 "$pid"
 if [[ $MODE == kit ]]; then
     herdr-app status >kit.json
-    python3 -c 'import json; s=json.load(open("kit.json")); assert s["layout"]=="kit" and not s["errors"] and not s["overlays"], s'
+    python3 -c 'import json, os; s=json.load(open("kit.json")); assert s["layout"]==os.environ["REFERENCE_LAYOUT"] and not s["errors"] and not s["overlays"], s'
 fi
 ps -eo pid,comm,rss,time | tee processes.txt
 import -window root -crop 1180x780+110+60 +repage "$MODE.png"

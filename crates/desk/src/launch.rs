@@ -328,6 +328,7 @@ impl WindowTheme {
                     };
                 }
                 Look {
+                    stillglass: true,
                     back: color("canvas"),
                     side: color("chrome"),
                     raised: color("raised"),
