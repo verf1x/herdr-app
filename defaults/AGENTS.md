@@ -20,7 +20,10 @@ can edit the quote before sending it.
 The built-in model picker is the default. To use the optional Codex Orbit mod,
 install it in `mods/orbit` and set `"model_picker": "orbit"` in settings.json.
 Remove that setting to return to the built-in picker. Turn off “Open panel
-file requests in Herdr” to ignore requests from panels. Choose an external
+file requests in Herdr” to ignore requests from panels. The separate editor commands
+switch lets agents run the original programs (such as code and open) from
+PATH with their original arguments. Explicit kit show still opens a file
+in Herdr. Choose an external
 editor separately. Opening the editor still requires a file action.
 When no CLI is installed, the standalone model picker offers installation
 commands to copy. It does not execute them.

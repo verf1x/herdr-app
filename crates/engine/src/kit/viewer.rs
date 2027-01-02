@@ -162,6 +162,21 @@ fn file_request(name: &str, args: &[String]) -> Option<Kit> {
     first.map(|(path, line)| show_first(&path, line, more))
 }
 
+// Aliases can outlive a settings change. Read only the preference, so
+// running agents pick it up without restarting or reloading a chat.
+fn intercept(home: &Home) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Preferences {
+        #[serde(default)]
+        ignore_viewer_commands: bool,
+    }
+
+    std::fs::read(home.path().join("window.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Preferences>(&bytes).ok())
+        .is_none_or(|prefs| !prefs.ignore_viewer_commands)
+}
+
 pub fn dispatch(name: &str) {
     let Some(name) = Path::new(name)
         .file_name()
@@ -180,8 +195,10 @@ pub fn dispatch(name: &str) {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     if caller().is_some_and(|id| !id.is_empty())
         && let Some(show) = file_request(name, &args)
+        && let Ok(home) = Home::find()
+        && intercept(&home)
     {
-        match Home::find().and_then(|h| call(&h.engine()?, show)) {
+        match home.engine().and_then(|engine| call(&engine, show)) {
             Ok(answer) => {
                 println!("{answer}");
                 std::process::exit(0)
