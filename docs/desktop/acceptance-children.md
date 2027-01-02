@@ -11,6 +11,6 @@
 | LI-24 | `limits::resets::zoomed` | `reset_controls_are_reachable_in_both_languages_at_triple_zoom` прошёл – 508 / 507. |
 | WI-9, WI-10 | `field::wsl_window` | [`wsl_maps_picked_dropped_and_pasted_files_before_sending`](../../crates/desk/tests/window/field.rs#L210) прошёл – 367 / 367. Окно преобразовало пути для тестового дистрибутива `Shop`. |
 | WI-9, WI-10 | `wsl::a_selected_linux_agent_handles_files_images_and_replies` | Запуск агента из Windows не подтверждён. В `win-engine76.log` на строке 16 стоит `ignored`. |
-| FI-123 | `chromium::pipe::tests::a_private_browser_answers_on_the_pipe_then_exits_with_its_profile` | В `web65-regular.log` на строке 7 стоит `ignored`. В `web65-ignored.log` на строках 2–16 прошли шесть других тестов Chromium. Результата этого теста нет. |
+| FI-123 | `chromium::pipe::tests::a_private_browser_answers_on_the_pipe_then_exits_with_its_profile` | В `web65-regular.log` на строке 7 стоит `ignored`. В `web65-ignored.log` на строках 2–16 прошли шесть других тестов Chromium. В отдельном прогоне на 40b57fa0 установленный Chromium ответил через канал и завершился с удалением временного профиля. См. `web261.log`, строки 2–5. Тест работал без сети и с изолированным HOME. |
 
 Для LA-2, LI-16 и LI-24 [общая функция запуска](../../crates/desk/tests/window/main.rs#L66) требует успешного завершения и ровно одного пройденного теста. Таблица дополняет [отчёт о приёмке](acceptance.md). Статусы сценариев в реестре сохранены.
