@@ -1079,7 +1079,7 @@ impl Shell {
             .left(px(shift))
             .size_full()
             .when(look.stillglass, |d| {
-                d.rounded(px(11.))
+                d.rounded(px(16.))
                     .overflow_hidden()
                     .bg(gpui::linear_gradient(
                         165.,
@@ -1093,9 +1093,9 @@ impl Shell {
             .flex_none()
             .w(px(width))
             .h_full()
-            .border_l_1()
-            .border_t_1()
-            .border_color(look.border)
+            .when(!look.stillglass, |d| {
+                d.border_l_1().border_t_1().border_color(look.border)
+            })
             .child(content)
             .child(pull);
         Some((part.into_any_element(), width))
