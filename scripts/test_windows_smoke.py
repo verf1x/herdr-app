@@ -204,6 +204,22 @@ class Guards(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "socket"):
                     smoke.wait_for_engine(root, root, check)
 
+    def test_engine_must_change_an_artifact_for_a_reopened_window(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "engine.log").write_text("")
+            (root / "journal.db").write_bytes(b"journal")
+            (root / "run").mkdir()
+            (root / "run/engine").touch()
+            before = smoke.engine_artifacts(root, root)
+            check = Mock()
+            with patch.object(smoke.time, "monotonic", side_effect=[0, 30]), \
+                    self.assertRaisesRegex(RuntimeError, "fresh response"):
+                smoke.wait_for_engine(root, root, check, before)
+            (root / "journal.db").write_bytes(b"new journal")
+            with patch.object(smoke.time, "monotonic", return_value=0):
+                smoke.wait_for_engine(root, root, check, before)
+
     def test_cleanup_retries_only_temporary_sharing_violations(self):
         busy = PermissionError("db still mapped")
         busy.winerror = 32

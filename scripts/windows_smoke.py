@@ -363,7 +363,20 @@ def probe_core(kernel, job, root, env, stack):
     return version.group(1)
 
 
-def wait_for_engine(native, local, owned):
+def engine_artifacts(native, local):
+    paths = [native / "engine.log", native / "journal.db", native / "run", *local.glob(".hn-*")]
+    result = {}
+    for path in paths:
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            result[str(path)] = None
+        else:
+            result[str(path)] = (info.st_mtime_ns, info.st_size, stat.S_ISDIR(info.st_mode))
+    return result
+
+
+def wait_for_engine(native, local, owned, before=None):
     deadline = time.monotonic() + 20
     while True:
         owned()
@@ -378,6 +391,11 @@ def wait_for_engine(native, local, owned):
         journal = native / "journal.db"
         if (log.is_file() and journal.is_file() and journal.stat().st_size
                 and any((p / "engine").exists() for p in sockets)):
+            if before is not None and engine_artifacts(native, local) == before:
+                require(time.monotonic() < deadline,
+                        "Engine did not produce a fresh response for this window")
+                time.sleep(0.2)
+                continue
             return
         require(time.monotonic() < deadline, "Missing private log, journal or engine socket")
         time.sleep(0.2)
@@ -418,6 +436,7 @@ def smoke(app, root, env, mode, output, kitd_sha256=None, compare=False, reopen=
     (profile / "keys.json").write_bytes(keys)
 
     def measure(destination, *, second=False):
+        engine_before = engine_artifacts(native, Path(env["LOCALAPPDATA"])) if not classic else None
         previous = None
         if reference:
             import windows_kit_reference as kit
@@ -466,7 +485,7 @@ def smoke(app, root, env, mode, output, kitd_sha256=None, compare=False, reopen=
             require(state.get("errors") == [] and state.get("overlays") == [] and kit.rendered(env, previous=previous),
                     "JS Kit chat did not render with the private engine or an overlay obscured it")
         elif not classic:
-            wait_for_engine(native, Path(env["LOCALAPPDATA"]), owned)
+            wait_for_engine(native, Path(env["LOCALAPPDATA"]), owned, engine_before)
         _, width, height = owned()
         capture(user, hwnd, width, height, destination / "window.bmp")
         owned()
