@@ -40,6 +40,8 @@ pub const BAR: f32 = 46.;
 // Outside the floating Stillglass sidebar, in logical window points.
 pub(super) const GLASS_LEFT: f32 = 6.;
 pub(super) const GLASS_TOP: f32 = 4.;
+const GLASS_SEARCH: f32 = 46.;
+const GLASS_FOOT: f32 = 38.;
 /// The system draws the traffic lights in window points even when GPUI
 /// content is zoomed out. The same inset follows the list toggle.
 pub fn lights(window: &Window) -> f32 {
@@ -791,7 +793,7 @@ impl Side {
             .flex()
             .flex_none()
             .items_center()
-            .h(px(if look.stillglass { 38. } else { FOOT }))
+            .h(px(if look.stillglass { GLASS_FOOT } else { FOOT }))
             .px(px(8.))
             .border_t_1()
             .border_color(look.border)
@@ -1375,9 +1377,16 @@ impl Side {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let top = BAR + SEARCH;
-        let room = (f32::from(window.viewport_size().height) - top - FOOT).max(1.);
-        let share = self.model.read(cx).desk.kept.list.share.clamp(0.15, 0.85);
+        let desk = &self.model.read(cx).desk;
+        let (inset, search, foot) = if look.stillglass {
+            let inset = if desk.drawer_open() { 0. } else { GLASS_TOP };
+            (inset, GLASS_SEARCH, GLASS_FOOT)
+        } else {
+            (0., SEARCH, FOOT)
+        };
+        let top = inset + BAR + search;
+        let room = (f32::from(window.viewport_size().height) - top - foot - inset).max(1.);
+        let share = desk.kept.list.share.clamp(0.15, 0.85);
         let tall = upper.0.min(room * share);
         div()
             .id("halves")
@@ -1505,7 +1514,7 @@ impl Side {
             .h(px(SEARCH))
             .px(px(8.))
             .pb(px(6.))
-            .when(look.stillglass, |d| d.h(px(46.)).px(px(11.)).pb(px(0.)))
+            .when(look.stillglass, |d| d.h(px(GLASS_SEARCH)).px(px(11.)).pb(px(0.)))
             .child(field)
             .child(inbox)
             .child(tune)
