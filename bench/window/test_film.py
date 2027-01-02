@@ -36,6 +36,13 @@ class Transitions(unittest.TestCase):
         result = self.inspect([0] * len(self.base), [0] * len(self.base))
         self.assertFalse(result["issues"])
 
+    def test_switch_needs_a_changed_feed_but_not_vertical_motion(self):
+        switch = self.inspect(self.other, self.other)
+        self.assertTrue(film.passes_check(switch, "switch"))
+        self.assertFalse(film.passes_check(switch, "scroll"))
+        self.assertFalse(film.passes_check(self.inspect(self.other, self.other, area="list"), "switch"))
+        self.assertFalse(film.passes_check(self.inspect(self.other, self.base), "switch"))
+
     def test_side_pane_changes_do_not_count_as_feed_motion(self):
         result = film.inspect(
             [-17, 0, 17],

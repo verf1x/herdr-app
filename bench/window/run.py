@@ -253,7 +253,7 @@ class Window:
             self.steps(json.loads((SHOTS / "steps.json").read_text()))
         (SHOTS / f"{self.theme}.json").write_text(json.dumps(self.report, indent=2) + "\n")
         clips = self.report["clips"]
-        return bool(clips["scroll"]["motion"]) and all(c["changes"] and not c["issues"] for c in clips.values())
+        return all(film.passes_check(clips[action], action) for action in ("scroll", "switch"))
 
 
 def main():

@@ -44,6 +44,7 @@ def inspect(times, frames, areas=PANES):
         raise ValueError("the clip must span the input and contain a baseline")
     first = next(i for i, t in enumerate(times) if t >= 0)
     changes, motion, issues = [], [], []
+    feed_changes = 0
     for pane in areas:
         series = frames[pane]
         if len(series) != len(times):
@@ -59,6 +60,7 @@ def inspect(times, frames, areas=PANES):
             if len(changed) >= 5:
                 changes.append(t)
             if pane == "feed" and len(changed) >= 24:
+                feed_changes += 1
                 dy = scroll(old, now)
                 if dy:
                     if motion and motion[-1]["dy"] * dy < 0 and t - motion[-1]["ms"] <= 250:
@@ -87,7 +89,7 @@ def inspect(times, frames, areas=PANES):
     return dict(samples=len(times), changes=len(steps), first_ms=steps[0] if steps else None,
                 last_ms=steps[-1] if steps else None, longest_gap_ms=max(gaps, default=0),
                 sample_gap_ms=max(b - a for a, b in zip(times, times[1:])),
-                motion=motion, issues=issues)
+                motion=motion, feed_changes=feed_changes, issues=issues)
 
 
 def check_regressions(times, frames):
@@ -101,10 +103,6 @@ def check_regressions(times, frames):
         result = inspect([-17, 0, 17], {"feed": [base, variant, base]}, ["feed"])
         if not any(issue["kind"] == kind for issue in result["issues"]):
             raise RuntimeError(f"the recording cannot demonstrate {kind}")
-
-
-def passes_check(result):
-    return not result["issues"] and bool(result["changes"]) and bool(result["motion"])
 
 
 def read(path, prove=False):
@@ -136,6 +134,12 @@ def read(path, prove=False):
     return result
 
 
+def passes_check(result, action="scroll"):
+    # Replacing a conversation changes the feed without necessarily moving rows.
+    evidence = result["feed_changes"] if action == "switch" else result["motion"]
+    return bool(evidence) and bool(result["changes"]) and not result["issues"]
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("clip", type=Path)
@@ -144,7 +148,5 @@ if __name__ == "__main__":
     args = cli.parse_args()
     result = read(args.clip, prove=args.prove)
     print(json.dumps(result, indent=2))
-    # A side panel can change while the feed stays completely still. This is
-    # a feed-scroll check, so require feed motion when re-validating a clip.
-    if args.check and not passes_check(result):
+    if args.check and not passes_check(result, args.clip.stem):
         raise SystemExit(1)
