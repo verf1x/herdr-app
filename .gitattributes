@@ -3,3 +3,6 @@ scripts/desktop-offline text eol=lf
 scripts/kit-reference.sh text eol=lf
 scripts/desktop-warm text eol=lf
 scripts/test-desktop-network text eol=lf
+scripts/desktop-history text eol=lf
+scripts/test-desktop-modes text eol=lf
+scripts/test-native-terminal text eol=lf
