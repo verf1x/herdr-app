@@ -745,7 +745,8 @@ impl Side {
     fn foot(&self, look: Look, cx: &mut Context<Self>) -> impl IntoElement {
         let model = self.model.read(cx);
         let is_open = model.over.as_ref().is_some_and(|o| o.of == "limits");
-        let line = limits::line(model, look);
+        let compact = look.stillglass && width(model) <= WIDTH;
+        let line = limits::line(model, look, compact);
         let caption = if line.is_empty() {
             tr::LIMITS.get()
         } else {
@@ -760,18 +761,20 @@ impl Side {
             .aria_label(tr::LIMITS.get())
             .flex()
             .items_center()
-            .gap(px(11.))
-            .h(px(28.))
-            .px(px(10.))
-            .rounded(px(8.))
+            .gap(px(if compact { 6. } else { 11. }))
+            .h(px(if compact { 26. } else { 28. }))
+            .px(px(if compact { 2. } else { 10. }))
+            .rounded(px(if compact { 7. } else { 8. }))
             .cursor_pointer()
             .when(is_open, |d| d.bg(look.selected))
             .hover(|s| s.bg(look.hover))
-            .child(
-                div()
-                    .debug_selector(|| format!("limits-caption: {caption}"))
-                    .child(caption),
-            )
+            .when(!compact || line.is_empty(), |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| format!("limits-caption: {caption}"))
+                        .child(caption),
+                )
+            })
             .children(line)
             .children(model.asks_plans.then(|| spinner(12., look.dim)))
             .aria_expanded(is_open)
@@ -797,7 +800,7 @@ impl Side {
             .flex_none()
             .items_center()
             .h(px(if look.stillglass { GLASS_FOOT } else { FOOT }))
-            .px(px(8.))
+            .px(px(if compact { 4. } else { 8. }))
             .border_t_1()
             .border_color(look.border)
             .text_size(px(SMALL))

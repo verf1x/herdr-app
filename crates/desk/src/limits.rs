@@ -117,34 +117,56 @@ fn about(called: &str, plan: Option<&Plan>, now: Time) -> String {
 }
 
 /// The line under the list, without its button.
-pub fn line(model: &Model, look: Look) -> Vec<AnyElement> {
-    let agents = model
-        .desk
-        .agents
-        .iter()
-        .filter(|a| a.installed && a.acp.is_none());
-    let all = agents.map(|agent| {
-        let plan = model.plan(&agent.agent);
-        let tip: SharedString = about(&agent.name, plan, now()).into();
+pub fn line(model: &Model, look: Look, compact: bool) -> Vec<AnyElement> {
+    let item = |id: &str, name: &str, plan: Option<&Plan>, placeholder: bool| {
+        let tip: SharedString = about(name, plan, now()).into();
+        let value = percent(plan);
         div()
-            .id(gpui::ElementId::Name(
-                format!("plan-{}", agent.agent).into(),
-            ))
+            .id(gpui::ElementId::Name(format!("plan-{id}").into()))
             .flex()
             .items_center()
             .gap(px(5.))
             .role(gpui::Role::Image)
             .aria_label(tip.clone())
-            .child(feed::icons::glyph(&agent.agent, 12., look.dim, look))
+            .child(feed::icons::glyph(
+                id,
+                if compact { 13. } else { 12. },
+                look.dim,
+                look,
+            ))
             .child(
                 div()
+                    .when(placeholder, |d| {
+                        let label = format!("placeholder-{id}: {value}");
+                        d.debug_selector(move || label.clone())
+                    })
                     .text_color(plan.map_or(look.dim, |p| color(p, look)))
-                    .child(percent(plan)),
+                    .child(value),
             )
             .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into())
             .into_any_element()
-    });
-    work::badge(model, look).into_iter().chain(all).collect()
+    };
+    let mut line: Vec<_> = work::badge(model, look).into_iter().collect();
+    if compact && !model.desk.agents.iter().any(|a| a.installed) {
+        // Presentation only. Never register agents or consult a stale plan.
+        line.push(item("claude", "Claude", None, true));
+        line.push(item("codex", "Codex", None, true));
+    } else {
+        for agent in model
+            .desk
+            .agents
+            .iter()
+            .filter(|a| a.installed && a.acp.is_none())
+        {
+            line.push(item(
+                &agent.agent,
+                &agent.name,
+                model.plan(&agent.agent),
+                false,
+            ));
+        }
+    }
+    line
 }
 
 /// The menu.
