@@ -150,14 +150,14 @@ fn reopening_one_window_restores_its_split_without_moving_the_other(cx: &mut Tes
             view.watch_keys(mods::app_dir().join("native-keys.json"), host.clone(), cx);
             view
         });
-        let mut visual = VisualTestContext::from_window(window.into(), cx);
-        let id = pane(key);
-        wait(&mut visual, id, |v| v.debug_bounds(id).is_some());
+        let visual = VisualTestContext::from_window(window.into(), cx);
         (model, visual)
     };
     let (a, mut first) = open(cx, &shop, &left);
     let (b, mut second) = open(cx, &site, &other);
     let (one, two) = (pane(&left), pane(&other));
+    wait(&mut first, one, |v| v.debug_bounds(one).is_some());
+    wait(&mut second, two, |v| v.debug_bounds(two).is_some());
     run(
         &mut first,
         one,
@@ -200,6 +200,7 @@ fn reopening_one_window_restores_its_split_without_moving_the_other(cx: &mut Tes
     cx.run_until_parked();
     assert!(shop.join("window.json").is_file());
     let (a, mut reopened) = open(cx, &shop, &left);
+    wait(&mut reopened, one, |v| v.debug_bounds(one).is_some());
     wait(&mut reopened, split, |v| v.debug_bounds(split).is_some());
     assert_eq!(
         a.read_with(&reopened, |m, _| m.desk.kept.console_layouts[&left].clone()),
@@ -343,6 +344,69 @@ fn reopening_one_window_restores_its_split_without_moving_the_other(cx: &mut Tes
     verify(&mut reopened, split, &folder, "right");
     verify(&mut reopened, one, &shop, "left");
     verify(&mut second, two, &site, "site");
+
+    let saved_split = a.read_with(&reopened, |m, _| m.desk.kept.console_layouts[&left].clone());
+    // Supply only the chat list on each connection. The window file must
+    // restore the selected chat, its neighbour, the panel and the split.
+    let chats = |m: &mut Model| {
+        let rows = ["basket", "shipping"].map(|id| {
+            let mut row = m.desk.row(id).cloned().unwrap_or_default();
+            row.chat = id.into();
+            row.agent = "codex".into();
+            row.folder = shop.to_string_lossy().into_owned();
+            row.project = row.folder.clone();
+            row.line = id.into();
+            row
+        });
+        m.desk.rows_came(rows.into(), &[]);
+    };
+    a.update(&mut reopened, |m, cx| {
+        chats(m);
+        m.go(desk::Page::Chat("basket".into()), cx);
+        m.go(desk::Page::Chat("shipping".into()), cx);
+    });
+    click(&mut reopened, "files-tab");
+    wait(&mut reopened, "files", |v| v.debug_bounds("files").is_some());
+    reopened.update(|window, cx| {
+        a.update(cx, |m, _| m.save_now());
+        window.remove_window();
+    });
+    second.update(|window, _| window.remove_window());
+    drop((a, reopened, b, second));
+    cx.run_until_parked();
+    assert!(cx.update(|cx| cx.windows().is_empty()));
+
+    let (model, mut restored) = open(cx, &shop, &left);
+    restored.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(850.)));
+    model.update(&mut restored, |m, cx| {
+        m.hear([client::Word::Here], cx);
+        chats(m);
+        cx.notify();
+    });
+    wait(&mut restored, "files", |v| v.debug_bounds("files").is_some());
+    model.read_with(&restored, |m, _| {
+        assert_eq!(m.desk.open().unwrap().chat, "shipping");
+        assert_eq!(m.desk.kept.panel.tab, Some(Tab::Files));
+        assert_eq!(m.desk.kept.console_layouts[&left], saved_split);
+    });
+    click(&mut restored, "thread-tab-0");
+    assert_eq!(
+        model.read_with(&restored, |m, _| m.desk.open().unwrap().chat.clone()),
+        "basket"
+    );
+    model.update(&mut restored, |m, cx| {
+        m.go(desk::Page::Terminal(left.clone()), cx);
+    });
+    for (id, cwd, slot) in [(one, &shop, "left"), (split, &folder, "right")] {
+        wait(&mut restored, id, |v| v.debug_bounds(id).is_some());
+        run(
+            &mut restored,
+            id,
+            "echo $slot > restored; pwd -P >> restored",
+            &cwd.join("restored"),
+            &format!("{slot}\n{}", cwd.display()),
+        );
+    }
 
     for id in [left.as_str(), right, other.as_str()] {
         core.call("terminal.kill", json!({"terminal":id})).unwrap();
