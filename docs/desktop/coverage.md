@@ -13,8 +13,16 @@ $names = @(
 )
 $inputs = $names | ForEach-Object { Join-Path $logs $_ }
 node scripts/desktop-coverage.mjs "$env:TEMP/native3.git" @inputs
-node --test scripts/desktop-coverage.test.mjs
+node scripts/desktop-gaps.mjs
+node scripts/desktop-gaps.mjs --json
+node --test scripts/desktop-coverage.test.mjs scripts/desktop-gaps.test.mjs
 ```
+
+`desktop-gaps.mjs` читает готовый отчёт и группирует строки, по которым
+не хватает результатов. По умолчанию он берёт `.evidence/desktop-coverage.json`.
+Можно передать путь к другому отчёту первым аргументом. Вариант `--json`
+выводит идентификаторы сценариев и пути к проверкам. Если строка относится
+сразу к нескольким группам, её нужно разобрать вручную.
 
 Сводка выводится в консоль. В `.evidence/desktop-coverage.json` сохраняются ID и номер строки Native, исходный текст проверки, имена тестов, имена журналов и номера строк с результатами. Реестр остаётся прежним.
 
