@@ -25,6 +25,14 @@ fn engine_fixture() -> Result<()> {
     }
     let lock = Home::at(dir)?.open_lock()?;
     lock.try_lock()?;
+    let lock = Home::at(dir.clone())?.open_lock()?;
+    loop {
+        match lock.try_lock() {
+            Ok(()) => break,
+            Err(std::fs::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
+            Err(error) => return Err(error.into()),
+        }
+    }
     std::fs::write(dir.join("started"), b"")?;
     wait_for(|| dir.join("release").is_file());
     Ok(())
