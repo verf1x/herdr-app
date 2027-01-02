@@ -1,7 +1,19 @@
-import { div, image } from "gpui-kit";
+import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { controller } from "./orbit.js";
 import { EFFORTS, modelName } from "./choice.js";
+
+// image keeps the lighting gradient. Only svg supports native rotation,
+// and GPUI paints that mask with the element's text colour.
+const surface = ["#292b42", "#94d3b1", "#fff5a8", "#ebccff"];
+
+function planet(n, size, spin) {
+  const path = "mods/orbit/orbit-" + n;
+  return div().relative().size(size).flex_none()
+    .child(image(path + ".svg").size(size))
+    .child(svg(path + "-surface.svg").absolute().top(0).left(0).size(size)
+      .text_color(surface[n]).when(spin, el => el.spin(18000)));
+}
 
 export function createOrbit(host) {
   const { snapshot, run, key } = controller(host);
@@ -28,9 +40,11 @@ export function createOrbit(host) {
         press = null;
         run(Math.abs(dx) <= 18 ? "versions" : dx < 0 ? "right" : "left", cx);
       })
-      .child(row().children(planets.map((n, i) =>
-        image("mods/orbit/orbit-" + n + ".svg").size(i === Math.floor(planets.length / 2) ? (expanded ? 174 : 76) : (expanded ? 62 : 29))
-          .flex_none().when(i !== Math.floor(planets.length / 2), el => el.opacity(0.55)).when(spin, el => el.spin(18000)))))
+      .child(row().children(planets.map((n, i) => {
+        const center = i === Math.floor(planets.length / 2);
+        const size = center ? (expanded ? 174 : 76) : (expanded ? 62 : 29);
+        return planet(n, size, spin).when(!center, el => el.opacity(0.55));
+      })))
       .child(div().truncate().text_color(t.accent).child((name ?? "Модель") + " ▾"));
     return panel.when(expanded, el => el.child(h_flex().w_full().items_center().justify_between()
       .child(div().text_color(t.muted).child("Codex · Orbit")).child(chip("escape", "Закрыть ×"))))

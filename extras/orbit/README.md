@@ -3,7 +3,7 @@
 Orbit заменяет меню выбора модели Codex в Kit. Мод устанавливается отдельно.
 
 1. Скопируйте папку `extras/orbit` в `mods/orbit` профиля Herdr. В папке
-   `mods/orbit` должны лежать `main.js`, `mod.json` и четыре SVG.
+   `mods/orbit` должны лежать `main.js`, `mod.json` и все восемь SVG.
 2. Добавьте в корневой объект `settings.json` поле `"model_picker": "orbit"`.
 3. Перезапустите Herdr и откройте выбор модели Codex.
 
@@ -29,7 +29,7 @@ Orbit использует порядок каталога. Модель `defaul
 
 ## Проверка
 
-Из корня репозитория запустите `node --test extras/orbit/orbit.test.js`.
+Из корня репозитория запустите `node --test extras/orbit/orbit.test.js` в Node.js 22.15 или новее.
 Для проверки без Codex скопируйте мод во временный профиль и замените
 `main.js` в копии файлом `fixtures/main.js`. Добавьте блок orbit в тестовую
 раскладку. Нажмите на планету и выберите Earth – выделение перейдёт с Mars на Earth.

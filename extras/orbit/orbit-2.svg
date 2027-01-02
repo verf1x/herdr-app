@@ -3,5 +3,4 @@
     <stop stop-color="#fffacc"/><stop offset=".53" stop-color="#ffb33a"/><stop offset="1" stop-color="#aa331e"/>
   </radialGradient></defs>
   <circle cx="50" cy="50" r="40" fill="url(#lit)"/>
-  <path d="M15 42Q29 19 52 41T84 47M22 64Q37 43 50 61T74 70" fill="none" stroke="#fff5a8" stroke-width="5" opacity=".44"/>
 </svg>
