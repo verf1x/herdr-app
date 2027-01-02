@@ -1036,3 +1036,43 @@ fn help_and_commands_that_need_a_calling_thread() {
     }
     assert!(run(&rig, "", &["threads"]).unwrap().is_empty());
 }
+
+fn external_code(rig: &Rig) -> Command {
+    let home = rig.home();
+    let private = home.path().join("bin");
+    let work = rig.root.join("work");
+    let editors = rig.root.join("editors");
+    std::fs::create_dir(&editors).unwrap();
+    script(&editors.join("code"), "#!/bin/sh\nprintf '%s' \"$1\"\nexit 23\n");
+    std::fs::write(
+        home.path().join("window.json"),
+        r#"{"ignore_viewer_commands":true}"#,
+    )
+    .unwrap();
+    let mut cmd = Command::new(private.join("code"));
+    cmd.env_clear()
+        .env("HERDR_NATIVE_HOME", home.path())
+        .env("HERDR_NATIVE_CHAT", CHAT)
+        .env("PATH", std::env::join_paths([&private, &work, &editors]).unwrap())
+        .current_dir(&work);
+    cmd
+}
+
+#[test]
+fn viewer_alias_skips_a_non_executable_before_the_editor() {
+    let rig = Rig::new("viewer-path", USUAL);
+    std::fs::write(rig.root.join("work/code"), "ordinary file").unwrap();
+    let output = external_code(&rig).arg("code").output().unwrap();
+    assert_eq!(output.status.code(), Some(23), "{output:?}");
+    assert_eq!(output.stdout, b"code");
+}
+
+#[test]
+fn viewer_alias_preserves_non_utf8_arguments() {
+    use std::os::unix::ffi::OsStrExt;
+    let rig = Rig::new("viewer-bytes", USUAL);
+    let name = std::ffi::OsStr::from_bytes(b"order \xff.txt");
+    let output = external_code(&rig).arg(name).output().unwrap();
+    assert_eq!(output.status.code(), Some(23), "{output:?}");
+    assert_eq!(output.stdout, name.as_bytes());
+}
