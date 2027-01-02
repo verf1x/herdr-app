@@ -228,8 +228,13 @@ fn list_controls_expose_their_current_choice_and_keyboard_reaches_reset(cx: &mut
 fn a_thread_menu_has_the_current_actions_and_copies_the_actual_folder(cx: &mut TestAppContext) {
     let mut scene = Scene::three(cx);
     let _launches = super::pages::record_launches(&mut scene);
+    let folder = if cfg!(windows) {
+        "C:/w/shop/src"
+    } else {
+        "/w/shop/src"
+    };
     let current = Row {
-        folder: "/w/shop/src".into(),
+        folder: folder.into(),
         session: Some("basket".into()),
         ..row("b", 2, Status::Idle)
     };
@@ -265,7 +270,7 @@ fn a_thread_menu_has_the_current_actions_and_copies_the_actual_folder(cx: &mut T
             .read_from_clipboard()
             .and_then(|i| i.text())
             .as_deref(),
-        Some("/w/shop/src")
+        Some(folder)
     );
     scene.rows(
         vec![Row {

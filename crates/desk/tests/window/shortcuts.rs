@@ -252,7 +252,7 @@ fn assigning_an_existing_shortcut_requires_a_click_and_never_runs_its_previous_c
     let home = tempfile::tempdir().unwrap();
     let file = home.path().join("keys.json");
     let original = r#"{"f9":"close","f11":null}"#;
-    fs::write(&file, original).unwrap();
+    client::create_private(&file, original.as_bytes()).unwrap();
     let mut scene = editor(cx, &file);
     scene.write("найти тред");
     scene.press("shortcut-find");
@@ -280,7 +280,7 @@ fn changing_removing_and_resetting_a_binding_preserves_other_shortcuts(cx: &mut 
     let home = tempfile::tempdir().unwrap();
     let file = home.path().join("keys.json");
     let original = r#"{"f7":"look","f8":null}"#;
-    fs::write(&file, original).unwrap();
+    client::create_private(&file, original.as_bytes()).unwrap();
     let mut scene = editor(cx, &file);
     scene.write("new thread");
     scene.keys("enter");
@@ -324,7 +324,7 @@ fn an_external_edit_requires_reloading_before_a_shortcut_can_be_reassigned(
     scene.press("shortcut-add");
     scene.keys("f12");
     let change = r#"{"f12":"look"}"#;
-    fs::write(&file, change).unwrap();
+    client::create_private(&file, change.as_bytes()).unwrap();
     scene.press("shortcut-save");
     assert_eq!(fs::read_to_string(&file).unwrap(), change);
     assert!(scene.sees("shortcut-problem"));
@@ -349,7 +349,7 @@ fn use_modified_send(scene: &mut Scene) {
 fn reassigning_send_now_to_find_never_releases_the_draft(cx: &mut TestAppContext) {
     let home = tempfile::tempdir().unwrap();
     let file = home.path().join("keys.json");
-    fs::write(&file, "{}").unwrap();
+    client::create_private(&file, b"{}").unwrap();
     let mut scene = editor(cx, &file);
     scene.write("найти тред");
     scene.press("shortcut-find");
@@ -371,9 +371,9 @@ fn reassigning_send_now_to_find_never_releases_the_draft(cx: &mut TestAppContext
 fn disabling_both_message_shortcuts_leaves_only_the_mouse_until_reset(cx: &mut TestAppContext) {
     let home = tempfile::tempdir().unwrap();
     let file = home.path().join("keys.json");
-    fs::write(
+    client::create_private(
         &file,
-        r#"{"secondary-enter":null,"secondary-shift-enter":null}"#,
+        br#"{"secondary-enter":null,"secondary-shift-enter":null}"#,
     )
     .unwrap();
     let mut scene = editor(cx, &file);
@@ -434,7 +434,7 @@ fn the_same_find_binding_wins_before_and_after_changing_the_send_preference(
 ) {
     let home = tempfile::tempdir().unwrap();
     let file = home.path().join("keys.json");
-    fs::write(&file, "{}").unwrap();
+    client::create_private(&file, b"{}").unwrap();
     let mut scene = editor(cx, &file);
     scene.write("найти тред");
     scene.press("shortcut-find");
@@ -476,7 +476,7 @@ fn file_keys(scene: &mut Scene, text: &str) -> tempfile::TempDir {
 fn replacing_send_in_settings_only_sends_from_the_message_field(cx: &mut TestAppContext) {
     let home = tempfile::tempdir().unwrap();
     let file = home.path().join("keys.json");
-    fs::write(&file, "{}").unwrap();
+    client::create_private(&file, b"{}").unwrap();
     let mut scene = editor(cx, &file);
     scene.write("send");
     scene.press("shortcut-send");

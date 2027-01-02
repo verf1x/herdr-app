@@ -111,7 +111,7 @@ fn the_zoomed_shortcut_sheet_switches_both_ways(cx: &mut TestAppContext) {
 fn remapping_a_shortcut_in_a_zoomed_window_preserves_the_draft(cx: &mut TestAppContext) {
     let home = tempfile::tempdir().unwrap();
     let file = home.path().join("keys.json");
-    std::fs::write(&file, "{}").unwrap();
+    client::create_private(&file, b"{}").unwrap();
     let mut scene = shortcuts::editor(cx, &file);
     shrink(&mut scene);
     scene.write("new thread");
