@@ -768,9 +768,34 @@ impl Shell {
         let width = self.available_room(model, window, look);
         let compact = width < NAMED;
         let hidden = model.desk.list_hidden();
-        let left = if hidden { side::lights(window) } else { 12. };
-        let show = (hidden && !model.windows.single())
-            .then(|| in_bar(side::list_button(&self.model, true, look)).mr(px(8.)));
+        let left = if hidden || self.auto_hidden_sidebar {
+            side::lights(window)
+        } else {
+            12.
+        };
+        let show = if self.auto_hidden_sidebar && !model.windows.single() {
+            Some(
+                in_bar(
+                    button(
+                        "show-list",
+                        "panel-left",
+                        &crate::keys::tip(tr::SHOW_LIST.get(), "list"),
+                        look,
+                    )
+                    .debug_selector(|| "show-list".into())
+                    .on_click(cx.listener(|shell, _, _, cx| {
+                        shell.auto_hidden_sidebar = false;
+                        shell.auto_collapsed_list = false;
+                        shell.auto_hide_suppressed = true;
+                        cx.notify();
+                    })),
+                )
+                .mr(px(8.)),
+            )
+        } else {
+            (hidden && !model.windows.single())
+                .then(|| in_bar(side::list_button(&self.model, true, look)).mr(px(8.)))
+        };
         let row = model.desk.open();
         let title = row.map(|r| called(&r.title)).or_else(|| {
             model
