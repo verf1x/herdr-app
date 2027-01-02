@@ -117,7 +117,7 @@ def measure(window):
                 raise RuntimeError(f"{name}: wrong thread or panel")
             if name == "markdown" and (
                 window.out / "markdown-opened.png"
-            ).read_bytes() == (window.out / "source-opened.png").read_bytes():
+            ).read_bytes() == (window.out / "markdown-opened-baseline.png").read_bytes():
                 raise RuntimeError("markdown: opening README did not change the visible file")
             report.update(processes=system, exited_since_start=exited(before, after),
                           cpu_scope="present_at_end", storage=storage(window.home / "state"))
@@ -137,7 +137,13 @@ def measure(window):
         run("streaming", [["key", "Return"]], "updates")
 
         def page(path, opened):
-            return [["key", "ctrl+shift+o"], ["wait", 220], ["type", path], ["wait", 280],
+            # Return to a deterministic document position before taking the
+            # baseline. If opening the requested path fails, the post-open
+            # shot must remain byte-identical to this baseline rather than
+            # being masked by the previous document's scroll position.
+            return [["move", 1250, 530], ["wheel", -100, 48], ["wait", 300],
+                    ["shot", f"{opened}-baseline"],
+                    ["key", "ctrl+shift+o"], ["wait", 220], ["type", path], ["wait", 280],
                     ["key", "Return"], ["wait", 500], ["shot", opened],
                     ["move", 1250, 530], ["wheel", 5, 48]]
 
