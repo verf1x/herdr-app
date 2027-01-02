@@ -202,7 +202,7 @@ impl Feed {
                 .child(words.to_owned())
         });
         // One on its way can only be taken back from the queue.
-        let acts = (said.reached != Reached::Sent).then(|| {
+        let mut acts = (said.reached != Reached::Sent).then(|| {
             let words = said.text.clone();
             let tip = tr::COPY.get();
             let copy = (!words.is_empty()).then(|| {
@@ -228,13 +228,18 @@ impl Feed {
                 .flex()
                 .gap(px(2.))
                 .h(px(26.))
-                .mt(px(-4.))
-                .mb(px(-4.))
+                .flex_none()
                 .invisible()
                 .group_hover("said", |s| s.visible())
                 .children(copy)
                 .children(anew)
         });
+        let below = match (acts.is_some(), said.text.is_empty()) {
+            (false, _) => 10.,
+            (true, true) => 0.,
+            // The answer supplies the other half of the 12px gap in Kit.
+            (true, false) => 6.,
+        };
         div()
             .group("said")
             .debug_selector(|| format!("said-{id}"))
@@ -243,7 +248,7 @@ impl Feed {
             .items_end()
             .gap(px(7.))
             .pt(px(18.))
-            .pb(px(if acts.is_some() { 0. } else { 10. }))
+            .pb(px(below))
             .children(pictures)
             .when(!files.is_empty(), |d| {
                 d.child(
@@ -257,32 +262,44 @@ impl Feed {
             })
             .when(!said.text.is_empty(), |d| {
                 let words = self.told(id, id, &said.text, whole, cx);
-                d.child(
-                    div()
-                        .debug_selector(|| format!("bubble-{id}"))
-                        .min_w(px(bubble_floor(f32::from(self.size.width), &said.text)))
-                        .max_w(relative(0.82))
-                        .px(px(14.))
-                        .py(px(9.))
-                        .rounded(px(16.))
-                        .bg(look.raised)
-                        .line_height(relative(1.5))
-                        .child(words)
-                        .children(more),
-                )
+                let bubble = div()
+                    .debug_selector(|| format!("bubble-{id}"))
+                    .min_w(px(bubble_floor(f32::from(self.size.width), &said.text)))
+                    .max_w(relative(0.82))
+                    .px(px(14.))
+                    .py(px(9.))
+                    .rounded(px(16.))
+                    .bg(look.raised)
+                    .line_height(relative(1.5))
+                    .child(words)
+                    .children(more);
+                match acts.take() {
+                    Some(tools) => d.child(
+                        div()
+                            .flex()
+                            .w_full()
+                            .justify_end()
+                            .items_end()
+                            .gap(px(6.))
+                            .child(tools.mb(px(5.)))
+                            .child(bubble),
+                    ),
+                    None => d.child(bubble),
+                }
             })
             .children(late)
             .children(unsure)
-            .children(acts)
+            .children(acts.map(|tools| tools.my(px(-4.))))
             .into_any_element()
     }
 }
 
 /// Markdown may report the width it wrapped to before the window grew.
 /// Measure from the source line, independently of the files above it.
-/// The buttons have their own row in the native feed.
+/// Reserve two 26px buttons, their 2px gap and 6px before the bubble.
 fn bubble_floor(width: f32, text: &str) -> f32 {
-    let cap = ((width.min(WIDTH) - 2. * SIDE) * 0.82).max(0.);
+    let room = width.min(WIDTH) - 2. * SIDE;
+    let cap = (room * 0.82).min(room - 60.).max(0.);
     let mut longest = 0;
     for line in text.lines() {
         let n = line.trim().chars().take(100).count();
