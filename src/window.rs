@@ -7680,6 +7680,7 @@ mod tests {
             let child = &this.copies["overlay:core-update-error"];
             assert_eq!(child.inst.name, "heavy");
             assert!(child.root.is_some());
+            this.notification_actions.push_back(("layout".into(), json!({"command":"app.help"})));
             instance
         }));
         cx.run_until_parked();
@@ -7696,6 +7697,7 @@ mod tests {
             assert!(!this.overlays.iter().any(|o| o.id == "core-update-error"));
             assert!(!this.copies.contains_key("overlay:core-update-error"));
             assert!(!this.overlays.iter().any(|o| o.id == "layout"));
+            assert_eq!(this.take_notification_action("layout"), Some(json!({"command":"app.help"})));
             this.handle(queued, window, cx);
             assert!(!this.overlays.iter().any(|o| o.id == "queued-by-old-copy"));
             this.handle(Request::FromProject {owner:id.clone(), generation:update.digest.clone(), request:Box::new(Request::OpenOverlay {
