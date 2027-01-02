@@ -112,3 +112,46 @@ test("compact kit declarations require exact paired results inside with_each", (
   assert.equal(check(rust.replace("){", ");"), claude, codex).status, "missing");
   assert.equal(check(rust.replace("    kit_", "        kit_"), claude, codex).status, "missing");
 });
+
+const release = [
+  "running 2 tests",
+  "test past::cost ... 256 MiB record",
+  "peak 1.99 MB",
+  "ok",
+  "test weight::streams::slow ... 12 streams",
+  "ok",
+  "",
+  "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 507 filtered out; finished in 26.76s",
+].join("\n");
+const costReport = (...texts) => analyze(baseline("TH-1", "TH-2"), [
+  row("TH-1", "`engine/tests/whole/past.rs` `cost`"),
+  row("TH-2", "`engine/tests/whole/weight/streams.rs` `slow`"),
+].join("\n"), texts.map((text, i) => log(text, "release-" + i)));
+
+test("serial nocapture evidence needs a full passing run and retains the test header line", () => {
+  const report = costReport(release.replaceAll("\n", "\r\n"));
+  assert.deepEqual(report.rows.map(r => [r.status, r.result]), [["matched", "not-run"], ["matched", "not-run"]]);
+  assert.deepEqual(report.rows.map(r => r.checks[0].observations[0].line), [2, 5]);
+  assert.equal(costReport(release, "test past::cost ... FAILED").rows[0].status, "failed");
+});
+
+test("partial, nested, overlapping and inconsistent nocapture evidence stays unresolved", () => {
+  for (const sample of [
+    release.slice(release.indexOf("\n")),
+    release.split("\ntest result:")[0],
+    release.replace("2 passed", "1 passed"),
+    release.replace("0 ignored", "1 ignored"),
+    release.replace("running 2", "running 3"),
+    release.replace("peak 1.99 MB", "ok"),
+    release.replace("peak 1.99 MB", "running 1 test"),
+    release.replace("peak 1.99 MB", "     Running tests/other.rs (target/debug/other)"),
+    release.replace("peak 1.99 MB", "test foreign::case ... ok"),
+    release.replace("\nok\ntest", "\ntest"),
+    release.replace("weight::streams::slow", "past::cost"),
+    release.replace("\nok\n", "\nFAILED\n"),
+    release.replace("\nok\n", "\nok\nforeign output\n"),
+  ]) {
+    assert.equal(costReport(sample).summary.missing, 2, sample);
+  }
+  assert.equal(costReport(...release.split("\nok\n")).summary.missing, 2);
+});
