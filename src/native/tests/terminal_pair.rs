@@ -34,12 +34,37 @@ fn run(cx: &mut VisualTestContext, id: &'static str, command: &str, file: &Path,
 #[gpui::test]
 #[ignore = "scripts/test-native-terminal provides a private Core"]
 fn reopening_one_window_restores_its_split_without_moving_the_other(cx: &mut TestAppContext) {
-    let home = std::env::home_dir().unwrap().canonicalize().unwrap();
-    assert!(home.starts_with("/tmp") || home.starts_with("/private/tmp"));
+    use std::os::unix::fs::PermissionsExt;
+
     let session = std::env::var("HC_SESSION").unwrap();
-    assert!(session.starts_with("test-"));
+    let suffix = session.strip_prefix("test-").unwrap();
+    assert!(suffix.len() == 8 && suffix.bytes().all(|b| b.is_ascii_alphanumeric()));
     assert_eq!(std::env::var("HERDR_CORE_SESSION").unwrap(), session);
     assert_eq!(std::env::var("SHELL").unwrap(), "/bin/sh");
+    for key in ["ENV", "BASH_ENV"] {
+        assert!(std::env::var_os(key).is_none(), "unexpected {key}");
+    }
+
+    // /tmp itself may be a symlink on macOS. No profile under it may redirect elsewhere.
+    let home = Path::new("/tmp")
+        .canonicalize()
+        .unwrap()
+        .join(format!("hn-shell.{suffix}"));
+    for (key, dir) in [
+        ("HOME", ""),
+        ("XDG_RUNTIME_DIR", ""),
+        ("XDG_CACHE_HOME", "cache"),
+        ("XDG_CONFIG_HOME", "config"),
+        ("XDG_STATE_HOME", "state"),
+        ("HERDR_APP_HOME", "app"),
+        ("HERDR_NATIVE_HOME", "native"),
+    ] {
+        let path = std::env::var_os(key).unwrap();
+        let actual = Path::new(&path).canonicalize().unwrap();
+        assert_eq!(actual, home.join(dir), "{key}");
+        assert!(actual.is_dir(), "{key}");
+    }
+    assert_eq!(home.metadata().unwrap().permissions().mode() & 0o077, 0);
     cx.executor().allow_parking();
     let core = crate::hc::Core::connect().unwrap();
     let start = |project: &Path| {
