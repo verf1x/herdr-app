@@ -257,7 +257,16 @@ fn two_windows_share_the_queue_but_keep_their_own_project_tabs_and_draft(cx: &mu
         window.scene.frame(240);
         assert!(window.scene.sees("allow"));
     }
-    second.post("follow up");
+    // The permission card owns the send button. Queue a normal message
+    // through the second window without answering that card.
+    let model = second.scene.shell.read_with(&second.scene.cx, |s, _| s.model.clone());
+    model.update(&mut second.scene.cx, |m, cx| {
+        let draft = desk::Draft {
+            text: "follow up".into(),
+            files: vec![],
+        };
+        assert!(m.send(draft, false, cx));
+    });
     for window in [&mut first, &mut second] {
         window.till("shared queue", |m, _| {
             m.here().is_some_and(|o| {
