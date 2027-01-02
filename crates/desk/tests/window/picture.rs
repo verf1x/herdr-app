@@ -52,8 +52,14 @@ fn the_marked_copy_replaces_just_one_file_and_its_inline_link_on_explicit_send(
     scene.press("insert-reference");
     scene.write("shop.png");
     scene.press("found-0");
+    // Lay out the compact chip before targeting the pencil above the field.
+    // The full temporary path can wrap before the chip is measured.
+    scene.frame(20);
+    assert_eq!(over(&scene), None);
+    assert_eq!(scene.field(), format!("Here @{} ", files[1]));
     assert!(scene.sees("inline: shop.png"));
     scene.press("mark-picture-1");
+    assert_eq!(over(&scene), Some("picture-editor"));
     assert!(scene.sees("picture-count-0"));
     drag(&mut scene, (0.2, 0.5), (0.85, 0.5));
     assert!(scene.sees("picture-count-1"));
