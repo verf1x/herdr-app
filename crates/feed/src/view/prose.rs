@@ -109,7 +109,7 @@ struct Places {
     folder: String,
     /// Of a page: its project, where "/" of a link is looked for first.
     root: Option<String>,
-    known: HashMap<String, Option<String>>,
+    known: HashMap<String, Option<places::Place>>,
     /// To be looked for.
     asked: HashSet<String>,
     looks: bool,
@@ -119,7 +119,7 @@ struct Places {
 
 impl Places {
     /// The whole path, if it is known. `waits`: whether it is not.
-    fn stands(&mut self, words: &str, waits: &mut bool) -> Option<String> {
+    fn stands(&mut self, words: &str, waits: &mut bool) -> Option<places::Place> {
         if let Some(Some(path)) = self.known.get(words) {
             return Some(path.clone());
         }
@@ -164,7 +164,13 @@ pub(super) fn find(folder: &str, path: &str) -> Option<String> {
 impl Prose {
     pub(super) fn visual_links(&mut self, source: &str) -> String {
         let mut waits = false;
-        places::linked(source, |words| self.places.stands(words, &mut waits)).into_owned()
+        places::with_links(
+            places::citations(source),
+            |words| self.places.stands(words, &mut waits),
+            |_, _| {},
+            &[],
+        )
+        .into_owned()
     }
     pub(super) fn retire(&mut self) {
         self.prepared
@@ -443,8 +449,9 @@ impl Feed {
         let (folder, root) = (places.folder.clone(), places.root.clone());
         let found = cx.background_spawn(async move {
             let find = |words: String| {
-                let path = &places::place(&words).path;
-                let path = find_from(&folder, root.as_deref(), path);
+                let path = places::code_place(&words, |path| {
+                    find_from(&folder, root.as_deref(), path)
+                });
                 (words, path)
             };
             asked.into_iter().map(find).collect::<Vec<_>>()
@@ -938,7 +945,7 @@ mod tests {
         };
         let shown = places::with_links(
             text.into(),
-            |_| Some("/shop/корзина.rs".into()),
+            |_| Some(places::place("/shop/корзина.rs:2")),
             |at, len| source.additions.push((at, len)),
             &[],
         );
@@ -1212,7 +1219,10 @@ mod tests {
         };
         assert_eq!(of(&mut prose), "See `b.js:3`.");
         assert_eq!(prose.places.asked.len(), 1);
-        prose.places.known.insert("b.js:3".into(), Some(b.clone()));
+        prose.places.known.insert(
+            "b.js:3".into(),
+            Some(places::Place::file(b.clone(), Some((3, 3)))),
+        );
         prose.places.found += 1;
         assert_eq!(of(&mut prose), format!("See [`b.js:3`](<{b}:3>)."));
     }

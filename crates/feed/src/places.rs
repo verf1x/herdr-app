@@ -426,7 +426,7 @@ fn may_be_path(text: &str) -> bool {
     if bare.contains(|c: char| c.is_whitespace() || "`'\"<>|*?(){}[]$;,=\\:".contains(c)) {
         return false;
     }
-    let end = bare.rsplit_once('.').map(|(_, end)| end);
+    let end = bare.rsplit_once('.').map(|(_, end)| end.split('#').next().unwrap_or_default());
     bare.contains('/')
         || path.starts_with("~/")
         || end.is_some_and(|e| {
@@ -656,11 +656,40 @@ fn attribute(tag: &str, name: &str) -> Option<String> {
     }
 }
 
+fn escape_name(path: &str) -> String {
+    path.replace('%', "%25").replace('#', "%23").replace('?', "%3F")
+}
+
+/// A code span names a file, not a percent-encoded URL. Prefer its literal
+/// spelling before interpreting a final fragment as a line or page anchor.
+pub(crate) fn code_place(words: &str, find: impl Fn(&str) -> Option<String>) -> Option<Place> {
+    let mut literal = place(&escape_name(words));
+    if let Some(path) = find(&literal.path) {
+        literal.path = path;
+        return Some(literal);
+    }
+    let (name, fragment) = words.rsplit_once('#')?;
+    let mut anchor = place(&format!("{}#{fragment}", escape_name(name)));
+    if anchor.line.is_none() && anchor.suffix.is_empty() {
+        return None;
+    }
+    anchor.path = find(&anchor.path)?;
+    Some(anchor)
+}
+
 /// The words of a text with links in them: paths written as code that stand on
 /// the disk, and addresses. `stands`: the whole path of one, where there is.
 /// A dollar stays a dollar: by itself it would begin a formula.
-pub fn linked(text: &str, stands: impl FnMut(&str) -> Option<String>) -> Cow<'_, str> {
-    with_links(citations(text), stands, |_, _| {}, &[])
+pub fn linked(text: &str, mut stands: impl FnMut(&str) -> Option<String>) -> Cow<'_, str> {
+    with_links(
+        citations(text),
+        |words| {
+            let path = stands(words)?;
+            Some(Place { path, ..place(words) })
+        },
+        |_, _| {},
+        &[],
+    )
 }
 
 pub(crate) fn citations(text: &str) -> Cow<'_, str> {
@@ -674,7 +703,7 @@ pub(crate) fn citations(text: &str) -> Cow<'_, str> {
 /// the byte it precedes in that file and the length of the inserted text.
 pub(crate) fn with_links<'a>(
     text: Cow<'a, str>,
-    mut stands: impl FnMut(&str) -> Option<String>,
+    mut stands: impl FnMut(&str) -> Option<Place>,
     mut inserted: impl FnMut(usize, usize),
     unescaped: &[usize],
 ) -> Cow<'a, str> {
@@ -707,12 +736,12 @@ pub(crate) fn with_links<'a>(
                     _ => may_be_path(words)
                         .then(|| stands(words))
                         .flatten()
-                        .map(|path| {
-                            let line = place(words).lines().map(|l| match l {
+                        .map(|target| {
+                            let line = target.lines().map(|l| match l {
                                 (from, to) if from == to => format!(":{from}"),
                                 (from, to) => format!(":{from}-{to}"),
                             });
-                            path.replace('%', "%25") + &line.unwrap_or_default()
+                            escape_name(&target.path) + &line.unwrap_or(target.suffix)
                         }),
                 };
                 if let Some(url) = url {
