@@ -62,3 +62,36 @@ test("identical Rust names in distinguishable Cargo binaries stay ambiguous", ()
   ]);
   assert.equal(report.rows[0].checks[0].status, "ambiguous");
 });
+
+test("with_each requires both exact variants from the same unambiguous module", () => {
+  const source = row("TH-1", "`engine/tests/whole/later/sample.rs` `agent_case`");
+  const rust = () => [
+    "with_each! {",
+    "    agent_case(rig, view, USUAL) {",
+    "        assert!(true);",
+    "    }",
+    "}",
+  ].join("\n");
+  const analyzePair = (lines) => analyze(baseline("TH-1"), source, [log(lines.join("\n"))], rust).rows[0];
+  const claude = "test sample::agent_case::claude ... ok";
+  const codex = "test sample::agent_case::codex ... ok";
+
+  assert.equal(analyzePair([claude, codex]).status, "matched");
+  assert.equal(analyzePair([claude]).status, "partial");
+  assert.equal(analyzePair([claude.replace("ok", "ignored"), codex]).status, "partial");
+  assert.equal(analyzePair([claude.replace("ok", "ignored")]).status, "ignored");
+  assert.equal(analyzePair([claude, codex.replace("ok", "FAILED")]).status, "failed");
+  assert.equal(analyzePair([claude, codex.replace("sample::", "different::")]).checks[0].status, "ambiguous");
+  assert.equal(analyzePair([claude, codex, claude.replace("sample::", "different::")]).checks[0].status, "ambiguous");
+});
+
+test("similar Rust names without a with_each declaration are left unresolved", () => {
+  const source = [
+    row("TH-1", "`engine/tests/whole/later/sample.rs` `agent_case`"),
+    row("TH-2", "`desk/tests/window/sample.rs` `agent_case`"),
+  ].join("\n");
+  const report = analyze(baseline("TH-1", "TH-2"), source, [
+    log("test agent_case::claude ... ok\ntest agent_case::codex ... ok"),
+  ], () => "fn agent_case() {}");
+  assert.deepEqual(report.rows.map(({ status }) => status), ["missing", "missing"]);
+});

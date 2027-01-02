@@ -103,6 +103,47 @@ function matchCheck(check, tests, leaves, origins) {
   return { ...check, status, observations };
 }
 
+const agents = ["claude", "codex"];
+const wholeTestFile = /^engine\/tests\/whole\/(?:[\w-]+\/)*[\w-]+\.rs$/;
+
+function pairedDeclarations(rust) {
+  const cases = new Set();
+  // The pinned source formats these top-level invocations with four spaces
+  // before test declarations and an unindented closing brace.
+  for (const block of rust.matchAll(/^with_each! \{\r?\n([\s\S]*?)^\}/gm)) {
+    for (const [, test] of block[1].matchAll(/^ {4}([A-Za-z_]\w*)\(\w+,\s*\w+,.*\) \{\r?$/gm)) {
+      cases.add(test);
+    }
+  }
+  return cases;
+}
+
+function matchPair(check, tests, origins) {
+  const qualified = check.test.includes("::");
+  const names = new Set();
+  for (const test of tests.keys()) {
+    const suffix = agents.find((agent) => test.endsWith(`::${agent}`));
+    if (!suffix) continue;
+    const parent = test.slice(0, -suffix.length - 2);
+    if ((qualified ? parent : leaf(parent)) === check.test) names.add(parent);
+  }
+  if (names.size > 1 || (!qualified && origins.get(check.test)?.size > 1)) {
+    return [{ ...check, status: "ambiguous", names: [...names] }];
+  }
+  const [parent = check.test] = names;
+  const variants = agents.map((agent) => matchCheck({
+    ...check,
+    test: `${parent}::${agent}`,
+    declared: check.test,
+  }, tests, new Map(), origins));
+  const suites = variants.flatMap(({ observations }) =>
+    observations?.map(({ suite }) => suite).filter(Boolean) ?? []);
+  if (variants.some(({ status }) => status === "ambiguous") || new Set(suites).size > 1) {
+    return [{ ...check, status: "ambiguous", names: variants.map(({ test }) => test) }];
+  }
+  return variants;
+}
+
 function group(checks, unsupported) {
   if (checks.some(({ status }) => status === "failed")) return "failed";
   const matched = checks.filter(({ status }) => status === "matched").length;
@@ -111,7 +152,7 @@ function group(checks, unsupported) {
   return "missing";
 }
 
-export function analyze(baseline, markdown, logs) {
+export function analyze(baseline, markdown, logs, readRust = () => "") {
   const source = sourceRows(markdown);
   const tests = indexLogs(logs);
   const leaves = new Map();
@@ -136,9 +177,18 @@ export function analyze(baseline, markdown, logs) {
     return { id, result, ...row, ...parsed };
   });
 
+  const pairs = new Map();
+  function isPaired(check) {
+    if (!wholeTestFile.test(check.path)) return false;
+    if (!pairs.has(check.path)) pairs.set(check.path, pairedDeclarations(readRust(check.path)));
+    return pairs.get(check.path).has(leaf(check.test));
+  }
+
   const summary = { matched: 0, partial: 0, missing: 0, failed: 0, ignored: 0 };
   const rows = inputs.map((row) => {
-    const checks = row.checks.map((check) => matchCheck(check, tests, leaves, origins));
+    const checks = row.checks.flatMap((check) => isPaired(check)
+      ? matchPair(check, tests, origins)
+      : [matchCheck(check, tests, leaves, origins)]);
     const status = group(checks, row.unsupported);
     summary[status]++;
     return { ...row, checks, status };
@@ -164,7 +214,18 @@ function main([repo, ...paths]) {
     .trimEnd()
     .split(/\r?\n/)
     .map((line) => JSON.parse(line));
-  const report = analyze(baseline, markdown, paths.map((path) => ({ path, text: read(path) })));
+  const logs = paths.map((path) => ({ path, text: read(path) }));
+  const report = analyze(baseline, markdown, logs, (path) => {
+    try {
+      return execFileSync("git", ["-C", repo, "show", `${revision}:crates/${path}`], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+    } catch (error) {
+      if (error.status !== 128) throw error;
+      return "";
+    }
+  });
   const folder = new URL("../.evidence/", import.meta.url);
   mkdirSync(folder, { recursive: true });
   const output = new URL("desktop-coverage.json", folder);
