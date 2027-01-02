@@ -147,8 +147,13 @@ fn the_latest_search_or_an_explicit_return_wins_over_delayed_pages(cx: &mut Test
     s.frame(110);
     assert_eq!(first(&s), 2000);
     assert!(!s.sees("history-read"));
+    let selection = |s: &Scene| s.model(|m| m.seeks.as_ref().map(|seek| (seek.at, seek.places.clone())));
+    let current = Some((1, Some(vec![7, 1501])));
+    assert_eq!(selection(&s), current, "returning to the end discarded the search");
     s.keys("cmd-f");
+    assert_eq!(selection(&s), current, "refocusing reset the results");
     s.keys("enter");
+    assert_eq!(selection(&s).map(|p| p.0), Some(0), "Enter did not select the previous result");
     let cancelled = read(&mut s);
     s.keys("escape");
     s.hear(vec![response(&cancelled, 0, 100)]);
