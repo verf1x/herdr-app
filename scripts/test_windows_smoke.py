@@ -52,6 +52,7 @@ class Measurements(unittest.TestCase):
                 patch.object(smoke, "job_memory", side_effect=memory),
                 patch.object(smoke, "successful"),
                 patch.object(smoke, "capture"),
+                patch("builtins.print"),
                 patch.object(smoke.time, "sleep", side_effect=lambda n: events.append(n)),
                 patch.object(smoke.time, "monotonic_ns", side_effect=[
                     100_000_000, 350_000_000, 4_425_000_000, 4_500_000_000

@@ -202,6 +202,15 @@ def wait_for_engine(native, local, owned):
         time.sleep(0.2)
 
 
+def job_memory(kernel, job):
+    # JobObjectMemoryUsageInformation: current and peak job commit, in bytes.
+    # Older systems may reject this class. Never fall back to a process scan.
+    usage = c.create_string_buffer(16)
+    if not kernel.QueryInformationJobObject(job, 28, usage, c.sizeof(usage), None):
+        return None
+    return struct.unpack_from("<Q", usage)[0]
+
+
 def smoke(app, root, env, mode, output):
     user = c.WinDLL("user32", use_last_error=True)
     kernel = c.WinDLL("kernel32", use_last_error=True)
@@ -215,11 +224,13 @@ def smoke(app, root, env, mode, output):
     keys = b'{"global":{"ctrl-shift-j":"space.new"}}'
     (profile / "keys.json").write_bytes(keys)
     with isolated_job(kernel, user, env["HC_SESSION"]) as (desktop, job, stack):
+        start = time.monotonic_ns()
         proc, pid = launch(kernel, job, app, root, env, stack)
         for _ in range(80):
             require(kernel.WaitForSingleObject(proc, 250) == 258, "Window process exited early")
             first = window_for(user, desktop, pid)
             if first:
+                visible = time.monotonic_ns()
                 break
         else:
             raise RuntimeError("No visible test window within 20 seconds")
@@ -229,12 +240,16 @@ def smoke(app, root, env, mode, output):
             verify_window(first, current, kernel.WaitForSingleObject(proc, 0) == 258)
             return current
 
-        time.sleep(4)
+        test_wait = 4
+        time.sleep(test_wait)
         hwnd = w.HWND(owned()[0])
         require(not user.IsHungAppWindow(hwnd), "Window unresponsive")
         require((profile / "keys.json").read_bytes() == keys, "Edited keys were replaced")
+        memory = job_memory(kernel, job)
+        before_status = time.monotonic_ns()
         status, _ = launch(kernel, job, app, root, env, stack, status=True)
         successful(kernel, status, 10000)
+        completed = time.monotonic_ns()
         state = json.loads((root / "status.json").read_bytes())
         require(state["layout"] == ("main" if classic else "kit"), "Wrong layout")
         require(not state.get("errors"), "Window reported errors")
@@ -245,6 +260,17 @@ def smoke(app, root, env, mode, output):
         owned()
         checked(user.PostMessageW(hwnd, 0x10, 0, 0))  # WM_CLOSE
         successful(kernel, proc, 5000)
+    metrics = {
+        "mode": mode,
+        "visible_ms": (visible - start) / 1_000_000,
+        "status_elapsed_ms": (completed - start) / 1_000_000,
+        "status_command_ms": (completed - before_status) / 1_000_000,
+        "test_wait_ms": test_wait * 1000,
+        "pre_status_job_memory_bytes": memory,
+    }
+    encoded = json.dumps(metrics)
+    (output / "metrics.json").write_text(encoded + "\n", encoding="utf8")
+    print(encoded)
     print(f"{mode}: {width}x{height}, {state['layout']}, closed normally. {output}")
 
 
