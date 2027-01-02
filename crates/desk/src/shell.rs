@@ -1020,8 +1020,8 @@ impl Shell {
 
     /// What stands beside the conversation, with the line to drag before it.
     fn panel(
-        &self,
-        window: &Window,
+        &mut self,
+        window: &mut Window,
         look: Look,
         shift: f32,
         cx: &mut Context<Self>,
@@ -1038,8 +1038,8 @@ impl Shell {
         let model = self.model.read(cx);
         let panel = &model.desk.kept.panel;
         let available = room(model, window, look);
-        if available <= crate::panel::TALK {
-            self.model.update(cx, |model, cx| model.turn_panel(tab, cx));
+        if available < crate::panel::TALK + crate::panel::LEAST {
+            self.turn_panel(tab, window, cx);
             return None;
         }
         let cached = |view: gpui::AnyView| view.cached(StyleRefinement::default().size_full());
