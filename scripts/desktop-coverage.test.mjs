@@ -139,6 +139,8 @@ test("partial, nested, overlapping and inconsistent nocapture evidence stays unr
   for (const sample of [
     release.slice(release.indexOf("\n")),
     release.split("\ntest result:")[0],
+    "test outer::case ... nested output\n" + release,
+    release.replace("26.76s", "...s"),
     release.replace("2 passed", "1 passed"),
     release.replace("0 ignored", "1 ignored"),
     release.replace("running 2", "running 3"),

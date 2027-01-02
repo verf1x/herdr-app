@@ -63,11 +63,54 @@ function sourceChecks(testHere) {
 
 const leaf = (test) => test.split("::").at(-1);
 
+// A bare "ok" can be arbitrary test output. Only infer split successes in
+// a single serial run whose unique headers exactly account for its total.
+function splitResults(lines) {
+  const starts = lines.flatMap((line, i) => /^\s*running \d+ tests?\b/.test(line) ? [i] : []);
+  if (starts.length !== 1) return;
+  const [start] = starts;
+  if (lines.slice(0, start).some(line => /^\s*(?:test\s|ok$|FAILED$|ignored$)/.test(line))) return;
+  const count = /^running (\d+) tests?$/.exec(lines[start])?.[1];
+  if (!count) return;
+  const header = new RegExp(`^test (${name}) \\.\\.\\.(?: .*)?$`);
+  const summary = /^test result: ok\. (\d+) passed; 0 failed; 0 ignored; 0 measured; \d+ filtered out; finished in \d+(?:\.\d+)?s$/;
+  const seen = new Set();
+  const split = new Map();
+  let pending;
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i];
+    const total = summary.exec(line);
+    if (total) {
+      if (pending || seen.size !== Number(count) || total[1] !== count) return;
+      if (lines.slice(i + 1).some(l => l.trim())) return;
+      return split;
+    }
+    if (!line.trim()) continue;
+    if (line === "ok" && pending) {
+      split.set(pending.index, pending.test);
+      pending = undefined;
+      continue;
+    }
+    if (pending) {
+      if (/^\s*(?:test\s|running\s|Running\s|ok\b|FAILED\b|ignored\b|failures:|error:)/.test(line)) return;
+      continue;
+    }
+    const match = header.exec(line);
+    if (!match || seen.has(match[1])) return;
+    seen.add(match[1]);
+    const inline = resultLine.exec(line);
+    if (!inline) pending = { index: i, test: match[1] };
+    else if (inline[2] !== "ok") return;
+  }
+}
+
 function indexLogs(logs) {
   const tests = new Map();
   for (const { path, text } of logs) {
     let suite;
-    for (const [index, line] of text.replace(/\u001b\[[0-9;]*m/g, "").split(/\r?\n/).entries()) {
+    const lines = text.replace(/\u001b\[[0-9;]*m/g, "").split(/\r?\n/);
+    const split = splitResults(lines);
+    for (const [index, line] of lines.entries()) {
       // Cargo prints the binary path in parentheses. Drop its build hash.
       const running = /^\s*Running (.+) \(([^)]+)\)$/.exec(line);
       if (running) {
@@ -75,8 +118,9 @@ function indexLogs(logs) {
         suite = `${running[1]} (${binary})`;
       }
       const result = resultLine.exec(line.trim());
-      if (!result) continue;
-      const [, test, status] = result;
+      const inferred = split?.get(index);
+      if (!result && !inferred) continue;
+      const [, test, status] = result ?? [null, inferred, "ok"];
       const observations = tests.get(test) ?? [];
       observations.push({ test, status, path, line: index + 1, ...(suite && { suite }) });
       tests.set(test, observations);
