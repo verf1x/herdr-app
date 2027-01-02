@@ -191,8 +191,11 @@ def wait_for_engine(native, local, owned):
         owned()
         log = native / "engine.log"
         if log.is_file():
-            require("Error:" not in log.read_text(encoding="utf8", errors="replace"),
-                    "Engine reported an error")
+            lines = log.read_text(encoding="utf8", errors="replace").splitlines()
+            for i, line in enumerate(lines):
+                if "Error:" in line:
+                    detail = " ".join(lines[i:i + 5])[:400]
+                    raise RuntimeError(f"Engine reported an error: {detail}")
         sockets = [native / "run", *local.glob(".hn-*")]
         journal = native / "journal.db"
         if (log.is_file() and journal.is_file() and journal.stat().st_size
