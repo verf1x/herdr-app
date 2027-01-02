@@ -1468,7 +1468,11 @@ impl Render for Shell {
         } else {
             0.
         };
-        let sidebar_limit = (f32::from(width) - 320. - inset).min(480.);
+        let panel_room = panel
+            .as_ref()
+            .map_or(0., |(_, width)| width.max(crate::panel::LEAST).min(available));
+        let sidebar_limit =
+            (f32::from(width) - inset - panel_room - crate::panel::TALK).min(480.);
         let right_width = panel.as_ref().map_or(0., |(_, width)| width.min(available));
         // Keep the outside gutter stable through normal panel transitions.
         // At the drag limit the conversation takes priority over that gutter.
@@ -1935,11 +1939,14 @@ impl Render for Shell {
                         .on_drag(PullSidebar, |_, _, _, cx| cx.new(|_| Empty))
                         .on_drag_move(cx.listener(
                             move |shell, event: &DragMoveEvent<PullSidebar>, _, cx| {
+                                let current = (left_width - inset).clamp(180., 600.);
+                                let lower = current.min(220.);
+                                let upper = sidebar_limit.max(current).min(600.);
                                 let width = (f32::from(event.event.position.x)
                                     - inset
                                     - shell.sidebar_grab)
                                     .round()
-                                    .clamp(220., sidebar_limit);
+                                    .clamp(lower, upper);
                                 shell.pulled = true;
                                 shell.model.update(cx, |model, cx| {
                                     if model.desk.kept.sidebar != Some(width) {
