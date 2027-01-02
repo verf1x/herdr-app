@@ -226,6 +226,34 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires ffprobe or afinfo to measure audio duration"]
+    fn a_valid_pcm_wave_has_a_duration_in_the_sound_preview() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("silence.wav");
+        // 1.25 seconds of mono, unsigned 8-bit PCM at 8 kHz.
+        let mut wav = b"RIFF".to_vec();
+        wav.extend(10_036_u32.to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(16_u32.to_le_bytes());
+        wav.extend(1_u16.to_le_bytes());
+        wav.extend(1_u16.to_le_bytes());
+        wav.extend(8_000_u32.to_le_bytes());
+        wav.extend(8_000_u32.to_le_bytes());
+        wav.extend(1_u16.to_le_bytes());
+        wav.extend(8_u16.to_le_bytes());
+        wav.extend(b"data");
+        wav.extend(10_000_u32.to_le_bytes());
+        wav.resize(44 + 10_000, 128);
+        std::fs::write(&path, wav).unwrap();
+
+        let preview = make(&path, kind(&path).unwrap(), None, home.path()).unwrap();
+        let Made::Sound(Some(seconds)) = preview else {
+            panic!("expected an audio preview with a duration");
+        };
+        assert!((seconds - 1.25).abs() < 0.001, "{seconds}");
+    }
+
+    #[test]
     fn a_file_is_known_by_its_end() {
         let of = |name: &str| kind(Path::new(name));
         assert_eq!(of("a.PNG"), Some(Kind::Picture));

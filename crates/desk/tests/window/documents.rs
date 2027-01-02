@@ -149,20 +149,94 @@ fn a_database_has_its_tables_beside_each_other(cx: &mut TestAppContext) {
     assert!(!files.sees("paper-text"));
 }
 
-/// The smallest document with these words.
+/// Minimal Office Open XML packages with a real content type and relationship
+/// for every part. The first entry is the package's main document.
+fn office(parts: &[(&str, &str, &str)]) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
+    let mut add = |name: &str, body: &str| {
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(body.as_bytes()).unwrap();
+    };
+    let mut types = String::from(
+        "<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'>\
+         <Default Extension='rels' ContentType='application/vnd.openxmlformats-package.relationships+xml'/>",
+    );
+    let rels = "<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>";
+    let base = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let main = parts[0].0;
+    add(
+        "_rels/.rels",
+        &format!(
+            "{rels}<Relationship Id='rId1' Type='{base}/officeDocument' Target='{main}'/></Relationships>"
+        ),
+    );
+    let mut sheets = rels.to_owned();
+    for (n, &(name, kind, body)) in parts.iter().enumerate() {
+        add(name, body);
+        types.push_str(&format!(
+            "<Override PartName='/{name}' ContentType='application/vnd.openxmlformats-officedocument.{kind}+xml'/>"
+        ));
+        if n > 0 {
+            let target = name.strip_prefix("xl/").unwrap();
+            sheets.push_str(&format!(
+                "<Relationship Id='rId{n}' Type='{base}/worksheet' Target='{target}'/>"
+            ));
+        }
+    }
+    if parts.len() > 1 {
+        sheets.push_str("</Relationships>");
+        add("xl/_rels/workbook.xml.rels", &sheets);
+    }
+    types.push_str("</Types>");
+    add("[Content_Types].xml", &types);
+    zip.finish().unwrap().into_inner()
+}
+
 fn document(words: &str) -> Vec<u8> {
-    let mut all = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
-    all.start_file(
-        "word/document.xml",
-        zip::write::SimpleFileOptions::default(),
-    )
-    .unwrap();
     let body = format!(
-        "<w:document xmlns:w='w'><w:body><w:p><w:r><w:t>{words}</w:t></w:r></w:p>\
+        "<w:document xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'>\
+         <w:body><w:p><w:r><w:t>{words}</w:t></w:r></w:p>\
          <w:p><w:r><w:t>Last.</w:t></w:r></w:p></w:body></w:document>"
     );
-    all.write_all(body.as_bytes()).unwrap();
-    all.finish().unwrap().into_inner()
+    office(&[("word/document.xml", "wordprocessingml.document.main", &body)])
+}
+
+#[gpui::test]
+fn an_xlsx_opens_both_sheets_and_copies_their_values(cx: &mut TestAppContext) {
+    let mut files = Files::open(cx);
+    let ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    let book = format!(
+        "<workbook xmlns='{ns}' xmlns:r='http://schemas.openxmlformats.org/officeDocument/2006/relationships'>\
+         <sheets><sheet name='Prices' sheetId='1' r:id='rId1'/>\
+         <sheet name='Stock' sheetId='2' r:id='rId2'/></sheets></workbook>"
+    );
+    let sheet = |value: &str| {
+        format!(
+            "<worksheet xmlns='{ns}'><sheetData>\
+             <row r='1'><c r='A1' t='inlineStr'><is><t>Чай</t></is></c></row>\
+             <row r='2'><c r='A2'><v>{value}</v></c></row>\
+             </sheetData></worksheet>"
+        )
+    };
+    let kind = "spreadsheetml.worksheet";
+    let bytes = office(&[
+        ("xl/workbook.xml", "spreadsheetml.sheet.main", &book),
+        (
+            "xl/worksheets/sheet1.xml",
+            kind,
+            &sheet("0.30000000000000004"),
+        ),
+        ("xl/worksheets/sheet2.xml", kind, &sheet("18")),
+    ]);
+    files.put("shop.xlsx", &bytes);
+    files.moved();
+    files.link("shop.xlsx");
+    assert_eq!(files.cell(20., 0).as_deref(), Some("0.3"));
+    files.press("sheet-1");
+    assert_eq!(files.cell(20., 0).as_deref(), Some("18"));
+    assert!(!files.sees("paper-text"));
+    assert_eq!(fs::read(format!("{}/shop.xlsx", files.root)).unwrap(), bytes);
 }
 
 #[gpui::test]
