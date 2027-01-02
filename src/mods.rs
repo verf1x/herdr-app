@@ -1466,6 +1466,10 @@ fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule 
     let exec_approval = require_approval.clone();
     let read_approval = require_approval.clone();
     let write_approval = require_approval.clone();
+    let agents_approval = require_approval.clone();
+    let folder_approval = require_approval.clone();
+    let files_approval = require_approval.clone();
+    let watch_approval = require_approval.clone();
     // The reserved Kit mailbox belongs to the project copy that sends its
     // Run request. All other shared keys retain profile-wide semantics.
     let project_message = project.as_deref()
@@ -1584,7 +1588,8 @@ fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule 
                 Ok(to_host(&Value::Array(out)))
             })
         })
-        .async_function("knownAgents", |a| {
+        .async_function("knownAgents", move |a| {
+            agents_approval()?;
             let on = opt_str(a.get(0), "on");
             // The table is loaded on the window thread; workers have only defaults.
             let list = crate::programs::startable();
@@ -1597,7 +1602,8 @@ fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule 
                 Ok(to_host(&agents))
             })
         })
-        .async_function("pickFolder", |a| {
+        .async_function("pickFolder", move |a| {
+            folder_approval()?;
             let prompt = a.get(0).map(from_host).and_then(|v| v.get("prompt").and_then(Value::as_str).map(str::to_owned)).unwrap_or_else(|| "Open".into());
             let picked = herdr_shell::with_current_app(|cx| cx.prompt_for_paths(gpui::PathPromptOptions {
                 files: false, directories: true, multiple: false, prompt: Some(prompt.into()),
@@ -1611,7 +1617,8 @@ fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule 
                 Ok(HostValue::Str(path))
             })
         })
-        .async_function("pickFiles", |a| {
+        .async_function("pickFiles", move |a| {
+            files_approval()?;
             let options = a.get(0);
             let prompt = opt_str(options, "prompt").unwrap_or_else(|| "Open".into());
             let multiple = options.and_then(|o| o.get("multiple")).and_then(HostValue::as_bool).unwrap_or(false);
@@ -1791,7 +1798,8 @@ fn module(inst: Instance, copy: u64, source: Option<ProjectCopy>) -> HostModule 
             }
             Ok(HostValue::Null)
         }))
-        .cancellable_async_function("watchFolder", HostValue::Array(vec![]), |a| {
+        .cancellable_async_function("watchFolder", HostValue::Array(vec![]), move |a| {
+            watch_approval()?;
             let path = a.string(0)?.to_owned();
             let executor = if crate::wsl::active().is_some() {
                 Some(herdr_shell::with_current_app(|cx| cx.background_executor().clone())
@@ -2446,6 +2454,41 @@ mod tests {
             drop(reads);
             assert!(!snapshot_changed(1));
         }).join().unwrap();
+    }
+
+    #[test]
+    fn revoked_project_cannot_start_probes_pickers_or_folder_watches() {
+        use crate::project_mods as project;
+        let home = crate::test_tmp().join(format!("herdr-project-async-{}", std::process::id()));
+        std::fs::create_dir(&home).unwrap();
+        let checkout = home.join("repo");
+        let repo = checkout.to_str().unwrap();
+        let source = checkout.join(".herdr/mods/probe");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join("main.js"), "export default function App() {}").unwrap();
+        let offer = project::offer(repo, &project::Record::default()).unwrap().unwrap();
+        let (records, _) = offer.decide(&home, true).unwrap();
+        let (owner, view) = project::views(&home, &records).into_iter().next().unwrap();
+        let inst = Instance { name: owner.clone(), props: Value::Null };
+        let profile = module(inst.clone(), 1, None);
+        let copy = module(inst, 2, Some((owner, view.approval(home.clone()))));
+
+        // Missing arguments exercise normal validation without starting a watch.
+        let args = herdr_shell::HostArguments::new([]);
+        let missing = args.string(0).unwrap_err();
+        for host in [&profile, &copy] {
+            let error = host.begin("watchFolder", &args).err().unwrap();
+            assert_eq!(error.message(), missing.message());
+        }
+        std::fs::remove_dir_all(source).unwrap();
+        let removal = project::offer(repo, &records[repo]).unwrap().unwrap();
+        removal.decide(&home, true).unwrap();
+        for name in ["pickFolder", "pickFiles", "watchFolder", "knownAgents"] {
+            let error = copy.begin(name, &args).err().unwrap_or_else(|| panic!("{name} started after removal"));
+            assert_eq!(error.message(), "Project mod approval changed", "{name}");
+        }
+        assert_eq!(profile.begin("watchFolder", &args).err().unwrap().message(), missing.message());
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
