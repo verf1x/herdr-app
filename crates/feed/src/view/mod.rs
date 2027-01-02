@@ -879,6 +879,13 @@ impl Render for Feed {
                         .role(gpui::Role::Button)
                         .aria_label(label)
                         .debug_selector(|| "to-end".into())
+                        // Do not let the row under this floating button take
+                        // focus just before the history page is detached.
+                        .occlude()
+                        .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        })
                         .flex()
                         .items_center()
                         .justify_center()
