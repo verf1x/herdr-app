@@ -819,6 +819,7 @@ mod tests {
         let guests = host.installed();
         assert!(!guests.is_empty());
         if let Some(root) = std::env::var_os("NATIVE_DESKTOP_ROOT") {
+            assert_eq!(std::env::home_dir().unwrap(), Path::new(&root).join("home"));
             assert_eq!(home, Path::new(&root).join("profile"));
             assert!(guests.iter().any(|guest| guest.id == "notes"));
         }

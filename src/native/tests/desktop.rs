@@ -188,6 +188,34 @@ fn roundtrip() {
         assert!(root.join("engine/window.json").is_file());
         eprintln!("desktop {mode} {step} passed");
     }
+    // The check itself covers both appearances. Give it the same empty
+    // environment as the two windows, including a separate HOME and cwd.
+    if mode == "light" {
+        let panel = root.join("profile/mods/notes/main.js");
+        let source = fs::read_to_string(&panel).unwrap();
+        fs::write(&panel, format!(
+            "import {{checking}} from 'herdr';\nif (!checking()) throw new Error('expected check mode');\n{source}"
+        )).unwrap();
+        let checked = command(&test)
+            .env("NATIVE_DESKTOP_ROOT", &root)
+            .args([
+                "--exact",
+                "native::tests::installed_panels_load_in_check_mode",
+                "--ignored",
+                "--nocapture",
+                "--color=never",
+            ])
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&checked.stdout);
+        assert!(
+            checked.status.success()
+                && log.lines().any(|line| line.starts_with("test result: ok. 1 passed; 0 failed;")),
+            "{checked:?}"
+        );
+        eprint!("{}", String::from_utf8_lossy(&checked.stderr));
+        print!("{log}");
+    }
 }
 
 fn settle(cx: &mut VisualTestContext) {
