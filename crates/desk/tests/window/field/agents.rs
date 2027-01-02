@@ -88,6 +88,8 @@ fn switching_from_model_search_requests_an_empty_catalogue_once(cx: &mut TestApp
             }]
         );
         assert!(scene.sees("menu: Asking for the list of models…"));
+        let acp = target.acp.is_some();
+        let id = target.agent.clone();
         target.models.push(named("response"));
         scene.hear(vec![Word::News(News::Agent(target))]);
         assert!(scene.sees("pick-model-response"));
@@ -101,7 +103,18 @@ fn switching_from_model_search_requests_an_empty_catalogue_once(cx: &mut TestApp
         scene.asked();
         scene.press(button);
         assert!(scene.sees("pick-model-response"));
-        assert!(!scene.asked().iter().any(|r| matches!(r, Request::Commands { .. })));
+        let requests = scene.asked();
+        let commands: Vec<_> = requests.iter().filter(|r| matches!(r, Request::Commands { .. })).collect();
+        if acp {
+            // ACP choices depend on the target's restored model even when the list is populated.
+            assert_eq!(commands, [&Request::Commands {
+                agent: id,
+                folder: "/w/shop".into(),
+                model: scene.desk(|d| d.settings().model),
+            }]);
+        } else {
+            assert!(commands.is_empty());
+        }
     }
 }
 
