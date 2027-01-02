@@ -200,13 +200,14 @@ pub fn now() -> Time {
     since.unwrap_or_default().as_millis() as u64
 }
 
+fn local_time(at: Time) -> jiff::ZonedDateTime {
+    let at = jiff::Timestamp::from_millisecond(at as i64).unwrap_or_default();
+    jiff::ZonedDateTime::new(at, jiff::tz::TimeZone::system())
+}
+
 /// The time of day, with the date when it is not today.
 pub fn clock(at: Time) -> String {
-    let local = |at: Time| {
-        let at = jiff::Timestamp::from_millisecond(at as i64).unwrap_or_default();
-        jiff::ZonedDateTime::new(at, jiff::tz::TimeZone::system())
-    };
-    let (at, today) = (local(at), local(now()));
+    let (at, today) = (local_time(at), local_time(now()));
     let format = match at.date() == today.date() {
         true => "%H:%M",
         false => "%d.%m, %H:%M",

@@ -317,6 +317,9 @@ impl Feed {
     ) -> AnyElement {
         let key: SharedString = format!("{}-answer", item.id).into();
         let at = time(self.rows.turn(row.place)).map_or(0, |t| t.1);
+        let at = local_time(at);
+        let short = at.strftime("%H:%M").to_string();
+        let full = at.strftime("%d.%m.%Y, %H:%M").to_string();
         let from = row.place;
         // A copy ends where the next turn begins; a message on the way began none.
         let next = self.rows.item(from + self.rows.turn(from).count());
@@ -352,10 +355,17 @@ impl Feed {
                 self.history.live.is_some() || !self.rows.is_last(row.place),
                 |d| d.opacity(0.6),
             )
-            .debug_selector(|| format!("foot-{}: {}", item.id, clock(at)))
             .child(self.copy_button(key, tip, look, cx, move |feed| feed.answer(from)))
             .children(copy)
-            .child(small(look).child(clock(at)))
+            .child(
+                small(look)
+                    .id(named(&item.id, "answer-time"))
+                    .role(gpui::Role::Label)
+                    .aria_label(full.clone())
+                    .tooltip(says(full))
+                    .debug_selector(|| format!("foot-{}: {short}", item.id))
+                    .child(short),
+            )
             .into_any_element()
     }
 }
