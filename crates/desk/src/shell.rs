@@ -1500,15 +1500,13 @@ impl Render for Shell {
             let already_hidden = self.model.read(cx).desk.kept.list_hidden;
             self.auto_hidden_sidebar = true;
             self.auto_collapsed_list = !already_hidden;
-            if !already_hidden {
-                self.model.update(cx, |model, cx| {
-                    model.desk.kept.list_hidden = true;
-                    cx.notify();
-                });
-            }
+            // Keep this layout-only collapse in Shell state. Persisting
+            // list_hidden would turn a temporary narrow-window adjustment
+            // into a user preference through the panel's delayed save.
+            let _ = already_hidden;
         }
         let model = self.model.read(cx);
-        let show_list = !model.desk.list_hidden();
+        let show_list = !model.desk.list_hidden() && !self.auto_hidden_sidebar;
         let start = model.desk.page == Page::New
             && !model.desk.drawer_open()
             && window.viewport_size().width >= px(700.)
@@ -1807,12 +1805,17 @@ impl Render for Shell {
                             shell.turn_panel(tab, window, cx);
                         }
                     }
-                    if shell.auto_hidden_sidebar {
+                    let was_auto_hidden = shell.auto_hidden_sidebar;
+                    if was_auto_hidden {
                         shell.auto_hide_suppressed = true;
                         // A deliberate toggle supersedes the temporary auto-collapse.
                         shell.auto_collapsed_list = false;
+                        shell.auto_hidden_sidebar = false;
                     }
-                    shell.model.update(cx, side::hide_list)
+                    let already_hidden = shell.model.read(cx).desk.list_hidden();
+                    if !was_auto_hidden || already_hidden {
+                        shell.model.update(cx, side::hide_list);
+                    }
                 }),
             )
             .on_action(cx.listener(|shell, _: &ToField, _, cx| {
