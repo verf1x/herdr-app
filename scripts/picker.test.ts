@@ -392,3 +392,31 @@ test("picker ignores a completed split pane in both search and the tab label", (
 
   expect(find(search(view, "bash"), "pk-pane-left")).toBeDefined();
 });
+
+test("picker close uses the row selected by the arrow keys before a repaint", () => {
+  const view = picker(0);
+  testSpaces = [{
+    id: "ops", name: "Ops", status: "working",
+    tabs: [
+      { id: "docs", name: "Watch docs", named: true },
+      { id: "build", name: "Build", named: true },
+      { id: "archive", name: "Watch archive", named: true },
+    ],
+  }];
+  testPanes = [
+    { tab: "build", pane: "left", terminal: "t1", title: "watch left" },
+    { tab: "build", pane: "right", terminal: "t2", title: "watch right" },
+  ];
+  testTerms = ["t1", "t2"].map(address => ({ address, state: "live" }));
+  const key = search(view, "watch").calls.on_key_down[0];
+  const close = { key: "d", modifiers: { control: true } };
+  commands.length = 0;
+  key({ key: "down" }, cx);
+  key(close, cx);
+  expect(commands).toEqual([]);
+
+  key({ key: "down" }, cx);
+  key({ key: "down" }, cx);
+  key(close, cx);
+  expect(commands).toEqual([["tab.close", { id: "archive" }]]);
+});
