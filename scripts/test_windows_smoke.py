@@ -1,10 +1,71 @@
 """Guard checks only. No desktop, process creation or Win32 calls."""
+import json
+import struct
 import tempfile
+from contextlib import nullcontext
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
 import windows_smoke as smoke
+
+
+class Measurements(unittest.TestCase):
+    def test_only_the_private_job_supplies_current_memory_not_peak(self):
+        def query(job, kind, buffer, length, returned):
+            self.assertEqual((job, kind, length), ("private", 28, 16))
+            struct.pack_into("<QQ", buffer, 0, 5 << 30, 9 << 30)
+            return True
+
+        kernel = Mock(spec=["QueryInformationJobObject"])
+        kernel.QueryInformationJobObject.side_effect = query
+        self.assertEqual(smoke.job_memory(kernel, "private"), 5 << 30)
+        kernel.QueryInformationJobObject.side_effect = None
+        kernel.QueryInformationJobObject.return_value = False
+        self.assertIsNone(smoke.job_memory(kernel, "private"))
+
+    def test_memory_precedes_status_and_elapsed_time_includes_the_fixed_wait(self):
+        events = []
+        kernel, user = Mock(), Mock()
+        kernel.WaitForSingleObject.return_value = 258
+        user.IsHungAppWindow.return_value = False
+
+        def launch(kernel, job, app, root, env, stack, status=False):
+            events.append("status" if status else "app")
+            if status:
+                (root / "status.json").write_text(json.dumps({"layout": "main"}))
+            return "process", 42
+
+        def memory(kernel, job):
+            events.append("memory")
+            return 987654
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = dict(HERDR_APP_HOME=tmp, HERDR_NATIVE_HOME=tmp, HC_SESSION="test")
+            private = nullcontext(("desktop", "job", "stack"))
+            with (
+                patch.object(smoke.c, "WinDLL", create=True, side_effect=[user, kernel]),
+                patch.object(smoke, "isolated_job", return_value=private),
+                patch.object(smoke, "window_for", return_value=(7, 1180, 780)),
+                patch.object(smoke, "launch", side_effect=launch),
+                patch.object(smoke, "job_memory", side_effect=memory),
+                patch.object(smoke, "successful"),
+                patch.object(smoke, "capture"),
+                patch.object(smoke.time, "sleep", side_effect=lambda n: events.append(n)),
+                patch.object(smoke.time, "monotonic_ns", side_effect=[
+                    100_000_000, 350_000_000, 4_425_000_000, 4_500_000_000
+                ]),
+            ):
+                smoke.smoke("app", root, env, "classic", root)
+            self.assertEqual(events, ["app", 4, "memory", "status"])
+            metrics = json.loads((root / "metrics.json").read_text())
+            self.assertEqual(metrics["mode"], "classic")
+            self.assertEqual(metrics["visible_ms"], 250)
+            self.assertEqual(metrics["status_elapsed_ms"], 4400)
+            self.assertEqual(metrics["status_command_ms"], 75)
+            self.assertEqual(metrics["test_wait_ms"], 4000)
+            self.assertEqual(metrics["pre_status_job_memory_bytes"], 987654)
 
 
 class Guards(unittest.TestCase):
