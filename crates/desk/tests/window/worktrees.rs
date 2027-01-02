@@ -762,6 +762,40 @@ fn switching_panel_checkouts_and_projects_leaves_the_other_window_in_place(cx: &
         );
     }
 
+    // The chosen diff belongs to its checkout, the draft to its chat,
+    // and panel size and visibility to this window.
+    first.press("file-1");
+    first.hear(vec![Word::News(News::Diffs {
+        folder: "/w/shop".into(),
+        scope: Scope::Work,
+        diffs: vec![(
+            "b.rs".into(),
+            "1".into(),
+            Diff::from_patch("@@ -0,0 +1,2 @@\n+first\n+second\n"),
+        )],
+    })]);
+    let model = first.shell.read_with(&first.cx, |s, _| s.model.clone());
+    model.update(&mut first.cx, |m, cx| {
+        m.fit_panel(|panel| panel.code = 480., cx);
+    });
+    first.keys("cmd-l");
+    first.write("check b.rs");
+    let original = |window: &mut Scene| {
+        window.frame(240);
+        assert_eq!(window.model(Model::root).as_deref(), Some("/w/shop"));
+        assert_eq!(window.desk(|d| d.page.clone()), Page::Chat("a".into()));
+        assert_eq!(window.field(), "check b.rs");
+        assert_eq!(window.desk(|d| d.kept.panel.tab), Some(desk::Tab::Changes));
+        assert_eq!(window.desk(|d| d.kept.panel.code), 480.);
+        assert!(!window.desk(|d| d.kept.list_hidden));
+        assert_eq!(
+            window.model(|m| m.checkout()?.shown()),
+            Some((Scope::Work, "b.rs".into()))
+        );
+        assert!(window.sees("new-2"));
+    };
+    original(&mut first);
+
     second.go(Page::Chat("sibling".into()));
     second.tell("sibling", Head::default());
     let model = second.shell.read_with(&second.cx, |s, _| s.model.clone());
@@ -809,7 +843,11 @@ fn switching_panel_checkouts_and_projects_leaves_the_other_window_in_place(cx: &
         })]);
     }
     unchanged(&mut second);
+    assert_eq!(first.field(), "check b.rs");
+    assert!(!first.sees("new-2"));
     first.go(Page::Chat("away".into()));
+    first.tell("away", Head::default());
+    assert!(first.field().is_empty());
     assert_eq!(first.model(Model::root).as_deref(), Some("/w/site"));
     unchanged(&mut second);
     first.go(Page::Chat("a".into()));
@@ -818,6 +856,6 @@ fn switching_panel_checkouts_and_projects_leaves_the_other_window_in_place(cx: &
     assert!(!first.sees("thread-tab-1"));
     first.press("tree");
     first.press("line-0");
-    assert_eq!(first.model(Model::root).as_deref(), Some("/w/shop"));
+    original(&mut first);
     unchanged(&mut second);
 }
