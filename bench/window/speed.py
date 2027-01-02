@@ -1,10 +1,12 @@
 """Sample the window and engine exactly between two GPUI meter reports."""
 from collections import Counter
+import ctypes
 import json
 import os
 from pathlib import Path
 import subprocess
 import stat
+import struct
 import time
 
 
@@ -87,6 +89,46 @@ def has_readme_marker(text):
     return "order 1999" in text
 
 
+def document(window, name, path):
+    opened = f"{name}-opened"
+    window.steps([["move", 1250, 530], ["key", "ctrl+Home"], ["wait", 120],
+                  ["shot", f"{opened}-baseline"], ["key", "ctrl+shift+o"], ["wait", 220],
+                  ["type", path], ["wait", 280]])
+
+    # window.json records only the panel. Watch the file itself, after the
+    # picker has searched, and stop before scrolling or opening another file.
+    libc = ctypes.CDLL(None, use_errno=True)
+    in_open, in_access = 0x20, 0x01
+    fd = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
+    if fd < 0:
+        raise OSError(ctypes.get_errno(), "inotify_init1")
+    try:
+        watch = libc.inotify_add_watch(fd, os.fsencode(window.project / path), in_open | in_access)
+        if watch < 0:
+            raise OSError(ctypes.get_errno(), "inotify_add_watch", path)
+        window.steps([["key", "Return"], ["wait", 500], ["shot", opened]])
+        try:
+            events = os.read(fd, 65536)
+        except BlockingIOError:
+            events = b""
+    finally:
+        os.close(fd)
+
+    # A single file watch has no trailing names in its inotify_event records.
+    seen_open = False
+    for wd, mask, _, _ in struct.iter_unpack("iIII", events):
+        if wd == watch:
+            if seen_open and mask & in_access:
+                break
+            if mask & in_open:
+                seen_open = True
+    else:
+        raise RuntimeError(f"{name}: no open and read of {path} after Return")
+    if (window.out / f"{opened}.png").read_bytes() == (window.out / f"{opened}-baseline.png").read_bytes():
+        raise RuntimeError(f"{name}: opening {path} did not change the visible file")
+    window.steps([["move", 1250, 530], ["wheel", 5, 48]])
+
+
 def measure(window):
     # The window's tick is measured by the window, not by the input script.
     # Start on a fresh tick so the earlier film playback is not charged to it.
@@ -107,11 +149,15 @@ def measure(window):
         samples = {}
         period()
 
-        def run(name, steps, component=None, tab=None):
+        def run(name, steps=(), component=None, tab=None, path=None):
             window.check()
             before = snapshot(window)
             began = time.monotonic()
-            window.steps(steps)
+            if path:
+                document(window, name, path)
+                component = tab = "files"
+            else:
+                window.steps(steps)
             report = period()
             seconds = time.monotonic() - began
             after = snapshot(window)
@@ -128,10 +174,8 @@ def measure(window):
             state = window.state()
             if state.get("open") != window.chat or state.get("panel", {}).get("tab") != tab:
                 raise RuntimeError(f"{name}: wrong thread or panel")
-            if name == "markdown" and (
-                window.out / "markdown-opened.png"
-            ).read_bytes() == (window.out / "markdown-opened-baseline.png").read_bytes():
-                raise RuntimeError("markdown: opening README did not change the visible file")
+            if path:
+                report["read_after_return"] = path
             report.update(processes=system, exited_since_start=exited(before, after),
                           cpu_scope="present_at_end", storage=storage(window.home / "state"))
             samples[name] = report
@@ -149,19 +193,8 @@ def measure(window):
                        "Check the subtotal for every cart containing two discounts and one paper coupon."]], "composer")
         run("streaming", [["key", "Return"]], "updates")
 
-        def page(path, opened):
-            # Return to a deterministic document position before taking the
-            # baseline. If opening the requested path fails, the post-open
-            # shot must remain byte-identical to this baseline rather than
-            # being masked by the previous document's scroll position.
-            return [["move", 1250, 530], ["key", "ctrl+Home"], ["wait", 120],
-                    ["shot", f"{opened}-baseline"],
-                    ["key", "ctrl+shift+o"], ["wait", 220], ["type", path], ["wait", 280],
-                    ["key", "Return"], ["wait", 500], ["shot", opened],
-                    ["move", 1250, 530], ["wheel", 5, 48]]
-
-        run("source", page("src/cart.rs", "source-opened"), "files", "files")
-        run("markdown", page("README.md", "markdown-opened"), "files", "files")
+        run("source", path="src/cart.rs")
+        run("markdown", path="README.md")
         run("changes", [["click", 1178, 24], ["wait", 650], ["click", 963, 159],
                         ["wait", 420], ["move", 1250, 560], ["wheel", 5, 52]], "changes", "changes")
         window.shot("changes")

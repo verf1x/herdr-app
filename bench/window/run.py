@@ -117,8 +117,9 @@ class Window:
         seed = json.loads(sp.check_output([BIN / "examples/seed", self.home], env=self.env, timeout=40))
         write_appearance(self.home / "profile", theme)
         self.chat = seed["chat"]
+        self.project = Path(seed["project"])
         if "--speed" in sys.argv:
-            readme = Path(seed["project"]) / "README.md"
+            readme = self.project / "README.md"
             readme.write_text("Order 1999\n\n" + readme.read_text())
             with readme.open("a") as notes:
                 for n in range(2000):
