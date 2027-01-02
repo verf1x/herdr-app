@@ -373,6 +373,16 @@ def wait_for_engine(native, local, owned):
         time.sleep(0.2)
 
 
+def window_working_set(kernel, proc):
+    # PROCESS_MEMORY_COUNTERS starts with two DWORDs, then peak and current SIZE_T.
+    size = struct.calcsize("@II8N")
+    counters = c.create_string_buffer(size)
+    struct.pack_into("@I", counters, 0, size)
+    if not kernel.K32GetProcessMemoryInfo(proc, counters, size):
+        return None
+    return struct.unpack_from("@II2N", counters)[3]
+
+
 def job_memory(kernel, job):
     # JobObjectMemoryUsageInformation: current and peak job commit, in bytes.
     # Older systems may reject this class. Never fall back to a process scan.
@@ -420,6 +430,7 @@ def smoke(app, root, env, mode, output):
         require(not user.IsHungAppWindow(hwnd), "Window unresponsive")
         require((profile / "keys.json").read_bytes() == keys, "Edited keys were replaced")
         memory = job_memory(kernel, job)
+        working_set = window_working_set(kernel, proc)
         before_status = time.monotonic_ns()
         status_file = root / "status.json"
         status, _ = launch(kernel, job, app, root, env, stack, args=("status",), stdout=status_file)
@@ -442,6 +453,7 @@ def smoke(app, root, env, mode, output):
         "status_command_ms": (completed - before_status) / 1_000_000,
         "test_wait_ms": test_wait * 1000,
         "pre_status_job_memory_bytes": memory,
+        "pre_status_window_working_set_bytes": working_set,
     }
     if core_version is not None:
         metrics["core_version"] = core_version

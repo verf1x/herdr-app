@@ -86,6 +86,17 @@ class Measurements(unittest.TestCase):
                 stdout.write_text("hc 0.1.23\n")
             return "process", 42
 
+        def counters(process, pointer, size):
+            self.assertEqual(process, "process")
+            events.append("working_set")
+            self.assertEqual(size, struct.calcsize("@II8N"))
+            self.assertEqual(struct.unpack_from("<I", smoke.c.string_at(pointer, size))[0], size)
+            prefix = struct.pack("@II2N", size, 0, 789012, 456789)
+            smoke.c.memmove(pointer, prefix, len(prefix))
+            return True
+
+        kernel.K32GetProcessMemoryInfo.side_effect = counters
+
         def memory(kernel, job):
             events.append("memory")
             return 987654
@@ -110,7 +121,7 @@ class Measurements(unittest.TestCase):
                 ]),
             ):
                 smoke.smoke(root / binary, root, env, "classic", root)
-            self.assertEqual(events, (["--version"] if packaged else []) + ["app", 4, "memory", "status"])
+            self.assertEqual(events, (["--version"] if packaged else []) + ["app", 4, "memory", "working_set", "status"])
             metrics = json.loads((root / "metrics.json").read_text())
             self.assertEqual(metrics["mode"], "classic")
             self.assertEqual(metrics["visible_ms"], 250)
@@ -118,6 +129,7 @@ class Measurements(unittest.TestCase):
             self.assertEqual(metrics["status_command_ms"], 75)
             self.assertEqual(metrics["test_wait_ms"], 4000)
             self.assertEqual(metrics["pre_status_job_memory_bytes"], 987654)
+            self.assertEqual(metrics["pre_status_window_working_set_bytes"], 456789)
             if packaged:
                 self.assertEqual(metrics["core_version"], "0.1.23")
             else:
