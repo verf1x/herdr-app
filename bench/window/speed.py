@@ -1,4 +1,5 @@
 """Sample the window and engine exactly between two GPUI meter reports."""
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -34,7 +35,13 @@ def snapshot(window):
     return result
 
 
+def exited(before, after):
+    """Observed exits only. A process entirely between snapshots is invisible."""
+    return dict(Counter(before[key][0] for key in before.keys() - after.keys()))
+
+
 def usage(before, after, duration):
+    """CPU of processes still alive at the end, not the entire process tree."""
     rate = os.sysconf("SC_CLK_TCK")
     totals = {}
     for identity, (kind, ticks, pss) in after.items():
@@ -108,7 +115,8 @@ def measure(window):
             state = window.state()
             if state.get("open") != window.chat or state.get("panel", {}).get("tab") != tab:
                 raise RuntimeError(f"{name}: wrong thread or panel")
-            report.update(processes=system, storage=storage(window.home / "state"))
+            report.update(processes=system, exited_since_start=exited(before, after),
+                          cpu_scope="present_at_end", storage=storage(window.home / "state"))
             samples[name] = report
             print(f"{window.theme}/{name}: {frame['count']} frames, {frame['avg_ms']:.2f} ms avg, "
                   f"{frame['max_ms']:.2f} ms max, {report['stall_ms']:.2f} ms stall, "

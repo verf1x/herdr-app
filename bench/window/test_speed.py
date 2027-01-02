@@ -33,6 +33,15 @@ class Measurements(unittest.TestCase):
         self.assertEqual(used["agents"]["pss_kib"], 43)
         self.assertEqual(used["window"]["cpu_percent"], 0)
 
+    def test_finished_processes_are_not_reported_as_idle(self):
+        after = {(1, 200): ("window", 0, 300), (2, 400): ("engine", 11, 100)}
+        before = {**after, (3, 300): ("agents", 547, 22)}
+        used = speed.usage(before, after, 5)
+        self.assertNotIn("agents", used)
+        self.assertEqual(speed.exited(before, after), {"agents": 1})
+        self.assertEqual(speed.exited(before, {**after, (3, 301): ("agents", 4, 8)}), {"agents": 1})
+        self.assertEqual(speed.exited(before, before), {})
+
     def test_an_engine_that_disappears_cannot_look_free(self):
         with self.assertRaises(RuntimeError):
             speed.usage({}, {(5, 0): ("window", 1, 300)}, 5)
