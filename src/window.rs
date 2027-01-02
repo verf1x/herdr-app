@@ -7665,6 +7665,9 @@ mod tests {
             instance
         }));
         cx.run_until_parked();
+        let queued = Request::FromProject {owner:id.clone(), request:Box::new(Request::OpenOverlay {
+            id:"queued-by-old-copy".into(), spec:json!({"kind":"window","mod":"heavy"})
+        })};
         std::fs::write(dir.join("main.js"), heavy_mod(1, 1)).unwrap();
         let update = crate::project_mods::offer(repo, &records[repo]).unwrap().unwrap();
         let (records, _) = update.decide(&home, true).unwrap();
@@ -7672,6 +7675,8 @@ mod tests {
             let views = crate::project_mods::views(&home, &records);
             for task in this.apply_projects(Some(repo), records, views, window, cx) { task.detach(); }
             assert_ne!(this.copies[&format!("overlay:mod-{id}")].id, instance);
+            this.handle(queued, window, cx);
+            assert!(!this.overlays.iter().any(|o| o.id == "queued-by-old-copy"));
             let saved = Node::block("saved", Content::Mod { name: id.clone(), props: json!({}) });
             this.model.add_tab_unselected("s", Tab::with_pane("saved-tab", "", saved));
             for task in this.apply_projects(Some("another"), Default::default(), Default::default(), window, cx) { task.detach(); }
