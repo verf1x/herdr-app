@@ -360,6 +360,21 @@ fn message_actions_sit_beside_the_bubble_without_a_blank_row_before_the_answer(
 }
 
 #[gpui::test]
+fn a_second_level_answer_heading_uses_the_kit_markdown_line_height(cx: &mut TestAppContext) {
+    let mut scene = Scene::new(
+        cx,
+        Path::new("/w/shop"),
+        vec![text("a", "## Response"), text("b", "Response")],
+    );
+    let heading = scene.cx.debug_bounds("message-menu-0").unwrap();
+    let body = scene.cx.debug_bounds("message-menu-1").unwrap();
+    // GPUI Markdown uses 4/3 of the 14px body at 1.35 line height for H2.
+    // Subtract the ordinary line to cancel the common padding of both rows.
+    let extra = heading.size.height - body.size.height;
+    assert!((px(2.)..=px(4.)).contains(&extra), "{extra:?}");
+}
+
+#[gpui::test]
 fn a_long_bubble_grows_up_to_its_column_and_copies_the_whole_message(cx: &mut TestAppContext) {
     let words = (1..=16)
         .map(|i| format!("Line {i} of the delivery and pickup details"))
