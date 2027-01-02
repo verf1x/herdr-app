@@ -22,6 +22,7 @@ pub(super) struct Projects {
     repo: Option<String>,
     offer: Option<Arc<Offer>>,
     busy: bool,
+    polling: bool,
     check: bool,
 }
 
@@ -58,6 +59,35 @@ impl AppWindow {
                     }
                     Err(e) => this.error_notice("Cannot read project mods", &e.to_string(), window, cx),
                 }
+            });
+        }).detach();
+    }
+
+    // A project pane can keep focus indefinitely without a terminal folder
+    // update. Check the shared decisions without polling Git or the checkout.
+    pub(super) fn poll_project_decisions(&mut self, window: &Window, cx: &Context<Self>) {
+        let p = &mut self.projects;
+        if p.busy || p.polling || p.views.is_empty() { return; }
+        if !self.copies.values().any(|copy| p.views.contains_key(&copy.inst.name))
+            && !self.overlays.iter().any(|overlay| overlay.project.is_some()) { return; }
+        p.polling = true;
+        let previous = p.records.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let change = cx.background_executor().spawn(async move {
+                let home = mods::app_dir();
+                let records = project::records(&home).ok()?;
+                if previous == records { return None; }
+                let views = project::views(&home, &records);
+                Some((previous, records, views))
+            }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.projects.polling = false;
+                let Some((previous, records, views)) = change else { return };
+                if this.projects.busy || this.projects.records != previous { return; }
+                this.projects.offer = None;
+                this.projects.check = true;
+                for task in this.apply_projects(None, records, views, window, cx) { task.detach(); }
+                cx.notify();
             });
         }).detach();
     }

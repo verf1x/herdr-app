@@ -4927,6 +4927,9 @@ impl AppWindow {
         // With file events the disk is only checked now and then, in case one
         // was missed.
         self.polls += 1;
+        if self.polls.is_multiple_of(5) {
+            self.poll_project_decisions(window, cx);
+        }
         if self.polls.is_multiple_of(25) {
             self.observe();
         }
