@@ -106,6 +106,7 @@ impl Work {
 }
 
 struct Mounted {
+    last: u64,
     root: Entity<ShellRoot>,
     runtime: Rc<ShellRuntime>,
     owner: String,
@@ -222,11 +223,10 @@ impl Panel {
         &mut self,
         pending: Pending,
         valid: bool,
-        last: &mut u64,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(loaded) = &self.loaded else {
+        let Some(loaded) = &mut self.loaded else {
             return;
         };
         if pending.owner != loaded.owner
@@ -239,7 +239,8 @@ impl Panel {
         } else if let Some((page, value)) = pending.message {
             // Different chats can share a checkout while Git is checking it.
             if self.model.read(cx).desk.page == page {
-                self.model.update(cx, |m, cx| m.from_guest(value, last, cx));
+                self.model
+                    .update(cx, |m, cx| m.from_guest(value, &mut loaded.last, cx));
             }
         } else {
             let _ = loaded.runtime.refresh(&loaded.root, cx);
@@ -383,6 +384,7 @@ fn mount(
     );
     let root = runtime.try_load(&view.dir, window, cx)?;
     Ok(Mounted {
+        last: 0,
         root,
         runtime,
         owner,

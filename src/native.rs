@@ -652,7 +652,6 @@ impl desk::Host for Panels {
         // of the profile's notification, command and refresh queue.
         let (checks, jobs) = async_channel::unbounded::<project_panels::Pending>();
         let panels = loaded.clone();
-        let mut project_last = 0;
         cx.spawn_in(window, async move |shell, cx| {
             while let Ok(pending) = jobs.recv().await {
                 let (pending, valid) = cx.background_executor().spawn(async move {
@@ -662,9 +661,7 @@ impl desk::Host for Panels {
                 if shell.update_in(cx, |s, window, cx| {
                     let active = panels.borrow().project.as_ref().and_then(|p| p.upgrade());
                     if s.guest_visible(project_panels::ID, cx) && let Some(panel) = active {
-                        panel.update(cx, |p, cx| {
-                            p.deliver(pending, valid, &mut project_last, window, cx)
-                        });
+                        panel.update(cx, |p, cx| p.deliver(pending, valid, window, cx));
                     }
                 }).is_err() {
                     break;
