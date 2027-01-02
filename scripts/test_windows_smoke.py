@@ -8,6 +8,27 @@ import windows_smoke as smoke
 
 
 class Guards(unittest.TestCase):
+    def test_cleanup_retries_only_temporary_sharing_violations(self):
+        busy = PermissionError("db still mapped")
+        busy.winerror = 32
+        denied = PermissionError("access denied")
+        denied.winerror = 5
+        with patch.object(smoke.time, "sleep"):
+            directory = Mock()
+            directory.cleanup.side_effect = [busy, None]
+            smoke.cleanup_profile(directory)
+            self.assertEqual(directory.cleanup.call_count, 2)
+            directory = Mock()
+            directory.cleanup.side_effect = denied
+            with self.assertRaises(PermissionError):
+                smoke.cleanup_profile(directory)
+            directory.cleanup.assert_called_once()
+            directory = Mock()
+            directory.cleanup.side_effect = busy
+            with self.assertRaises(PermissionError):
+                smoke.cleanup_profile(directory)
+            self.assertLessEqual(directory.cleanup.call_count, 12)
+
     def test_assignment_failure_terminates_only_the_suspended_child(self):
         kernel = Mock()
         kernel.AssignProcessToJobObject.return_value = 0

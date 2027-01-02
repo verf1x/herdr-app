@@ -235,6 +235,28 @@ def smoke(app, root, env, mode, output):
     print(f"{mode}: {width}x{height}, {state['layout']}, closed normally. {output}")
 
 
+def cleanup_profile(directory):
+    # The test job has drained, but Windows may still hold the SQLite WAL.
+    # Never suppress persistent failures or retry unrelated access errors.
+    for attempt in range(11):
+        try:
+            directory.cleanup()
+            return
+        except PermissionError as error:
+            if getattr(error, "winerror", None) != 32 or attempt == 10:
+                raise
+            time.sleep(0.2)
+
+
+@contextmanager
+def temporary_profile(**options):
+    directory = tempfile.TemporaryDirectory(**options)
+    try:
+        yield directory.name
+    finally:
+        cleanup_profile(directory)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path)
@@ -251,11 +273,11 @@ def main():
     evidence.mkdir(exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix="windows-smoke-", dir=evidence))
     print("Evidence:", output, flush=True)
-    with tempfile.TemporaryDirectory(prefix="hn-") as tmp:
+    with temporary_profile(prefix="hn-") as tmp:
         local = Path(tmp).resolve()
         require(local.drive.lower() == Path(os.environ["SystemRoot"]).drive.lower(),
                 "TEMP must point to a short path on the system drive")
-        with tempfile.TemporaryDirectory(prefix="profile-", dir=output) as scratch:
+        with temporary_profile(prefix="profile-", dir=output) as scratch:
             env = environment(Path(scratch), local, core, args.mode, os.environ)
             smoke(app, Path(scratch), env, args.mode, output)
 
