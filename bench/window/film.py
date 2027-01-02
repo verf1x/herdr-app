@@ -103,6 +103,10 @@ def check_regressions(times, frames):
             raise RuntimeError(f"the recording cannot demonstrate {kind}")
 
 
+def passes_check(result):
+    return not result["issues"] and bool(result["changes"]) and bool(result["motion"])
+
+
 def read(path, prove=False):
     press = int(path.with_suffix(".ms").read_text())
     stamps = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries",
@@ -142,5 +146,5 @@ if __name__ == "__main__":
     print(json.dumps(result, indent=2))
     # A side panel can change while the feed stays completely still. This is
     # a feed-scroll check, so require feed motion when re-validating a clip.
-    if args.check and (result["issues"] or not result["changes"] or not result["motion"]):
+    if args.check and not passes_check(result):
         raise SystemExit(1)

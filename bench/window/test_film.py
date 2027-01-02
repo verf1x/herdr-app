@@ -46,6 +46,12 @@ class Transitions(unittest.TestCase):
         self.assertTrue(result["changes"])
         self.assertFalse(result["motion"])
 
+    def test_feed_change_without_scroll_does_not_pass_check(self):
+        result = self.inspect(self.other, self.other)
+        self.assertTrue(result["changes"])
+        self.assertFalse(result["motion"])
+        self.assertFalse(film.passes_check(result))
+
     def test_no_match_is_invented_for_a_repeated_line(self):
         self.assertEqual(film.scroll([1, 2, 3] * 40, [2, 3, 1] * 40), 0)
 

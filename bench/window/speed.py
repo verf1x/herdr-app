@@ -115,12 +115,10 @@ def measure(window):
             state = window.state()
             if state.get("open") != window.chat or state.get("panel", {}).get("tab") != tab:
                 raise RuntimeError(f"{name}: wrong thread or panel")
-            if name in {"source", "markdown"}:
-                window.shot(name + "-opened")
-                if name == "markdown" and (
-                    window.out / "markdown-opened.png"
-                ).read_bytes() == (window.out / "source-opened.png").read_bytes():
-                    raise RuntimeError("markdown: opening README did not change the visible file")
+            if name == "markdown" and (
+                window.out / "markdown-opened.png"
+            ).read_bytes() == (window.out / "source-opened.png").read_bytes():
+                raise RuntimeError("markdown: opening README did not change the visible file")
             report.update(processes=system, exited_since_start=exited(before, after),
                           cpu_scope="present_at_end", storage=storage(window.home / "state"))
             samples[name] = report
@@ -138,12 +136,13 @@ def measure(window):
                        "Check the subtotal for every cart containing two discounts and one paper coupon."]], "composer")
         run("streaming", [["key", "Return"]], "updates")
 
-        def page(path):
+        def page(path, opened):
             return [["key", "ctrl+shift+o"], ["wait", 220], ["type", path], ["wait", 280],
-                    ["key", "Return"], ["wait", 500], ["move", 1250, 530], ["wheel", 5, 48]]
+                    ["key", "Return"], ["wait", 500], ["shot", opened],
+                    ["move", 1250, 530], ["wheel", 5, 48]]
 
-        run("source", page("src/cart.rs"), "files", "files")
-        run("markdown", page("README.md"), "files", "files")
+        run("source", page("src/cart.rs", "source-opened"), "files", "files")
+        run("markdown", page("README.md", "markdown-opened"), "files", "files")
         run("changes", [["click", 1178, 24], ["wait", 650], ["click", 963, 159],
                         ["wait", 420], ["move", 1250, 560], ["wheel", 5, 52]], "changes", "changes")
         window.shot("changes")
