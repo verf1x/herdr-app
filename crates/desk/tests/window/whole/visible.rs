@@ -118,3 +118,83 @@ fn one_fresh_watch_after_eviction_and_a_missing_return_page(cx: &mut TestAppCont
     r.done("claude", "hidden");
     assert_eq!(r.scene.field(), "keep this");
 }
+
+#[gpui::test]
+fn a_closed_busy_tab_can_be_found_after_restoring_the_window(cx: &mut TestAppContext) {
+    let rig = Rig::new("busy-tab", USUAL);
+    let mut observer = rig.view();
+    observer.begin(&rig, "claude");
+    create(&mut observer, &rig, "site");
+    let mut first = open(cx, &rig);
+    drop(observer);
+    first.post("shop");
+    first.done("claude", "shop");
+    let session = first.current().session.unwrap();
+    first.scene.press("row-site");
+    first.till("second chat", |m, _| {
+        m.here().is_some_and(|o| o.chat == "site")
+    });
+    first.scene.frame(240);
+    first.scene.press("row-c1");
+    first.done("claude", "shop");
+    first.post("hold stream");
+    first.till("waiting for agent", |_, text| text == "Working");
+    let pid = rig.agent();
+    first.scene.press("close-thread-tab-0");
+    first.till("remaining tab", |m, _| {
+        m.here().is_some_and(|o| o.chat == "site")
+    });
+    first.scene.frame(240);
+    assert!(first.scene.sees("row-c1"));
+    assert!(!first.scene.sees("thread-tab-1"));
+    let model = first.scene.shell.read_with(&first.scene.cx, |s, _| s.model.clone());
+    first.scene.cx.update(|_, cx| model.update(cx, |m, _| m.save_now()));
+    drop(model);
+    first.scene.cx.update(|window, _| window.remove_window());
+    drop(first);
+    cx.run_until_parked();
+    assert!(cx.update(|cx| cx.windows().is_empty()));
+
+    let mut r = Real::new(cx, &rig, || Ok(()));
+    r.scene
+        .cx
+        .simulate_resize(gpui::size(gpui::px(1180.), gpui::px(780.)));
+    r.till("restored tab and busy chat", |m, _| {
+        m.here().is_some_and(|o| o.chat == "site")
+            && m.desk.row(CHAT).is_some_and(|row| row.status == Status::Working)
+    });
+    r.scene.frame(240);
+    assert!(!r.scene.sees("thread-tab-1"));
+    r.scene.press("search");
+    r.scene.write(&session);
+    r.scene.frame(240);
+    r.scene.press("found-0");
+    r.till("same turn", |m, text| {
+        text == "Working"
+            && m.here().is_some_and(|o| o.chat == CHAT && o.head.status == Status::Working)
+    });
+    r.scene.frame(240);
+    assert!(r.scene.sees("thread-tab-1"));
+    assert_eq!(rig.agent(), pid);
+    assert_eq!(r.current().session.as_ref(), Some(&session));
+
+    r.scene.press("send");
+    r.till("stopped", |m, _| {
+        m.here().is_some_and(|o| o.head.status == Status::Idle)
+            && m.desk.open().is_some_and(|row| row.status == Status::Idle)
+    });
+    r.scene.frame(240);
+    assert!(r.texts().iter().any(|text| text == "Done: shop"));
+    assert!(!r.texts().iter().any(|text| text == "Done: hold stream"));
+    r.scene.write("/cl");
+    r.scene.press("hint-0");
+    assert_eq!(r.scene.field(), "/clear ");
+    r.scene.press("send");
+    r.till("cleared", |m, last| {
+        last.is_empty()
+            && m.desk.open().is_some_and(|row| row.session.is_none())
+            && m.here().is_some_and(|o| o.head.status == Status::Idle)
+    });
+    assert!(r.texts().is_empty());
+    assert_eq!(r.current().chat, CHAT);
+}
