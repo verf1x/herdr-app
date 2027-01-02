@@ -193,3 +193,54 @@ fn moving_a_background_tab_keeps_it_open_in_the_destination(cx: &mut TestAppCont
     scene.press("thread-tab-1");
     assert_eq!(scene.desk(|d| d.page.clone()), Page::Chat("b".into()));
 }
+
+#[gpui::test]
+fn restarting_keeps_the_order_of_an_inactive_checkout(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("window.json");
+    let rows = || {
+        vec![
+            row("a", 3, Status::Idle),
+            Row {
+                checkout: "/w/feature".into(),
+                ..row("b", 2, Status::Idle)
+            },
+            Row {
+                checkout: "/w/feature".into(),
+                ..row("c", 1, Status::Idle)
+            },
+        ]
+    };
+    let mut scene = Scene::new(cx, Some(file.clone()), rows());
+    for id in ["b", "c"] {
+        scene.go(Page::Chat(id.into()));
+        scene.frame(240);
+    }
+    scene.drag("thread-tab-1", "thread-tab-0");
+    scene.frame(240);
+
+    scene.go(Page::Chat("a".into()));
+    scene.frame(240);
+    let model = scene.shell.read_with(&scene.cx, |shell, _| shell.model.clone());
+    scene
+        .cx
+        .update(|_, cx| model.update(cx, |model, _| model.save_now()));
+    drop(scene);
+
+    let mut reopened = Scene::new(cx, Some(file), rows());
+    reopened.frame(240);
+    assert_eq!(
+        reopened.desk(|desk| desk.page.clone()),
+        Page::Chat("a".into())
+    );
+    assert!(!reopened.sees("thread-tab-1"));
+    reopened.go(Page::Chat("b".into()));
+    reopened.frame(240);
+    assert!(reopened.sees("thread-tab-1"));
+    reopened.press("thread-tab-0");
+    reopened.frame(240);
+    assert_eq!(
+        reopened.desk(|desk| desk.page.clone()),
+        Page::Chat("c".into())
+    );
+}
