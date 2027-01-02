@@ -782,3 +782,66 @@ fn search_lists_a_named_agent_terminal_once_and_reveals_its_project(cx: &mut Tes
         Some("/w/shop")
     );
 }
+
+fn split_search_fixture(
+    scene: &mut Scene,
+) -> (Rc<std::cell::Cell<bool>>, Rc<RefCell<Vec<&'static str>>>) {
+    change(scene, |model, cx| {
+        model.attach_console(
+            Console::new("shell-id".into(), "/w/shop".into(), 10),
+            None,
+            false,
+            cx,
+        );
+    });
+    let present = Rc::new(std::cell::Cell::new(true));
+    let selected = Rc::new(RefCell::new(Vec::new()));
+    scene.cx.update(|_, cx| {
+        let first = cx.new(|_| gpui::Empty);
+        let second = cx.new(|_| gpui::Empty);
+        let present = present.clone();
+        let selected = selected.clone();
+        scene.shell.update(cx, |shell, _| {
+            shell.split_search = Some(Box::new(move |_| {
+                let pane = |view, name| {
+                    let selected = selected.clone();
+                    desk::SplitPane {
+                        page: "shell-id".into(),
+                        view,
+                        title: format!("watcher {name}"),
+                        folder: "/w/shop".into(),
+                        select: Box::new(move |_| selected.borrow_mut().push(name)),
+                    }
+                };
+                let mut panes = Vec::new();
+                if present.get() {
+                    panes.push(pane(first.entity_id(), "first"));
+                }
+                panes.push(pane(second.entity_id(), "second"));
+                panes
+            }));
+        });
+    });
+    (present, selected)
+}
+
+#[gpui::test]
+fn enter_does_not_replace_a_disappeared_default_split(cx: &mut TestAppContext) {
+    let mut scene = Scene::with(cx, Head::default());
+    let (present, selected) = split_search_fixture(&mut scene);
+    scene.press("search");
+    scene.write("watcher");
+    scene.frame(240);
+    assert!(scene.sees("found-0") && scene.sees("found-1"));
+
+    // The first pane disappears between the last paint and Enter.
+    present.set(false);
+    scene.keys("enter");
+    assert!(selected.borrow().is_empty());
+    assert_eq!(scene.desk(|desk| desk.page.clone()), Page::Chat("a".into()));
+
+    scene.frame(240);
+    scene.keys("enter");
+    assert_eq!(selected.take(), ["second"]);
+    assert_eq!(scene.desk(|desk| desk.page.clone()), Page::Terminal("shell-id".into()));
+}
