@@ -7795,9 +7795,15 @@ mod tests {
 import {exec, nextCommand, setShared} from "herdr";
 export default function App() {
   (async () => {
+    setShared("project.removal.hits", 1);
     await nextCommand();
+    try { setShared("project.removal.hits", 2); }
+    catch (error) { if (!String(error).includes("Project mod approval changed")) return; }
     try { await exec("herdr_test_missing_command_638", []); }
-    catch (error) { setShared("project.removal.exec", String(error)); }
+    catch (error) {
+      // A revoked copy cannot write a result back to shared storage.
+      if (String(error).includes("Project mod approval changed")) await nextCommand();
+    }
   })();
   return null;
 }
@@ -7823,11 +7829,13 @@ export default function App() {
 
         std::fs::remove_dir_all(&dir).unwrap();
         let removal = project::offer(&repo, &records[&repo]).unwrap().unwrap();
+        assert_eq!(crate::mods::shared("project.removal.hits"), Some(json!(1)));
         removal.decide_current(&home, cwd, true).unwrap();
         assert!(crate::mods::send_command_to(copy, "continue"));
+        assert!(crate::mods::send_command_to(copy, "acknowledge denial"));
         cx.run_until_parked();
-        let error = crate::mods::shared("project.removal.exec").unwrap();
-        assert!(error.as_str().unwrap().contains("Project mod approval changed"), "{error}");
+        assert_eq!(crate::mods::shared("project.removal.hits"), Some(json!(1)));
+        assert!(crate::mods::command_consumed(copy), "exec did not report revoked approval");
         cx.update(|window, cx| view.update(cx, |this, cx| {
             this.handle(Request::FromProject {owner:id.clone(), generation:offer.digest.clone(), request:Box::new(Request::OpenOverlay {
                 id:"revoked".into(), spec:json!({"kind":"window","mod":"heavy"})

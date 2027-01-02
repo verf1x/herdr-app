@@ -1090,6 +1090,11 @@ pub fn send_command_to(copy: u64, command: &str) -> bool {
     })
 }
 
+#[cfg(test)]
+pub fn command_consumed(copy: u64) -> bool {
+    COMMANDS.with_borrow(|commands| commands.iter().any(|(id, _, tx)| *id == copy && !tx.is_closed() && tx.is_empty()))
+}
+
 /// The copies on screen now (`prepare_load` numbers them).
 pub fn set_shown_copies(copies: std::collections::HashSet<u64>) {
     SHOWN_COPIES.with(|s| *s.borrow_mut() = copies);
